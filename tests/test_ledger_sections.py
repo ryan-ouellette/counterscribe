@@ -40,6 +40,13 @@ def v3(item: str, **extra) -> dict:
     return v1(item, method="sign", schema=3, section="metadata", signer_role="Business Owner") | extra
 
 
+def waiver(**changes) -> dict:
+    """A lineage exception, as sign.py writes one; None takes a field out."""
+    entry = v3("lineageexception:pbi:contoso-supply:table:Scores", kind="lineage_exception", section="waivers", rule="model.table.lineage",
+               reason="It is replaced in spring", expires_on="2027-03-26") | changes
+    return {k: v for k, v in entry.items() if v is not None}
+
+
 def write_chained(path: Path, entries: list[dict]) -> None:
     """A valid chain with no format checks, so tests can build ledgers the code would refuse to write."""
     raws, _ = ledger.chained_lines(ledger.GENESIS, entries)
@@ -118,12 +125,50 @@ class Formats(unittest.TestCase):
                 self.assertIn("section on a schema", problems[0])
 
     # 27
-    def test_service_governance_and_waivers_have_no_format_yet(self):
-        for section in ("service_governance", "waivers"):
-            with self.subTest(section=section):
-                self.assertEqual(self.problems([v3("metric:a", section=section)]),
-                                 [f"line 1: section {section} has no approved entry format yet"])
-                self.refused(v3("metric:b", section=section), "no approved entry format")
+    def test_service_governance_has_no_format_yet(self):
+        self.assertEqual(self.problems([v3("metric:a", section="service_governance")]),
+                         ["line 1: section service_governance has no approved entry format yet"])
+        self.refused(v3("metric:b", section="service_governance"), "no approved entry format")
+
+    # waivers (R-099): lineage exceptions only
+    def test_a_lineage_exception_is_a_waiver(self):
+        self.assertEqual(self.problems([waiver(), waiver(action="revoke", method="revoke", expires_on=None)]), [])
+        self.assertEqual(self.problems([waiver(expires_on="2026-11-26")]), [])                  # one day
+        self.assertEqual(self.problems([waiver(expires_on="2027-11-25")]), [])                  # 365
+
+    def test_a_waiver_needs_a_reason_a_rule_and_a_last_day_in_range(self):
+        for change, words in (({"reason": None}, "without a reason"), ({"reason": "  "}, "without a reason"), ({"rule": None}, "without the rule"),
+                              ({"rule": "model.table.source"}, "without the rule"), ({"expires_on": None}, "without an end date"),
+                              ({"expires_on": "26 March"}, "without an end date"), ({"expires_on": "20270326"}, "without an end date"),
+                              ({"expires_on": "2026-11-25"}, "1 to 365 days"), ({"expires_on": "2026-11-01"}, "1 to 365 days"),
+                              ({"expires_on": "2027-11-26"}, "1 to 365 days"), ({"signed_on": "yesterday"}, "without a signing date"),
+                              ({"batch_id": "batch:x", "batch_size": 1}, "never signed in a batch"),
+                              ({"action": "revoke", "method": "revoke"}, "expires_on on a revoke")):
+            with self.subTest(change=change):
+                self.assertIn(words, " ".join(self.problems([waiver(**change)])))
+                self.refused(waiver(**change), words)
+
+    def test_no_other_waiver_and_no_exception_elsewhere(self):
+        for bad in (waiver(kind="metric", item="metric:a"), waiver(kind="metric"), waiver(item="metric:a"),
+                    waiver(section="metadata"), waiver(section="metadata", rule=None, expires_on=None, reason=None)):
+            with self.subTest(section=bad["section"], kind=bad["kind"], item=bad["item"]):
+                self.assertTrue(self.problems([bad]))
+                self.refused(bad, "lineage exception")
+
+    def test_the_two_new_fields_only_on_a_waiver(self):
+        for field, value in (("rule", "model.table.lineage"), ("expires_on", "2027-03-26")):
+            with self.subTest(field=field):
+                self.assertEqual(self.problems([v3("metric:a", **{field: value})]), [f"line 1: {field} is only allowed on a waiver"])
+                self.refused(v3("metric:b", **{field: value}), "only allowed on a waiver")
+
+    def test_a_link_or_explanation_is_metadata_and_never_in_a_batch(self):
+        for kind in ("lineage_link", "lineage_load"):
+            with self.subTest(kind=kind):
+                good = v3("lineagegap:wh:x:dbo.t", kind=kind)
+                self.assertEqual(self.problems([good]), [])
+                self.refused(v3("metric:b", kind=kind), "lineagegap:")
+                self.refused(batch(ledger.GENESIS, [good])[0], "never signed in a batch")
+        self.refused(v3("lineagegap:wh:x:dbo.t"), "lineagegap:")                 # kind metric
 
     # 28
     def test_metadata_allows_only_sign_and_revoke(self):
@@ -161,11 +206,11 @@ class Formats(unittest.TestCase):
     # 33
     def test_another_section_never_changes_a_metadata_status(self):
         signed = v3("model:x", fingerprint="sha256:now")
-        waiver = v3("model:x", section="waivers", action="revoke", fingerprint="sha256:other")
-        latest = ledger.latest_by_item([signed, waiver])
+        other = v3("model:x", section="waivers", action="revoke", fingerprint="sha256:other")
+        latest = ledger.latest_by_item([signed, other])
         self.assertIs(latest["model:x"], signed)
         self.assertEqual(ledger.status_of("sha256:now", latest["model:x"], 1), ledger.SIGNED)
-        self.assertIs(ledger.latest_by_item([signed, waiver], section="waivers")["model:x"], waiver)
+        self.assertIs(ledger.latest_by_item([signed, other], section="waivers")["model:x"], other)
         self.assertEqual(ledger.latest_by_item([v1("model:y")])["model:y"]["item"], "model:y")   # old: metadata
 
     # 34 (the section is inside the hashed entry)

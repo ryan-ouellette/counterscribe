@@ -166,17 +166,22 @@ def _catalog_owners(project: Project, now: dt.datetime) -> tuple[set[str], str |
     return {str(r["model_key"]).lower() for r in read.get("models") or [] if r.get("model_key") and r.get("uid") in owned}, None
 
 
+def named_owner(key: str, owners: list[dict]) -> str | None:
+    """The team lineage.owners names for a node, the first match."""
+    for entry in owners:
+        wanted = entry["match"].lower()
+        if fnmatchcase(key.lower(), wanted) or key.lower().startswith(wanted.rstrip(":") + ":"):
+            return entry["owner"]
+    return None
+
+
 def owner_of(key: str, traced: Trace, owners: list[dict], model: ModelOwners) -> str:
     """Who to ask: the declared source's team, then lineage.owners (first match), the workspace's owning teams, the role of the
     model's owner, and last that the catalog holds an owner."""
     teams = sorted({n.owner for n in traced.declared if n.owner})
     if teams:
         return ", ".join(teams)
-    for entry in owners:
-        wanted = entry["match"].lower()
-        if fnmatchcase(key.lower(), wanted) or key.lower().startswith(wanted.rstrip(":") + ":"):
-            return entry["owner"]
-    return model.teams or model.role or (IN_CATALOG if model.in_catalog else NO_OWNER)
+    return named_owner(key, owners) or model.teams or model.role or (IN_CATALOG if model.in_catalog else NO_OWNER)
 
 
 # ---------------------------------------------------------------- what to do about a gap (text only)

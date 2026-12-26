@@ -167,6 +167,19 @@ lineage:                                   # model.table.lineage (R-051): each P
   consumers: []                            # what uses a model that Countersign can't see, each with a team or role:
                                            #   - {id: price-tool, name: Price tool, kind: outside tool, uses: data,
                                            #      owner: Pricing team, models: ["pbi:sales"]}     # uses: data or metadata
+  decisions:                               # an owner's signed decision about a gap: a link, an explanation or an exception
+                                           # until a date (R-099, docs/lineage_decisions.md)
+    enabled: false                         # false: nothing can be signed, and none counts
+    roles:                                 # who may make each kind, also in signing.allowed_roles; [] is nobody
+      link: [Business Analyst, Business Owner, Product Owner]
+      load: [Business Analyst, Business Owner, Product Owner]
+      exception: [Business Owner, Product Owner]
+    teams: {}                              # who may decide for each team; nobody can for a team that isn't here:
+                                           #   Sales team: [signer-id]
+    exception_max_days: 90                 # 1 to 365: the longest exception
+    confirm_after_days: 365                # 30 to 1095: a link or explanation this old still counts, and asks to be confirmed
+    due_soon_days: 14                      # 1 to 60: an exception that ends this soon is pointed out
+    on_certified: refuse                   # the only choice until a second approver is built
 
 model_drafting:                            # AI drafts of Power BI descriptions (C6, scripts/draft_model.py). Every request
                                            # goes through the AI gateway (ai_policy.yml, the sensitivity block and each

@@ -32,6 +32,17 @@ lineage:
   owners:
     - {match: "pbi:contoso-coffee", owner: Shop reporting team}
   consumers: []
+  decisions:
+    enabled: true
+    roles:
+      link: [Business Analyst, Product Owner]
+      load: [Business Analyst, Product Owner]
+      exception: [Product Owner]
+    teams: {}
+    exception_max_days: 30
+    confirm_after_days: 180
+    due_soon_days: 7
+    on_certified: refuse
 
 settings_version: 1
 files:

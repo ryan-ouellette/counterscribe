@@ -1,0 +1,106 @@
+# Deciding what to do about a lineage gap
+
+Lineage says where each Power BI table's data comes from ([lineage](lineage.md)). Some chains stop, and nothing in a warehouse, dbt or a load record can
+say why. A person can. There are three decisions, and each is signed like everything else in Countersign.
+
+| Decision | What it says | Example |
+| --- | --- | --- |
+| Link | "This table is filled from these tables" | `MART.PRICE_LIST` is filled from `RAW.POS_SALES` |
+| Explanation | "No system records it, and this is how it is loaded" | `RAW.DOOR_COUNTS` is a monthly upload by the Stores team |
+| Exception | "We know, and it's fine until this date" | Supplier Scorecard, until 26 March 2027 |
+
+**So far a decision is only recorded.** It is signed, checked and listed, and it changes no lineage result, count or picture. That comes next, and so does a
+screen to do it on ([the plan](plans/lineage_decisions.md)).
+
+A person's word is never shown as a system's record. An exception never turns "failed" into "passed".
+
+## Before anyone can decide
+
+Settings are in `governance/organization.yml`, under `lineage.decisions`:
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| `enabled` | `false`: nothing can be signed, and nothing signed counts | `false` in the template |
+| `roles` | who may make each kind: `link`, `load` (an explanation), `exception` | exceptions: Business Owner and Product Owner |
+| `teams` | the signers who may decide for each team | `{}`: nobody |
+| `exception_max_days` | the longest exception, 1 to 365 | 90 |
+| `confirm_after_days` | when a link or explanation asks to be confirmed again, 30 to 1095 | 365 |
+| `due_soon_days` | an exception that ends this soon is pointed out | 14 |
+| `on_certified` | an exception on a Certified model is refused; there is no other choice yet | `refuse` |
+
+**You must fill in `teams` first.** The team is the table's owner, as `scan_lineage.py --checks --where MODEL` shows it. The model's owner in
+`model_source.folders` may decide too. When several teams' tables reach one gap, any of them may decide, and the command lists every table it touches. If
+`lineage.owners` names a team for the warehouse table itself, only that team may.
+
+## Signing
+
+Only a person runs these. They show what would be signed, then ask. `--dry-run` writes nothing.
+
+```powershell
+python scripts\sign.py sign --gap "MART.PRICE_LIST" --from "RAW.POS_SALES" --note "<how you know>" --signer <your signer ID>
+```
+
+```powershell
+python scripts\sign.py sign --gap "RAW.DOOR_COUNTS" --loaded-by "<how it is loaded>" --kind-of-source "file upload" --team "Stores team" --signer <your signer ID>
+```
+
+```powershell
+python scripts\sign.py sign --exception "Contoso Supply / Supplier Scorecard" --reason "<why it is fine>" --until 2027-03-26 --signer <your signer ID>
+```
+
+- `--gap` names the place where the chain stops, not the Power BI table. `--from` can be repeated, up to 10 tables in the same warehouse.
+- One gap has one answer. Signing an explanation replaces a link, and the other way round.
+- **An exception's last day is a whole day by this computer's date**, the same clock as the signing date. An exception until 26 March counts through 23:59
+  that day.
+- There is no bulk signing: each decision is its own.
+
+## What is refused
+
+- **A personal location** (someone's own drive, OneDrive or Snowflake stage) can't be linked or explained. Move the file, or accept it as an exception.
+- A place that a system already records, or that couldn't be read just now. "Not checked" never becomes a decision.
+- A link to a table that isn't in the warehouse, to the table itself, or one that would go round in a loop.
+- An exception on a table that passes, that couldn't be checked, or whose model is Certified.
+- **Any text that names a person:** an email address, a listed signer, or a match with an identity pattern. The message never repeats it. Countersign can't
+  recognize every name, so write a team or a role. Text is 10 to 300 characters on one line.
+- **A model that isn't public.** Signed text is kept in git. If any model that reaches a gap isn't public, nobody can decide about that gap yet.
+- Made-up data and made-up signers, except in tests.
+
+## Does it still count?
+
+```powershell
+python scripts\sign.py status --kind lineage
+```
+
+```powershell
+python scripts\scan_lineage.py --decisions
+```
+
+The first says who signed. The second doesn't, and is the one to share. Each decision is worked out again every time:
+
+| State | When | Counts |
+| --- | --- | --- |
+| In use | everything it was signed on is still true | yes |
+| Needs review | a system now records the source, a linked table is gone, the table's query changed, its chain stops somewhere else | no |
+| Can't be checked now | the warehouse or the model couldn't be read in full | no |
+| Ended | an exception's last day has passed | no |
+| No longer needed | an exception's table passes now | no |
+
+**Once a year, a link or explanation asks to be confirmed.** It still counts, and shows "please confirm this is still true". Sign it again with the same words
+to reset the clock.
+
+If the ledger is broken, or decisions are switched off, none counts, and the line says how many were left out.
+
+## Withdrawing
+
+```powershell
+python scripts\sign.py revoke "lineagegap:<the gap>" --signer <your signer ID> --reason "<why>"
+```
+
+The person who signed may always withdraw it. So may anyone who may decide for that team today, so nothing is stuck when a signer leaves. The reason follows
+the same text rules.
+
+## In the ledger
+
+A link or explanation is a normal entry (section `metadata`, item `lineagegap:...`). An exception is in the section `waivers` (item
+`lineageexception:...`) with its reason, the rule it is made to and its last day. The ledger itself refuses a waiver without them, one longer than 365 days,
+and any waiver that isn't a lineage exception.

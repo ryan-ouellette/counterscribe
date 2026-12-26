@@ -196,7 +196,10 @@ repeating it. The first of these that answers is shown:
 ## What to do about a gap
 
 `--where MODEL` lists it under each table: add the missing link, explain how the data is loaded (with lines to copy into the
-settings), move a file out of a personal location, or connect a warehouse. Accepting a gap as an exception isn't built yet.
+settings), move a file out of a personal location, or connect a warehouse.
+
+The table's owner can also sign a decision about a gap: a link, an explanation, or an exception until a date
+([lineage decisions](lineage_decisions.md)). For now it is only recorded, and changes nothing on this page.
 
 ## What is never shown
 

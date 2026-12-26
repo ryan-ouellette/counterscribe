@@ -47,6 +47,7 @@ from __future__ import annotations
 import argparse
 import ast
 import asyncio
+import contextlib
 import datetime as dt
 import hashlib
 import json
@@ -405,7 +406,7 @@ def _():
     forbidden = ["countersign_core.signing", "countersign_core.ledger", "countersign_core.snapshots",
                  "countersign_core.ledger_store", "ledger_store(", "LedgerStore",
                  "from countersign_core import", "write_snapshot", "backfill(",
-                 "signoffs.jsonl", "plan_sign", "plan_import_yaml", "commit(", "revoke(", "plan_batch", "commit_batch"]
+                 "signoffs.jsonl", "plan_sign", "plan_import_yaml", "commit(", "revoke(", "plan_batch", "commit_batch", "plan_decision", "lineage_signing"]
     found = [f for f in forbidden if f in source]
     assert not found, f"the MCP server references signing code: {found}"
     return "no ledger, signing or snapshot code is reachable from the MCP server"
@@ -529,7 +530,7 @@ def _():
 
 
 # signing, signed definitions, the person's screens, and the ledger store (the only thing that can append)
-PERSON_MODULES = {"signing", "snapshots", "inbox", "review", "ledger_store", "pbi_items", "pbi_links",
+PERSON_MODULES = {"signing", "lineage_signing", "snapshots", "inbox", "review", "ledger_store", "pbi_items", "pbi_links",
                   "pbi_review", "model_writeback", "catalog_entries", "catalog_writes", "catalog_shells",
                   "catalog_approvals"}
 AI_SCRIPTS = ("ai_gateway", "draft_catalog", "draft_metric", "draft_model", "mcp_server")
@@ -1329,9 +1330,10 @@ def _():
                 store_appenders.append(f"{rel}:{node.lineno}")
     assert not appenders, f"only signing.py (sign and revoke, a person's decisions) may call ledger.append: {appenders}"
     assert not store_appenders, f"only ledger.py may call a store's append: {store_appenders}"
-    assert ledger.WRITABLE_SECTIONS == ("metadata",), f"writable sections are {ledger.WRITABLE_SECTIONS}, not metadata only"
-    assert ledger.SECTION_ACTIONS == {"metadata": ("sign", "revoke")}, "metadata accepts only sign and revoke"
-    leaked = sorted(set(ledger.SCHEMA_3_FIELDS) & RESULT_WORDS)
+    assert ledger.WRITABLE_SECTIONS == ("metadata", "waivers"), f"writable sections are {ledger.WRITABLE_SECTIONS}"
+    assert ledger.SECTION_ACTIONS == {"metadata": ("sign", "revoke"), "waivers": ("sign", "revoke")}, "a section accepts more than sign and revoke"
+    assert ledger.WAIVER_KINDS == ("lineage_exception",), f"waivers are {ledger.WAIVER_KINDS}, not lineage exceptions only"
+    leaked = sorted({*ledger.SCHEMA_3_FIELDS, *ledger.WAIVER_FIELDS} & RESULT_WORDS)
     assert not leaked, f"the schema 3 field list has room for machine output: {leaked}"
     base = {"item": "metric:x", "kind": "metric", "action": "sign", "method": "sign", "fingerprint": "sha256:x",
             "signer": "s", "signer_role": ledger.ROLES[0], "git_name": "n", "git_email": "e", "signed_on": "d",
@@ -1341,7 +1343,7 @@ def _():
     with tempfile.TemporaryDirectory() as tmp:
         store = JsonlLedgerStore(Path(tmp) / "signoffs.jsonl")
         for case, bad in (("a finding", {**base, "findings": ["x"]}), ("a rule result", {**base, "status": "passed"}),
-                          ("a waiver", {**base, "section": "waivers"}),
+                          ("a waiver that is no lineage exception", {**base, "section": "waivers"}),
                           ("a Service governance entry", {**base, "section": "service_governance"}),
                           ("a scan action", {**base, "action": "scan"})):
             try:
@@ -5814,6 +5816,8 @@ def _link_project(name: str):
     settings_edit.set_value(project.settings, "model_source.folders", [
         {"folder": "fixtures/powerbi_model/contoso/Contoso Sales.SemanticModel", "sensitivity": "public",
          "lowered_because": "Made-up data only", "owner": "sam-sample"}])
+    for kind in ("link", "load", "exception"):                    # their roles must be allowed ones too (R-099)
+        settings_edit.set_value(project.settings, f"lineage.decisions.roles.{kind}", ["Business Owner"])
     settings_edit.set_value(project.settings, "signing.allowed_roles", ["Business Owner"])
     sam = GitIdentity("Sam Sample", "sam.sample" + "@" + "example.com")
     project.signers.write_text(yaml.safe_dump({"signers": {"sam-sample": {"name": sam.name, "email": sam.email,
@@ -7165,7 +7169,7 @@ def _():
 LINEAGE_MODULES = ("countersign_core/lineage_graph.py", "countersign_core/lineage_readers.py", "countersign_core/lineage_rules.py",
                    "countersign_core/lineage_store.py", "countersign_core/lineage_service.py", "countersign_core/lineage_usage.py",
                    "countersign_core/lineage_outside.py", "countersign_core/report_files.py", "countersign_core/lineage_layout.py", "countersign_core/lineage_view.py",
-                   "countersign_core/lineage_draw.py", "scan_lineage.py")
+                   "countersign_core/lineage_draw.py", "countersign_core/lineage_decision.py", "scan_lineage.py")
 
 
 def _lineage(name: str, tables: dict[str, str], **options):
@@ -8221,6 +8225,173 @@ def _():
         code = scan_lineage.svg(private, "Test", False)
     assert code == 1 and "isn't a public model" in said.getvalue() and not (private.root / "docs").exists(), "a private model was drawn"
     return f"{len(pictures)} picture: {', '.join(p.name for p in pictures)}; a model with no level is refused and nothing is written"
+
+
+def _decisions(name: str):
+    """(tests/fake_decisions.py, the demo in a throwaway project with made-up signers and an empty ledger of its own)."""
+    _fake_powerbi()
+    from tests import fake_decisions as fd
+    return fd, fd.ready(TMP / name)
+
+
+@contextlib.contextmanager
+def _test_run(on: bool):
+    """Whether this program counts as a test run, which is the only place made-up data may be signed."""
+    import os
+    from countersign_core import dbt_state
+    kept, marked = os.environ.get("CI"), dbt_state._test_run
+    os.environ["CI"] = "true"
+    dbt_state.allow_stand_ins_in_tests(on)
+    try:
+        yield
+    finally:
+        dbt_state.allow_stand_ins_in_tests(marked)
+        os.environ.pop("CI") if kept is None else os.environ.__setitem__("CI", kept)
+
+
+def _no_entry(fd, project, wish, expected: str, who: str | None = None, **options) -> str:
+    """Plan and commit one decision, which must be refused with this reason and write nothing. Returns what was said."""
+    from countersign_core import ledger, signing
+    from countersign_core.ledger_store import ledger_store
+    before = ledger_store(project).head()
+    plan = signing.plan_decision(project, wish, who or fd.OWNER, identity=options.get("identity") or fd.WHO[who or fd.OWNER])
+    said = fd.why(plan)
+    assert not plan.ok and expected in said, f"expected a refusal with {expected!r}, got {said!r}"
+    try:
+        signing.commit(plan)
+    except ledger.LedgerError:
+        assert ledger_store(project).head() == before, "a refused decision was written"
+        return said
+    raise AssertionError(f"signed, though it should be refused: {expected}")
+
+
+@check("lineage", "a personal location can't be linked or explained, by any name for it or as a link's source")
+def _():
+    from countersign_core import lineage_decision as ld, lineage_rules, lineage_signing as ls, snapshots
+    fd, project = _decisions("decision_personal")
+    rows = [r for r in lineage_rules.run(project).rows if r.personal]
+    assert len(rows) >= 2, "the demo has no personal locations to try"
+    tried = 0
+    with _test_run(True):
+        state = ls.load(project)
+        for row in rows:
+            nodes = {e["key"] for e in state.ends[row.key] if e["gap"] == "personal"}
+            for place in {row.subject, row.key, *nodes, *(ld.GAP_PREFIX + n for n in nodes)}:
+                for wish in (ls.Wish(ld.LOAD, place, (), "Loaded by hand every month", "file upload", "Stores team"),
+                             ls.Wish(ld.LINK, place, ("RAW.POS_SALES",), "Copied from the till table")):
+                    _no_entry(fd, project, wish, "personal location")
+                    tried += 1
+        fd.answers(project, lambda db: db["objects"]["rows"].append(
+            ["staging", fd.A_PERSONS_TABLE, "U"] + [None] * (len(db["objects"]["columns"]) - 3)))
+        for typed in (f"staging.{fd.A_PERSONS_TABLE}", f"wh:contoso-sales-dw:staging.{fd.A_PERSONS_TABLE}"):
+            said = _no_entry(fd, project, fd.wish("customer", sources=[typed]), "")
+            assert "planted" not in said, "a table named after a person was repeated"
+        entry = fd.sign(project, "scorecard", place="Contoso Stores / Staff Uploads")         # it can be accepted, and nothing of it is kept
+        kept = json.dumps(snapshots.read_snapshot(project, entry["fingerprint"]))
+    assert '"query": null' in kept, "a personal location's query was fingerprinted"
+    return f"{tried} attempts on {len(rows)} tables refused; one accepted as an exception with no path and no fingerprint of its query"
+
+
+@check("lineage", "an exception with no reason, rule or last day in range is refused by the ledger itself, and so is any other waiver")
+def _():
+    import datetime as dt
+    from countersign_core import ledger
+    from countersign_core.ledger_store import JsonlLedgerStore
+    good = {"item": "lineageexception:pbi:m:table:T", "kind": "lineage_exception", "action": "sign", "method": "sign",
+            "fingerprint": "sha256:x", "signer": "s", "signer_role": ledger.ROLES[0], "git_name": "n", "git_email": "e",
+            "signed_on": "2026-12-26", "signed_at": "t", "rubric_version": 1, "rubric_hash": "sha256:r", "schema": ledger.SCHEMA,
+            "section": "waivers", "rule": "model.table.lineage", "reason": "Replaced in spring", "expires_on": "2027-03-26"}
+    day = dt.date(2026, 12, 26)
+    bad = {"no reason": {"reason": ""}, "no rule": {"rule": None}, "another rule": {"rule": "model.table.source"},
+           "no last day": {"expires_on": None}, "no date": {"expires_on": "soon"}, "the same day": {"expires_on": day.isoformat()},
+           "366 days": {"expires_on": (day + dt.timedelta(days=366)).isoformat()}, "another kind": {"kind": "metric"},
+           "another item": {"item": "metric:x"}, "in a batch": {"batch_id": "batch:x", "batch_size": 1},
+           "another section": {"section": "metadata"}, "a finding": {"findings": ["x"]}}
+    with tempfile.TemporaryDirectory() as tmp:
+        store = JsonlLedgerStore(Path(tmp) / "signoffs.jsonl")
+        for case, change in bad.items():
+            try:
+                ledger.append(store, [{k: v for k, v in {**good, **change}.items() if v is not None}], ledger.GENESIS)
+            except ledger.LedgerError:
+                continue
+            raise AssertionError(f"{case} was appended to the ledger")
+        ledger.append(store, [good], ledger.GENESIS)
+        assert not ledger.verify_entries(store), "a good exception doesn't verify"
+    return f"{', '.join(bad)}: each refused; a good one accepted"
+
+
+@check("lineage", "a decision's text that names a person is refused, and never repeated")
+def _():
+    from countersign_core import ledger, lineage_signing as ls, signing
+    fd, project = _decisions("decision_text")
+    texts = fd.NAMES_A_PERSON
+    with _test_run(True):
+        for text in texts:
+            for name in ("price-list", "door-counts", "scorecard"):
+                said = _no_entry(fd, project, fd.wish(name, words=text), "names a person")
+                assert "planted" not in said.lower() and text not in said, "a refused text was repeated"
+        for field in ("source_kind", "team"):
+            _no_entry(fd, project, fd.wish("door-counts", **{field: "Contoso Analyst"}), "names a person")
+        entry = fd.sign(project, "price-list")
+        for text in texts:
+            try:
+                signing.revoke(project, entry["item"], fd.OWNER, text, identity=fd.WHO[fd.OWNER])
+            except ledger.LedgerError as e:
+                assert "names a person" in str(e) and text not in str(e), "a refused reason was repeated"
+            else:
+                raise AssertionError("a reason that names a person was written")
+        facts = ls.facts(project).found[0]
+    assert not {fd.OWNER, "Contoso Owner"} & {str(v) for v in vars(facts).values()}, "what others see names the signer"
+    return f"{len(texts)} texts, in a note, an explanation, a reason, a kind of source, a team and a reason to withdraw"
+
+
+@check("lineage", "a decision about made-up or non-public data is refused outside tests, and so is the made-up signer")
+def _():
+    from countersign_core import lineage_signing as ls
+    fd, project = _decisions("decision_real")
+    listed = (yaml.safe_load((PROJECT_ROOT / "governance" / "signers.yml").read_text(encoding="utf-8")) or {})["signers"]
+    assert not set(listed) & set(fd.PLANNED["signers"]), "a made-up signer is listed in the real project"
+    project.signers.write_text(yaml.safe_dump(fd.PEOPLE_AND_PAT), encoding="utf-8")
+    fd.put(project, "lineage.decisions.teams", {t: ["pat-real", fd.OWNER] for t in fd.PLANNED["teams"]})
+    with _test_run(False):                                       # as sign.py runs, whatever the environment says
+        for name in ("price-list", "door-counts", "scorecard"):
+            _no_entry(fd, project, fd.wish(name), ls.MADE_UP_SIGNER)
+            _no_entry(fd, project, fd.wish(name), ls.MADE_UP_DATA, "pat-real", identity=fd.PAT)
+    real = fd.demo_copy(TMP / "decision_real_signers")           # the real project's own signers and settings, in a copy
+    with _test_run(True):
+        _no_entry(fd, real, fd.wish("price-list"), "who is signing isn't confirmed")
+        fd2, private = _decisions("decision_private")
+        fd2.put(private, "model_source.folders", [fd2.SALES])
+        fd2.put(private, "lineage.extra_folders", [fd2.LINEAGE + "Contoso Supply.SemanticModel", fd2.LINEAGE + "Contoso Stores.SemanticModel"])
+        for name in ("price-list", "door-counts", "scorecard"):
+            _no_entry(fd2, private, fd2.wish(name), "n't public")
+    return "three kinds: refused on made-up data, for a made-up signer, by the real project's own signers, and for a model that isn't public"
+
+
+@check("lineage", "nothing on the AI side and no lineage module can load the code that signs a decision or reads one")
+def _():
+    import subprocess
+    for rel in (*LINEAGE_MODULES, "mcp_server.py", "ai_gateway.py"):
+        tree = ast.parse((SCRIPTS / rel).read_text(encoding="utf-8"))
+        inside = {n for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) and f.name == "decisions" for n in ast.walk(f)} \
+            if rel == "scan_lineage.py" else set()                # the command that shows them: loaded there, to read
+        names = {a.name.split(".")[-1] for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) and n not in inside
+                 for a in n.names} | {(n.module or "").split(".")[-1] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+        assert not names & {"lineage_signing", "signing", "snapshots", "ledger_store"}, f"{rel} imports {names}"
+    core = ["countersign_core." + Path(m).stem for m in LINEAGE_MODULES if m.startswith("countersign_core/")]
+    probe = ("import sys, importlib\n"
+             f"sys.path.insert(0, {str(SCRIPTS)!r})\n"
+             f"for m in {[*core, 'scan_lineage', *AI_SCRIPTS]!r}: importlib.import_module(m)\n"
+             "print(sorted(m for m in sys.modules if m in ('countersign_core.lineage_signing', 'countersign_core.signing', "
+             "'countersign_core.ledger_store')))\n")
+    run = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True, timeout=120)
+    assert run.returncode == 0, f"could not import them: {run.stderr.strip()[-300:]}"
+    assert run.stdout.strip().endswith("[]"), f"loading them loaded {run.stdout.strip()}"
+    shape = ast.parse((SCRIPTS / "countersign_core" / "lineage_decision.py").read_text(encoding="utf-8"))
+    loaded = {(n.module or "") for n in ast.walk(shape) if isinstance(n, ast.ImportFrom)} | {
+        a.name for n in ast.walk(shape) if isinstance(n, ast.Import) for a in n.names}
+    assert loaded == {"__future__", "dataclasses", "typing"}, f"the shape of a decision imports {loaded}"
+    return f"{len(LINEAGE_MODULES)} lineage modules and {len(AI_SCRIPTS)} AI-side scripts; only scan_lineage.py --decisions reads them, to show"
 
 
 def main() -> None:

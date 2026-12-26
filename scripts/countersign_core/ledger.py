@@ -21,12 +21,16 @@ Entry formats (verify_entries() checks them). Older entries are never rewritten:
     schema 2   "schema": 2 and "signer_role", one of ROLES. No section; counts as section metadata.
     schema 3   every new entry (L3): "section" too, one of SECTIONS. Only fields from SCHEMA_3_FIELDS.
                metadata: action and method sign or revoke, a signer_role from ROLES, a revoke has a reason.
-               service_governance and waivers: no approved entry format yet, so any such entry fails.
+               An owner's word on a lineage gap (lineagegap:..., kinds lineage_link and lineage_load, R-099) is here too.
+               waivers: a lineage exception (kind lineage_exception, R-099) and nothing else. A sign has a reason, the rule it is
+               made to (rule) and its last day (expires_on), 1 to 365 days after signed_on, whatever settings say; a revoke has a
+               reason and the rule. rule and expires_on are allowed on no other entry, and a waiver is never part of a batch.
+               service_governance: no approved entry format yet, so any such entry fails.
                Bulk sign-off (R-093): every entry of a batch also has batch_id and batch_size, and batch_exception: true
                when the signer added the item back on purpose. batch_problems() has the rules. A single sign-off has none
                of the three. Only signing.commit_batch writes them (docs/plans/bulk_signoff.md).
 Schema numbers never go down from one entry to the next, so a later entry can't drop its role or section.
-Only people's decisions go in the ledger (sign-offs and revokes today; waivers and attestations later).
+Only people's decisions go in the ledger (sign-offs, revokes and lineage exceptions today; other waivers and attestations later).
 Rule results, scans and findings never do: the closed field list leaves nowhere to put them.
 
 An item's status comes from its latest entry in its section (metadata for everything signed today):
@@ -39,11 +43,13 @@ An item's status comes from its latest entry in its section (metadata for everyt
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from . import lineage_decision
 from .fingerprint import sha256_text
 
 if TYPE_CHECKING:                     # only for type hints: this module never imports a store at run time
@@ -64,9 +70,13 @@ COUNTS_AS_SIGNED = (SIGNED, OLDER_RUBRIC)
 SCHEMA = 3                       # written on every new entry
 SCHEMAS = (1, 2, 3)
 METADATA = "metadata"
-SECTIONS = (METADATA, "service_governance", "waivers")   # one ledger, separated by section
-WRITABLE_SECTIONS = (METADATA,)                          # the others wait for an approved entry format
-SECTION_ACTIONS = {METADATA: ("sign", "revoke")}         # what a person can decide in each section
+WAIVERS = "waivers"
+SECTIONS = (METADATA, "service_governance", WAIVERS)     # one ledger, separated by section
+WRITABLE_SECTIONS = (METADATA, WAIVERS)                  # service_governance waits for an approved entry format
+SECTION_ACTIONS = {METADATA: ("sign", "revoke"), WAIVERS: ("sign", "revoke")}      # what a person can decide in each section
+WAIVER_KINDS = (lineage_decision.EXCEPTION,)             # the only exceptions there are (R-099); the rest of R-086 comes later
+WAIVER_RULES = (lineage_decision.RULE,)
+WAIVER_FIELDS = ("rule", "expires_on")                   # only on the entries of the waivers section
 SCHEMA_3_FIELDS = REQUIRED_FIELDS + ("kind", "schema", "section", "method", "signer_role",
                                      "tests_passed", "tests_warned", "reason", "note")
 BATCH_FIELDS = ("batch_id", "batch_size", "batch_exception")   # only on the entries of a bulk sign-off (R-093)
@@ -156,7 +166,8 @@ def _schema_3_problems(number: int, entry: dict) -> list[str]:
     if section not in WRITABLE_SECTIONS:
         return [f"line {number}: section {section} has no approved entry format yet"]
     problems += _batch_field_problems(number, entry)
-    unknown = sorted(f for f in entry if f not in SCHEMA_3_FIELDS and f not in BATCH_FIELDS)
+    problems += _waiver_problems(number, entry) if section == WAIVERS else _not_a_waiver_problems(number, entry)
+    unknown = sorted(f for f in entry if f not in SCHEMA_3_FIELDS and f not in BATCH_FIELDS and f not in WAIVER_FIELDS)
     if unknown:
         problems.append(f"line {number}: {', '.join(unknown)} not allowed in a schema 3 entry; the ledger records "
                         f"people's decisions only, never rule results or findings")
@@ -171,6 +182,53 @@ def _schema_3_problems(number: int, entry: dict) -> list[str]:
         problems.append(f"line {number}: schema 3 entry without a signer_role")
     if entry.get("action") == "revoke" and not str(entry.get("reason") or "").strip():
         problems.append(f"line {number}: a revoke without a reason")
+    return problems
+
+
+def _day(value: object) -> dt.date | None:
+    """A date written exactly as 2027-03-26."""
+    try:
+        found = dt.date.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+    return found if found is not None and found.isoformat() == value else None
+
+
+def _waiver_problems(number: int, entry: dict) -> list[str]:
+    """The waivers section: lineage exceptions only, each with a reason, the rule it is made to and a last day."""
+    problems = []
+    if entry.get("kind") not in WAIVER_KINDS or not str(entry.get("item") or "").startswith(lineage_decision.EXCEPTION_PREFIX):
+        problems.append(f"line {number}: only a lineage exception can be a waiver, not kind {entry.get('kind')!r}")
+    if entry.get("rule") not in WAIVER_RULES:
+        problems.append(f"line {number}: a waiver without the rule it is made to ({', '.join(WAIVER_RULES)})")
+    if any(f in entry for f in BATCH_FIELDS):
+        problems.append(f"line {number}: a waiver is never signed in a batch")
+    if entry.get("action") == "revoke":
+        if "expires_on" in entry:
+            problems.append(f"line {number}: expires_on on a revoke; only an exception has a last day")
+        return problems
+    if not str(entry.get("reason") or "").strip():
+        problems.append(f"line {number}: a waiver without a reason")
+    first, last = _day(entry.get("signed_on")), _day(entry.get("expires_on"))
+    if first is None or last is None:
+        problems.append(f"line {number}: a waiver without {'an end date' if last is None else 'a signing date'} (expires_on and "
+                        "signed_on are dates such as 2027-03-26)")
+    elif not 1 <= (last - first).days <= lineage_decision.LONGEST_DAYS:
+        problems.append(f"line {number}: a waiver ends 1 to {lineage_decision.LONGEST_DAYS} days after it is signed, not "
+                        f"{(last - first).days}")
+    return problems
+
+
+def _not_a_waiver_problems(number: int, entry: dict) -> list[str]:
+    problems = [f"line {number}: {f} is only allowed on a waiver" for f in WAIVER_FIELDS if f in entry]
+    kind, item = entry.get("kind"), str(entry.get("item") or "")
+    if kind in WAIVER_KINDS or item.startswith(lineage_decision.EXCEPTION_PREFIX):
+        problems.append(f"line {number}: a lineage exception belongs in section {WAIVERS}")
+    if (kind in lineage_decision.GAP_KINDS) != item.startswith(lineage_decision.GAP_PREFIX):
+        problems.append(f"line {number}: a decision about a lineage gap has an item that starts with {lineage_decision.GAP_PREFIX} and "
+                        f"kind {' or '.join(lineage_decision.GAP_KINDS)}")
+    elif kind in lineage_decision.GAP_KINDS and any(f in entry for f in BATCH_FIELDS):
+        problems.append(f"line {number}: a decision about a lineage gap is never signed in a batch")
     return problems
 
 
@@ -342,7 +400,7 @@ def append(store: "LedgerStore", new_entries: list[dict], expected_head: str) ->
 
 
 def latest_by_item(all_entries: list[dict], section: str = METADATA) -> dict[str, dict]:
-    """The latest entry for each item in one section, so an entry in another section (a waiver, later) can
+    """The latest entry for each item in one section, so an entry in another section (a waiver) can
     never change an item's signed status."""
     latest = {}
     for entry in all_entries:

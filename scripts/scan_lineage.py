@@ -20,6 +20,8 @@ Usage (from the project root):
     python scripts/scan_lineage.py --svg NAME      draw one public model as docs/lineage/<name>_lineage.svg, which may be
                                                    committed. Any other model is refused
         --check                                    write nothing; exit 3 when the committed picture is out of date
+    python scripts/scan_lineage.py --decisions     what owners signed about gaps (R-099), and whether each counts today. Never who
+                                                   signed. No decision changes a result above yet
     python scripts/scan_lineage.py --list          saved graphs, newest first
     python scripts/scan_lineage.py --if-configured for the pipeline: with no model configured, say so and exit 0
 
@@ -51,6 +53,25 @@ def _links(project: Project):
     """Which metric links are signed: in the ledger, which is loaded only here, to read it."""
     from countersign_core import pbi_links
     return pbi_links.facts(project)
+
+
+def decisions(project: Project) -> int:
+    """What was signed about gaps, read from the ledger: like the metric links, loaded only here."""
+    from countersign_core import lineage_decision, lineage_signing
+    try:
+        found = lineage_signing.facts(project)
+    except SettingsError as e:
+        print(f"Settings problem, nothing checked:\n{e}")
+        return 1
+    print("What owners signed about lineage gaps (read only)")
+    for f in found.found:
+        print(f"  {f.state}: {lineage_decision.WORDS[f.kind]}: {f.label}" + (f" from {', '.join(f.sources)}" if f.sources else "")
+              + f". Signed by a {f.signer_role} on {f.signed_on}" + (f", until {f.expires_on}" if f.expires_on else ""))
+        for line in (*f.reasons, *f.notes, *([lineage_decision.CONFIRM] if f.confirm else ()), *(["it ends soon"] if f.ends_soon else ())):
+            print(f"    {line}")
+    print("\n".join(found.lines()))
+    print("No decision changes a lineage result yet.")
+    return 1 if found.problem else 0
 
 
 def _seen_words(seen) -> str:
@@ -111,12 +132,7 @@ def scan_counts(project: Project, run_id: str | None) -> int:
 
 
 def public_models(project: Project, report) -> set[str]:
-    """The keys of the models whose names may leave this computer: public in model_source.folders, with nothing wrong with that
-    level. A model with no level, one from lineage.extra_folders and a scanned one never are."""
-    plan = models_from_settings(project)
-    read = {configured: model for (configured, _), (_, model) in zip(plan.folders, report.built.models)}
-    return {read[configured].key for configured, level in model_levels.levels(project, plan, read).items()
-            if level.effective == "public" and level.problem is None}
+    return model_levels.public_keys(project, models_from_settings(project), [m for _, m in report.built.models])
 
 
 def view(project: Project, where: str | None) -> int:
@@ -285,11 +301,12 @@ def main() -> None:
     parser.add_argument("--view", action="store_true", help="draw it all as one page, scans/lineage/view.html")
     parser.add_argument("--svg", metavar="NAME", help="draw one public model as docs/lineage/<name>_lineage.svg")
     parser.add_argument("--check", action="store_true", help="with --svg: write nothing; exit 3 when the committed picture is out of date")
+    parser.add_argument("--decisions", action="store_true", help="what owners signed about gaps, and whether it counts today")
     parser.add_argument("--list", action="store_true", help="saved graphs, newest first")
     parser.add_argument("--if-configured", action="store_true", help="for the pipeline: nothing configured exits 0")
     args = parser.parse_args()
-    if sum((args.build, args.checks, args.list, args.view, args.scan_counts is not None, args.svg is not None)) > 1:
-        parser.error("--build, --checks, --scan-counts, --view, --svg and --list are separate runs")
+    if sum((args.build, args.checks, args.list, args.view, args.decisions, args.scan_counts is not None, args.svg is not None)) > 1:
+        parser.error("--build, --checks, --scan-counts, --view, --svg, --decisions and --list are separate runs")
     if args.check and args.svg is None:
         parser.error("--check goes with --svg")
     if args.expect_fixture and (not args.checks or args.where):
@@ -300,6 +317,8 @@ def main() -> None:
     if args.view or args.svg is not None:
         guard = data_file_guard(project)
         sys.exit(guard if guard is not None else view(project, args.where) if args.view else svg(project, args.svg, args.check))
+    if args.decisions:
+        sys.exit(decisions(project))
     if args.list:
         found = lineage_store.runs(project)
         print("\n".join(found) if found else "No saved lineage graphs yet: python scripts/scan_lineage.py --build")

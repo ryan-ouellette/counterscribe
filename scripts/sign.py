@@ -33,6 +33,13 @@ Usage (from the project root):
                                                        # a prepared new metric (review_catalog.py shell), named by its measure;
                                                        # many: --batch --kind catalog-shell
     python scripts/sign.py status --kind catalog       # every catalog entry, and whether the catalog holds it
+    python scripts/sign.py sign --gap "RAW.TABLE" --from RAW.OTHER --note "..." --signer <signer-id>
+                                                       # a lineage gap (R-099): the tables that fill it; repeat --from
+    python scripts/sign.py sign --gap "RAW.TABLE" --loaded-by "..." --kind-of-source "file upload" --team "Stores team"
+        --signer <signer-id>                           # or how it is loaded, when no system records it
+    python scripts/sign.py sign --exception "Model / Table" --reason "..." --until 2027-03-26 --signer <signer-id>
+                                                       # accept a failed table through that day, by this computer's date
+    python scripts/sign.py status --kind lineage       # every decision, and whether it counts today
     python scripts/sign.py revoke metric:candidates_targeted --signer <signer-id> --reason "..."
     python scripts/sign.py backfill-snapshots --dry-run   # one-time: store the definitions of imported entries
     python scripts/sign.py check-append                # read only: every committed version of the ledger, and
@@ -56,15 +63,16 @@ import sys
 
 import yaml
 
-from countersign_core import catalog_entries, catalog_shells, ledger, metric_link, pbi_items, pbi_links, rules, snapshots
+from countersign_core import catalog_entries, catalog_shells, ledger, lineage_decision, lineage_signing, metric_link, pbi_items, pbi_links, rules, snapshots
 from countersign_core.items import load_items
 from countersign_core.ledger_store import append_only_problems, ledger_store
 from countersign_core.project import Project
 from countersign_core.review import diff, signed_definition
 from countersign_core.settings import SettingsError
 from countersign_core.signing import (BULK_DEFAULT, BULK_KINDS, BULK_STATUSES, LINK, BatchFilters, BatchPlan, SignPlan, commit,
-                                      commit_batch, item_statuses, plan_batch, plan_catalog, plan_link, plan_sign, readiness, revoke, same_name, verify)
+                                      commit_batch, item_statuses, plan_batch, plan_catalog, plan_decision, plan_link, plan_sign, readiness, revoke, same_name, verify)
 
+LINEAGE = "lineage"                          # sign.py status --kind lineage
 LABELS = {
     ledger.SIGNED: "SIGNED",
     ledger.OLDER_RUBRIC: "OLD RUBRIC",
@@ -90,7 +98,7 @@ def show_plan(plan: SignPlan, verb: str) -> None:
         mark = "FAIL" if c.problems else ("NOT CHECKED" if c.not_checked else "ok  ")
         extra = f"  (with {c.added_with})" if c.added_with else ""
         warn = f", {len(c.tests_warned)} warned ({', '.join(c.tests_warned)})" if c.tests_warned else ""
-        tests = "" if c.pbi is not None or c.link is not None or c.catalog is not None else f"; {len(c.tests_passed)} tests passed{warn}"
+        tests = "" if any(x is not None for x in (c.pbi, c.link, c.catalog, c.decision)) else f"; {len(c.tests_passed)} tests passed{warn}"
         print(f"  {mark} {c.item.id}  signed on {c.signed_on}{tests}{extra}")
         for p in c.problems:
             print(f"         - {p}")
@@ -100,6 +108,9 @@ def show_plan(plan: SignPlan, verb: str) -> None:
             show_link(c.link, c.link.attention)
         if c.catalog is not None:
             show_link(c.catalog, c.catalog.attention)
+        if c.decision is not None:
+            show_link(c.decision, [])
+            print(f"         {lineage_signing.NO_EFFECT}")
         if c.pbi is not None:
             show_draft(c.pbi)
             for line in c.pbi.attention:
@@ -141,7 +152,7 @@ def show_draft(ready) -> None:
         print(f"         note: {note}")
 
 
-def show_link(ready: pbi_links.ToSign | catalog_entries.ToSign, look_closer: list[str]) -> None:
+def show_link(ready: pbi_links.ToSign | catalog_entries.ToSign | lineage_signing.ToSign, look_closer: list[str]) -> None:
     """A measure beside the metric it would be linked to, or a catalog entry's values beside what the catalog holds, for the
     person to compare before confirming."""
     for line in ready.shown:
@@ -294,6 +305,8 @@ def cmd_status(args) -> int:
         return _link_status(project, args.model)
     if args.kind == "catalog":
         return _entry_status(project, args.model)
+    if args.kind == LINEAGE:
+        return _decision_status(project)
     statuses = item_statuses(project)
     dbt_models = sorted({s.item.name for s in statuses.values() if s.item.kind == "model"})
     args.model = next((m for m in dbt_models if args.model and same_name(args.model, m)), args.model)
@@ -315,7 +328,41 @@ def cmd_status(args) -> int:
         _print_pbi(_pbi_report(project))
         _print_links(_link_report(project))
         _print_entries(_entry_report(project))
+        _print_decisions(_decision_report(project))
     return 0
+
+
+def _decision_report(project: Project) -> lineage_decision.Facts:
+    try:
+        return lineage_signing.facts(project)
+    except SettingsError as e:
+        return lineage_decision.Facts(f"the settings can't be read: {e.problems[0] if e.problems else e}")
+
+
+def _print_decisions(found: lineage_decision.Facts) -> None:
+    print("  Lineage decisions (sign.py status --kind lineage lists them):")
+    for line in found.lines():
+        print(f"    {line}")
+
+
+def _decision_status(project: Project) -> int:
+    """Every signed decision about a lineage gap, the ones to look at first."""
+    try:
+        problem, ignored, found = lineage_signing.decisions(project)
+    except SettingsError as e:
+        print(f"Lineage decisions: not checked: {e}")
+        return 1
+    facts = lineage_decision.Facts(problem, ignored, tuple(d.fact for d in found))
+    for d in found:
+        f = d.fact
+        print(f"  {f.state.upper():<21} {lineage_decision.WORDS[f.kind]}: {f.label}" + (f" from {', '.join(f.sources)}" if f.sources else "")
+              + f"  by {d.entry['signer']} ({f.signer_role}) on {f.signed_on}" + (f", until {f.expires_on}" if f.expires_on else ""))
+        said = [*f.reasons, *f.notes, *([lineage_decision.CONFIRM] if f.confirm else []), *(["it ends soon"] if f.ends_soon else [])]
+        print(f"  {'':<21} \"{f.words}\"" + (f"  [{'; '.join(said)}]" if said else ""))
+        print(f"  {'':<21} {f.item}")
+    print("\n".join(facts.lines()))
+    print(f"Only \"in use\" counts. For now {lineage_signing.NO_EFFECT.removeprefix('it is ')}.")
+    return 1 if problem else 0
 
 
 def _pbi_report(project: Project):
@@ -527,6 +574,8 @@ def cmd_verify(args) -> int:
         print(f"    {line}")
     for s in shells.missing:
         print(f"    NOT CHECKED {s.label}  ({s.reason}; {s.item})")
+    decided = _decision_report(project)
+    _print_decisions(decided)
     for s in result.by_status(ledger.EDITED):
         print(f"    EDITED      {s.item.id}  (signed by {s.entry['signer']} on {s.entry['signed_on']}; "
               f"the signature no longer counts)")
@@ -545,7 +594,7 @@ def cmd_verify(args) -> int:
     if snap.unreferenced:
         print(f"    {len(snap.unreferenced)} snapshot(s) no ledger entry refers to (not a problem)")
     if args.strict_ledger:
-        return _strict_ledger_result(result, found, links, entries, shells)
+        return _strict_ledger_result(result, found, links, entries, shells, decided)
     if not result.strict_ok or found.edited or links.changed:
         if args.strict:
             print("Ledger check failed (--strict).")
@@ -554,7 +603,7 @@ def cmd_verify(args) -> int:
     return 0
 
 
-def _strict_ledger_result(result, found, links, entries, shells) -> int:
+def _strict_ledger_result(result, found, links, entries, shells, decided) -> int:
     """--strict-ledger: fail on a broken chain, an invalid entry or a damaged snapshot; only warn on items
     edited since signing or signed under an older rubric. On GitHub Actions each warning is also printed as
     a ::warning:: line, so it shows on the run's summary page."""
@@ -565,7 +614,8 @@ def _strict_ledger_result(result, found, links, entries, shells) -> int:
                 + [(s.status[:1].upper() + s.status[1:], s.item) for s in links.changed]
                 + [("Signed link, but not checked", s.item) for s in links.missing]
                 + [("Catalog entry changed in the catalog", s.item) for s in entries.changed]
-                + [("Signed catalog entry, but not checked", s.item) for s in (*entries.missing, *shells.missing)])
+                + [("Signed catalog entry, but not checked", s.item) for s in (*entries.missing, *shells.missing)]
+                + [(f"Lineage decision: {f.state}", f.item) for f in decided.found if not f.counts])
     if os.environ.get("GITHUB_ACTIONS", "").lower() == "true":
         for title, item_id in warnings:
             print(f"::warning title={title}::{item_id}")
@@ -579,10 +629,20 @@ def _strict_ledger_result(result, found, links, entries, shells) -> int:
     return 0
 
 
+def _wish(args) -> lineage_signing.Wish:
+    if args.exception:
+        return lineage_signing.Wish(lineage_decision.EXCEPTION, args.exception, words=args.reason, until=args.until)
+    if args.sources:
+        return lineage_signing.Wish(lineage_decision.LINK, args.gap, tuple(args.sources), args.note)
+    return lineage_signing.Wish(lineage_decision.LOAD, args.gap, words=args.loaded_by, source_kind=args.kind_of_source, team=args.team)
+
+
 def cmd_sign(args) -> int:
     try:
         if args.catalog:
             plan = plan_catalog(Project(), args.catalog, args.signer, role=args.role, confirm_best_guess=args.confirm_best_guess)
+        elif args.gap or args.exception:
+            plan = plan_decision(Project(), _wish(args), args.signer, role=args.role)
         elif args.link:
             plan = plan_link(Project(), pbi_links.Wish(args.link, args.metric, args.supporting), args.signer, role=args.role)
         else:
@@ -672,12 +732,29 @@ def cmd_revoke(args) -> int:
     return 0
 
 
+def _decision_arguments(parser: argparse.ArgumentParser, args) -> None:
+    """--gap and --exception: one decision on its own, with exactly what its kind needs."""
+    given = {name for name, value in (("--from", args.sources), ("--note", args.note), ("--loaded-by", args.loaded_by),
+                                      ("--kind-of-source", args.kind_of_source), ("--team", args.team), ("--reason", args.reason),
+                                      ("--until", args.until)) if value is not None}
+    if not args.gap and not args.exception:
+        if given:
+            parser.error(f"{', '.join(sorted(given))}: only with --gap or --exception")
+        return
+    if args.gap and args.exception or args.items or args.batch or args.link or args.catalog or args.from_model or args.confirm_best_guess:
+        parser.error("--gap and --exception each sign one decision on its own")
+    if args.exception and given != {"--reason", "--until"}:
+        parser.error("--exception needs --reason and --until, and nothing else")
+    if args.gap and given not in ({"--from", "--note"}, {"--loaded-by", "--kind-of-source", "--team"}):
+        parser.error("--gap needs --from and --note, or --loaded-by, --kind-of-source and --team")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("status", help="Every governed item and its sign-off status")
-    p.add_argument("--kind", choices=["model", "dimension", "entity", "metric", "review", "pbi", LINK, "catalog"])
+    p.add_argument("--kind", choices=["model", "dimension", "entity", "metric", "review", "pbi", LINK, "catalog", LINEAGE])
     p.add_argument("--model", help="Only one model's items: a Power BI model key (fec) or a dbt model name")
     p.set_defaults(func=cmd_status)
 
@@ -704,6 +781,16 @@ def main() -> None:
     p.add_argument("--catalog", metavar="METRIC", action="append",
                    help="A prepared catalog entry, by its metric's ID (MET-0003), or a prepared new metric, by its measure's item "
                         "ID; repeatable (C8d)")
+    p.add_argument("--gap", metavar="PLACE", help="Say what fills a place where a table's lineage stops: with --from and --note, or with "
+                                                  "--loaded-by, --kind-of-source and --team (R-099)")
+    p.add_argument("--from", dest="sources", metavar="TABLE", action="append", help="With --gap: a table that fills it; repeatable")
+    p.add_argument("--note", metavar="TEXT", help="With --from: how you know. Never a person's name")
+    p.add_argument("--loaded-by", metavar="TEXT", help="With --gap: how it is loaded, when no system records it. Never a person's name")
+    p.add_argument("--kind-of-source", metavar="TEXT", help="With --loaded-by: for example, file upload")
+    p.add_argument("--team", metavar="TEAM", help="With --loaded-by: the team that loads it")
+    p.add_argument("--exception", metavar="\"MODEL / TABLE\"", help="Accept a failed table: with --reason and --until (R-099)")
+    p.add_argument("--reason", metavar="TEXT", help="With --exception: why it is accepted. Never a person's name")
+    p.add_argument("--until", metavar="DATE", help="With --exception: the last day it counts, such as 2027-03-26, by this computer's date")
     p.add_argument("--batch", action="store_true", help="Sign every item the filters pick (R-093); you type the count")
     p.add_argument("--model", help="With --batch: a Power BI model key or a dbt model name")
     p.add_argument("--kind", choices=BULK_KINDS, help="With --batch: one kind of item")
@@ -743,6 +830,7 @@ def main() -> None:
                 sign_parser.error("--link needs either --metric or --supporting")
         if args.catalog and (args.items or args.batch or args.link or args.from_model):
             sign_parser.error("--catalog signs prepared catalog entries on their own")
+        _decision_arguments(sign_parser, args)
         if not args.link and (args.metric or args.supporting):
             sign_parser.error("--metric and --supporting go with --link")
         if args.batch:
@@ -754,7 +842,7 @@ def main() -> None:
             args.func = cmd_batch
         elif args.model or args.kind or args.status or args.include:
             sign_parser.error("--model, --kind, --status and --include go with --batch")
-        elif not args.items and not args.link and not args.catalog:
+        elif not (args.items or args.link or args.catalog or args.gap or args.exception):
             sign_parser.error("name at least one item, or use --batch with filters")
     sys.exit(args.func(args))
 

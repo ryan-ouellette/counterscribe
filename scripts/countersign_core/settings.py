@@ -400,6 +400,7 @@ def _allowed_roles(key: str, value: Any, _: Project) -> list[str]:
 
 
 def _bulk_roles(key: str, value: Any, project: Project) -> list[str]:
+    """Also who may make each kind of lineage decision (R-099)."""
     return [] if value == [] else _allowed_roles(key, value, project)      # nobody: what the template starts with
 
 
@@ -1422,6 +1423,39 @@ def _same_model(key: str, value: Any, _: Project | None) -> list[str]:
     return problems
 
 
+ON_CERTIFIED_CHOICES = ("refuse",)                    # until a second approver is built
+
+
+def _decision_teams(key: str, value: Any, project: Project | None) -> list[str]:
+    """{team: [signer ID, ...]}: who may decide for each team. A message names the team's place, never a person."""
+    if not isinstance(value, dict):
+        return [f"{key}: must be a map from a team to its signer IDs, such as {{Sales team: [signer-id]}}, or {{}}, found {_kind(value)}"]
+    try:
+        listed = set((yaml.safe_load(project.signers.read_text(encoding="utf-8")) or {}).get("signers") or {}) if project else None
+    except (OSError, yaml.YAMLError, AttributeError):
+        listed = None                                        # a broken signers.yml stops signing, with its own message
+    problems = []
+    for i, (team, signers) in enumerate(value.items()):
+        problems += _short_text(f"{key}[{i}]", team)
+        if not isinstance(signers, list) or not signers or not all(isinstance(s, str) and _SIGNER_ID.fullmatch(s) for s in signers):
+            problems.append(f"{key}[{i}]: must list at least one signer ID")
+        elif len(set(signers)) != len(signers):
+            problems.append(f"{key}[{i}]: lists a signer twice")
+        elif listed is not None and set(signers) - listed:
+            problems.append(f"{key}[{i}]: {len(set(signers) - listed)} not listed in governance/signers.yml")
+    return problems
+
+
+def _decision_role_problems(data: Any) -> list[str]:
+    """Across two blocks: a role that may decide about lineage must be one that may sign at all."""
+    try:
+        allowed, roles = data["signing"]["allowed_roles"], data["lineage"]["decisions"]["roles"]
+        return [f"lineage.decisions.roles.{name}: {r} isn't in signing.allowed_roles, so it can't decide either"
+                for name, listed in roles.items() for r in listed if r in ROLES and r not in allowed]
+    except (KeyError, TypeError, AttributeError):
+        return []                                            # each key's own rule says what is wrong
+
+
 def _lineage_block(key: str, value: dict, project: Project | None) -> list[str]:
     """Owners and labels are teams and roles. One that names a listed signer, or has a person inside it by the identity
     patterns, is refused: lineage is shown to people who shouldn't be handed names. The message never repeats it."""
@@ -1441,6 +1475,8 @@ def _lineage_block(key: str, value: dict, project: Project | None) -> list[str]:
                   if isinstance(n, str)]
         texts += [(f"{key}.warehouses[{i}].read.{name}", read[name]) for name in ("warehouse", "role")
                   if isinstance(read, dict) and isinstance(read.get(name), str)]
+    teams = value.get("decisions", {}).get("teams") if isinstance(value.get("decisions"), dict) else None
+    texts += [(f"{key}.decisions.teams[{i}]", t) for i, t in enumerate(teams if isinstance(teams, dict) else ()) if isinstance(t, str)]
     try:
         patterns = identity_patterns_for(project)
     except SettingsError:
@@ -1567,6 +1603,19 @@ SHAPE: dict = {
         "labels": Leaf(_source_labels, "built; your words for kinds of source; the first match wins"),
         "owners": Leaf(_lineage_owners, "built; the team or role to ask about a model or table; the first match wins"),
         "consumers": Leaf(_consumers, "built; what uses a model that Countersign can't see, each with an owning team"),
+        "decisions": {
+            "enabled": Leaf(_flag, "built; an owner's signed decision about a lineage gap (R-099)"),
+            "roles": {
+                "link": Leaf(_bulk_roles, "built; who may say which tables fill a table"),
+                "load": Leaf(_bulk_roles, "built; who may explain how something is loaded"),
+                "exception": Leaf(_bulk_roles, "built; who may accept a failed table until a date"),
+            },
+            "teams": Leaf(_decision_teams, "built; the signers who may decide for each team"),
+            "exception_max_days": Leaf(_whole_number(1, 365), "built; the longest exception"),
+            "confirm_after_days": Leaf(_whole_number(30, 1095), "built; when a link or explanation asks to be confirmed again"),
+            "due_soon_days": Leaf(_whole_number(1, 60), "built; an exception that ends within this many days ends soon"),
+            "on_certified": Leaf(_one_of(ON_CERTIFIED_CHOICES), "built; an exception on certified content is refused"),
+        },
     },
     "model_drafting": {
         "enabled": Leaf(_flag, "built; AI drafts of Power BI descriptions (C6, draft_model.py); false: nothing is drafted"),
@@ -1909,7 +1958,7 @@ def settings_problems(path: Path, project: Project) -> list[str]:
         data, duplicates = _read(path)
     except yaml.YAMLError as e:
         return [f"not valid YAML: {e}"]
-    return duplicates + _walk(SHAPE, data, "", project)
+    return duplicates + _walk(SHAPE, data, "", project) + _decision_role_problems(data)
 
 
 def load_settings(project: Project | None = None) -> Settings:

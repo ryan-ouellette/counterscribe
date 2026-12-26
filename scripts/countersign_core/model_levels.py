@@ -184,6 +184,15 @@ def levels(project: Project, plan: ReadPlan, models: dict[str, Model]) -> dict[s
     return found
 
 
+def public_keys(project: Project, plan: ReadPlan, read: list[Model]) -> set[str]:
+    """The keys of the models whose names may leave this computer: public in model_source.folders, with nothing wrong with that level. A
+    model with no level, one from lineage.extra_folders and a scanned one never are. read: the read models, plan.folders' first and in
+    that order."""
+    by_folder = {configured: model for (configured, _), model in zip(plan.folders, read)}
+    return {by_folder[configured].key for configured, level in levels(project, plan, by_folder).items()
+            if level.effective == "public" and level.problem is None}
+
+
 # ---------------------------------------------------------------- who may receive a model's metadata
 
 def ceiling(policy: dict, audience: str) -> str:

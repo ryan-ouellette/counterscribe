@@ -211,14 +211,17 @@ _STARTED: dict[str, str] = {}
 def start_from_known_adapters(project: Project) -> None:
     """Every temporary copy starts on the fixture scanner, the made-up Power BI model and the made-up catalog, whatever the owner's local
     organization.yml says (it may be switched to powerbi_admin_api for a live run, list other model folders, or be laid
-    out differently). Changed by meaning: layout and comments kept. Nobody signs in bulk, so a test can change
-    signing.allowed_roles on its own (a bulk role must be an allowed one). The same text is worked out once per run."""
+    out differently). Changed by meaning: layout and comments kept. Nobody signs in bulk or decides about lineage, so a test can
+    change signing.allowed_roles on its own (their roles must be allowed ones). The same text is worked out once per run."""
     text = settings_edit._read(project.settings)
     if text in _STARTED:
         settings_edit._write(settings_edit._guard(project.settings), _STARTED[text])
         return
     settings_edit.set_value(project.settings, "signing.bulk.enabled", False)
     settings_edit.set_value(project.settings, "signing.bulk.roles", [])
+    settings_edit.set_value(project.settings, "lineage.decisions.enabled", False)
+    for kind in ("link", "load", "exception"):
+        settings_edit.set_value(project.settings, f"lineage.decisions.roles.{kind}", [])
     settings_edit.set_value(project.settings, "adapters.service_scanner", "fixture")
     settings_edit.set_value(project.settings, "adapters.model_source", "pbip_folder")
     settings_edit.set_value(project.settings, "model_source.folders", [MODEL_FIXTURE_REL])

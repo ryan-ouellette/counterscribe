@@ -1,0 +1,28 @@
+{
+ "note": "Made up. Decisions about the gaps in the Contoso models (R-099, docs/lineage_decisions.md), written as a person would type them. Nothing here is signed: tests sign them in temporary projects only, as the made-up people below, who exist nowhere else. The real project refuses them.",
+ "signers": {
+  "contoso-owner": {"name": "Contoso Owner", "email": "owner@contoso.example", "role": "Business Owner"},
+  "contoso-analyst": {"name": "Contoso Analyst", "email": "analyst@contoso.example", "role": "Business Analyst"},
+  "contoso-product": {"name": "Contoso Product", "email": "product@contoso.example", "role": "Product Owner"}
+ },
+ "teams": {"Supply team": ["contoso-owner"], "Stores team": ["contoso-owner", "contoso-analyst"], "Sales team": ["contoso-owner"]},
+ "owners": [{"match": "pbi:contoso-sales", "owner": "Sales team"}],
+ "accepted": [
+  {"id": "price-list", "kind": "lineage_link", "place": "MART.PRICE_LIST", "sources": ["RAW.POS_SALES"],
+   "words": "The pricing job copies the till prices into this table every night"},
+  {"id": "door-counts", "kind": "lineage_load", "place": "RAW.DOOR_COUNTS",
+   "words": "Uploaded by hand from the door counters on the first working day of the month", "source_kind": "file upload", "team": "Stores team"},
+  {"id": "scorecard", "kind": "lineage_exception", "place": "Contoso Supply / Supplier Scorecard",
+   "words": "The supplier portal closes in spring and a loaded table replaces it", "days": 90}
+ ],
+ "goes_stale": {"id": "customer", "kind": "lineage_link", "place": "dbo.Customer", "sources": ["staging.stg_customers"],
+  "words": "The nightly job copies the staging table into this one"},
+ "refused": [
+  {"kind": "lineage_load", "place": "Contoso Sales / Targets", "words": "The sales team sends the targets once a quarter",
+   "source_kind": "file upload", "team": "Sales team", "because": "personal location"},
+  {"kind": "lineage_load", "place": "Contoso Stores / Staff Uploads", "words": "Store staff upload their counts every week",
+   "source_kind": "file upload", "team": "Stores team", "because": "personal location"},
+  {"kind": "lineage_exception", "place": "Finance / Budget Model / CostCentre", "words": "The finance system is replaced next year", "days": 30,
+   "because": "certified"}
+ ]
+}

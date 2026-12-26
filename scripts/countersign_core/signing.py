@@ -29,6 +29,9 @@ with plan_link and goes through the same commit, batch and revoke. So is a catal
 catalog_entries.py, C8d), with plan_catalog: which values a catalog metric's fields should hold; or, a shell (catalogshell:...;
 catalog_shells.py), a new metric to make from a measure.
 
+An owner's decision about a lineage gap (lineagegap:... and lineageexception:...; lineage_signing.py, R-099) is planned with
+plan_decision and goes through the same commit and revoke, never through a batch. An exception goes in the ledger's waivers section.
+
 Many items at once (R-093): plan_batch and commit_batch, further down, with the same item checks.
 """
 
@@ -37,7 +40,8 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass, field
 
-from . import catalog_entries, catalog_entry, catalog_shells, ledger, metric_link, pbi_items, pbi_links, rules, snapshots
+from . import (catalog_entries, catalog_entry, catalog_shells, ledger, lineage_decision, lineage_signing, metric_link, pbi_items, pbi_links,
+               rules, snapshots)
 from .ledger_store import LedgerStore, ledger_store
 from .dbt_state import DbtAccess, dbt_access, tests_result
 from .identity import Acting, GitIdentity, Identity, IdentitySource, Signer, acting, signer_for  # noqa: F401
@@ -102,6 +106,7 @@ class ItemCheck:
     pbi: pbi_items.ToSign | None = None  # a Power BI item: the draft being signed, for the person to read
     link: pbi_links.ToSign | None = None  # a metric link: what the person reads before confirming
     catalog: catalog_entries.ToSign | None = None  # a catalog entry: what the person reads before confirming
+    decision: lineage_signing.ToSign | None = None  # a decision about a lineage gap: what the person reads before confirming
     exception: bool = False              # in a batch: the person added it back by name
 
     @property
@@ -127,7 +132,8 @@ class SignPlan:
     confirmed_best_guess: bool = False   # Power BI items: the person confirmed signing a best guess
     from_model: bool = False             # Power BI items: the text signed is the model's own, not a draft
     wish: pbi_links.Wish | None = None   # plan_link: what the person asked to link
-    now: dt.datetime | None = None       # plan_catalog, tests only: the time a catalog read's age is told by
+    now: dt.datetime | None = None       # plan_catalog and plan_decision, tests only: the time a read's age is told by
+    decided: lineage_signing.Wish | None = None   # plan_decision: what the person asked to sign
 
     @property
     def identity_shown(self) -> str:
@@ -269,6 +275,26 @@ def plan_link(project: Project | None, wish: pbi_links.Wish, signer: str, *, ide
         checks.append(_link_check(ready, signer, (today or dt.date.today()).isoformat()))
     return SignPlan(project, signer, who.identity, "sign", checks, problems, skipped, rubric_version(ctx.rubric),
                     rubric_hash(ctx.rubric), [], who.signer.role if who.signer is not None else None, who, head, wish=wish)
+
+
+def plan_decision(project: Project | None, wish: lineage_signing.Wish, signer: str, *, identity: Identity | None = None,
+                  role: str | None = None, source: IdentitySource | None = None, now: dt.datetime | None = None) -> SignPlan:
+    """One decision about a lineage gap: a link, an explanation or an exception (R-099). Checks everything, writes nothing.
+    identity, source and now: tests only."""
+    project = project or Project()
+    head = ledger_store(project).head()
+    who, problems, ctx = _context(project, signer, identity, role, {}, source)
+    ready = lineage_signing.to_sign(lineage_signing.load(project, now), wish, who.signer)
+    checks, skipped = [], []
+    if ready.already:
+        skipped.append(f"{ready.key}: already signed")
+        problems.append("nothing to sign")
+    elif ready.item is None:
+        problems += [f"{ready.key}: {p}" for p in ready.problems] + [f"{ready.key}: not checked: {n}" for n in ready.not_checked]
+    else:
+        checks.append(ItemCheck(ready.item, ready.status, ready.today.isoformat(), decision=ready))
+    return SignPlan(project, signer, who.identity, "sign", checks, problems, skipped, rubric_version(ctx.rubric),
+                    rubric_hash(ctx.rubric), [], who.signer.role if who.signer is not None else None, who, head, now=now, decided=wish)
 
 
 def _is_shell_ref(ref: str) -> bool:
@@ -429,6 +455,10 @@ def commit(plan: SignPlan) -> list[dict]:
             if now != check.link:
                 raise ledger.LedgerConflict("Not signed: the measure, the model or the catalog's metric changed since it was "
                                             "shown. Look at it again. Nothing was written.")
+        if check.decision is not None and check.decision != lineage_signing.to_sign(lineage_signing.load(plan.project, plan.now),
+                                                                                    plan.decided, plan.acting.signer):
+            raise ledger.LedgerConflict("Not signed: the lineage, a setting or the date changed since it was shown. Look at it again. "
+                                        "Nothing was written.")
     entries = [c for c in plan.checks if c.catalog is not None]
     if entries:
         state = catalog_entries.load(plan.project, plan.now)
@@ -464,6 +494,10 @@ def _sign_entry(plan: SignPlan, check: ItemCheck, who: dict, signed_at: str) -> 
         entry["note"] = pbi_items.NOTES[check.item.definition["basis"]]
     if check.catalog is not None and _best_guesses(check.item):
         entry["note"] = pbi_items.NOTES["best_guess"]
+    if check.decision is not None:
+        del entry["tests_passed"], entry["tests_warned"]          # no dbt test is about a decision
+    if check.item.kind == lineage_decision.EXCEPTION:
+        entry |= {"section": ledger.WAIVERS, **{f: check.item.definition[f] for f in ("rule", "reason", "expires_on")}}
     return entry
 
 
@@ -938,6 +972,7 @@ def revoke(project: Project | None, ref: str, signer: str, reason: str, *,
     project = project or Project()
     store = ledger_store(project)
     head = store.head()                       # the ledger the status below is read from
+    section, more = ledger.METADATA, {}
     if pbi_items.is_pbi(ref) or metric_link.is_link(ref):     # works for an item that is gone from the model too
         source_of = pbi_links if metric_link.is_link(ref) else pbi_items
         item_id, latest = ref, source_of.latest_entries(project).get(ref)
@@ -961,6 +996,15 @@ def revoke(project: Project | None, ref: str, signer: str, reason: str, *,
         model = (catalog_entry.parse_shell(ref) or ("",))[0]
         may = {*(r.owner for r in pbi_items.load(project).runs if r.key == model), latest["signer"]} - {None} if latest else set()
         owner = None if not may or signer in may else " or ".join(sorted(may))
+    elif lineage_decision.is_decision(ref):                   # whoever signed it, or anyone who may decide for that team today
+        item_id, latest = ref, lineage_signing.latest_entries(project).get(ref)
+        kind, signed_fingerprint = (latest["kind"], latest["fingerprint"]) if latest else ("", "")
+        has_signature = latest is not None and latest.get("action") == "sign"
+        owner = None
+        if has_signature and not lineage_signing.may_withdraw(project, latest, signer):
+            owner = "whoever signed it, or a signer listed for its team (lineage.decisions.teams)"
+        if kind == lineage_decision.EXCEPTION:
+            section, more = ledger.WAIVERS, {"rule": lineage_decision.RULE}
     else:
         items = load_items(project)
         item_id = resolve(items, ref)
@@ -974,17 +1018,19 @@ def revoke(project: Project | None, ref: str, signer: str, reason: str, *,
         problems.append(f"the owner is {owner}; only the owner can revoke it")
     if not reason.strip():
         problems.append("a reason is required")
+    elif lineage_decision.is_decision(ref):
+        problems += lineage_signing.reason_problems(project, reason.strip())
     if not has_signature:
         problems.append("it has no signature to revoke")
     if problems:
         raise ledger.LedgerError("Not revoked: " + "; ".join(problems))
     rubric = load_rubric(project)
     entry = {
-        "item": item_id, "kind": kind, "action": "revoke", "schema": ledger.SCHEMA, "section": ledger.METADATA, "method": "revoke",
+        "item": item_id, "kind": kind, "action": "revoke", "schema": ledger.SCHEMA, "section": section, "method": "revoke",
         "fingerprint": signed_fingerprint, **who.entry_fields(),
         "signed_on": dt.date.today().isoformat(), "signed_at": _now(),
         "rubric_version": rubric_version(rubric), "rubric_hash": rubric_hash(rubric),
-        "reason": reason.strip(),
+        "reason": reason.strip(), **more,
     }
     return ledger.append(store, [entry], head)[0]
 
@@ -1021,4 +1067,4 @@ def verify(project: Project | None = None) -> VerifyResult:
     store = ledger_store(project)
     return VerifyResult(ledger.verify_chain(store), item_statuses(project),
                         len(store.read_lines()), snapshots.verify_snapshots(project),
-                        ledger.verify_entries(store))
+                        ledger.verify_entries(store) + lineage_signing.entry_problems(project))
