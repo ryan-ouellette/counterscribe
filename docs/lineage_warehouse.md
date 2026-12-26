@@ -196,6 +196,7 @@ it is the safer one. Management Studio works too, once its option to include col
 hasn't been run on a real server. Its `Export-Csv` half was tested on Windows PowerShell 5.1.)
 
 **The SQL hasn't been run on a real warehouse yet.** Try it in your own Snowflake trial or a local SQL Server before you send it to anyone.
+For Snowflake, [`docs/setup/snowflake-trial.md`](setup/snowflake-trial.md) has the steps, a script of made-up tables and the results to expect.
 
 ### What is checked
 
