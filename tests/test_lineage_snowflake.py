@@ -99,6 +99,26 @@ class Answers(unittest.TestCase):
         answers["writes"]["rows"][1][1] = "Stage"
         self.assertEqual(parsed(answers).filled, {})
 
+    def test_a_users_own_stage_is_masked_on_both_sides_of_a_write(self):
+        entry = fw.saved_by_admin({**fw.SNOW, "name": "test-dw"})
+        table, mask = {"objectName": "DW.dbo.T"}, warehouse_sql.USER_STAGE
+        for sql in (warehouse_sql.SNOWFLAKE_VIEWS["WRITES"], warehouse_sql.SNOWFLAKE_ACCOUNT["writes"].text,
+                    warehouse_sql.exports_for(entry)["writes"].text):
+            for own in ({"objectName": fw.USER}, {"objectName": "planted.person", "stageKind": "User"}, {"objectName": fw.USER.upper()}):
+                self.assertEqual(fw.names_written(sql, own, table), (mask, "DW.dbo.T"), "written to")
+                self.assertEqual(fw.names_written(sql, table, own), ("DW.dbo.T", mask), "read from")
+                self.assertEqual(fw.names_written(sql, own, own), (mask, mask))
+            named = {"objectName": "DW.dbo.FILES", "stageKind": "Internal Named"}
+            self.assertEqual(fw.names_written(sql, named, named), ("DW.dbo.FILES",) * 2, "any other stage keeps its name")
+            self.assertEqual(fw.names_written(sql, table, {}), ("DW.dbo.T", None))
+
+    def test_a_masked_target_fills_no_table_whatever_its_kind(self):
+        for domain in ("Stage", None, "Something new"):
+            answers = fw.account(["dbo.T"], writes=[("dbo.X", "dbo.T")])
+            answers["writes"]["rows"][0][:2] = [warehouse_sql.USER_STAGE, domain]
+            read = parsed(answers)
+            self.assertEqual((read.filled, read.unplaced), ({}, 0), domain)
+
     def test_the_saved_form_comes_back_the_same(self):
         read = parsed(fw.account(["dbo.T"], {"dbo.V": ["dbo.T"]}, [("dbo.T", "dbo.S"), ("dbo.T", None), ("dbo.T", "USER$X.p.t"),
                                                                    ("dbo.T", fw.USER, "Stage"), ("dbo.T", "dbo.f", "Function")],

@@ -73,6 +73,11 @@ WHERE r.referenced_minor_id = 0 AND r.referenced_class = 1""",
 
 SNOWFLAKE_PLACE = "COUNTERSIGN.LINEAGE"
 
+def _own_stage(side: str) -> str:
+    """Whether one side of a write is a user's own stage, as SQL. A user can load from theirs and unload to it, so both sides ask."""
+    return f"{side}.value:stageKind::varchar ILIKE 'user%' OR {side}.value:objectName::varchar ILIKE '%(user stage)%'"
+
+
 # A user's stage is named after the person, so its name never leaves Snowflake. How COPY_HISTORY writes one isn't documented, so
 # both known forms are masked here, and the parser refuses them again. An outside address loses its file name here too.
 SNOWFLAKE_VIEWS: dict[str, str] = {
@@ -86,9 +91,10 @@ FROM SNOWFLAKE.ACCOUNT_USAGE.DATABASES""",
 SELECT referencing_database, referencing_schema, referencing_object_name, referencing_object_domain,
        referenced_database, referenced_schema, referenced_object_name, referenced_object_domain
 FROM SNOWFLAKE.ACCOUNT_USAGE.OBJECT_DEPENDENCIES""",
-    "WRITES": """\
-SELECT m.value:objectName::varchar AS target_name, m.value:objectDomain::varchar AS target_domain,
-       IFF(b.value:stageKind::varchar ILIKE 'user%' OR b.value:objectName::varchar ILIKE '%(user stage)%', '(a user''s own stage)',
+    "WRITES": f"""\
+SELECT IFF({_own_stage("m")}, '(a user''s own stage)',
+           m.value:objectName::varchar) AS target_name, m.value:objectDomain::varchar AS target_domain,
+       IFF({_own_stage("b")}, '(a user''s own stage)',
            COALESCE(b.value:objectName::varchar, REGEXP_REPLACE(b.value:location::varchar, '([^/])/[^/]*$', '\\\\1/'))) AS source_name,
        b.value:objectDomain::varchar AS source_domain, h.query_start_time AS written_at
 FROM SNOWFLAKE.ACCOUNT_USAGE.ACCESS_HISTORY AS h,

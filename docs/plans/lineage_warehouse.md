@@ -226,7 +226,8 @@ The view behind "writes" is the one worth reading closely. It joins what each qu
 
 ```sql
 CREATE SECURE VIEW COUNTERSIGN.LINEAGE.WRITES AS
-SELECT m.value:objectName::varchar AS target_name, m.value:objectDomain::varchar AS target_domain,
+SELECT IFF(m.value:stageKind::varchar ILIKE 'user%', '(a user''s own stage)', m.value:objectName::varchar) AS target_name,
+       m.value:objectDomain::varchar AS target_domain,
        IFF(b.value:stageKind::varchar ILIKE 'user%', '(a user''s own stage)', b.value:objectName::varchar) AS source_name,
        b.value:objectDomain::varchar AS source_domain, h.query_start_time AS written_at
 FROM SNOWFLAKE.ACCOUNT_USAGE.ACCESS_HISTORY h,

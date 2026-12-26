@@ -26,7 +26,7 @@ At `https://signup.snowflake.com`:
 - **Edition: Enterprise.** The history of writes (`ACCESS_HISTORY`) needs it. Standard doesn't have it.
 - **Cloud and region:** any, near you.
 - **A neutral user name,** for example `trial_admin`, and nothing that names you or an employer for the organization or
-  account. This matters: Snowflake names your own stage after your user, and that name can appear in a file you download
+  account. Snowflake names your own stage after your user. The printed SQL hides that name, and this trial is what proves it
   (step 5).
 - **No card.** Snowflake asks for a valid email address and no payment details.
 
@@ -112,10 +112,9 @@ Snowflake's history can be 3 hours late.
    query results, but not where it is in Workspaces (to confirm).
 5. Put the five files in `scans\warehouse_files\snowflake-trial\` (make the folder; it is git-ignored). File names don't
    matter. Don't open and save them in Excel.
-6. **Read each file in a text editor**, as an admin would. Look for your own user name. It must not be in the `loads` file,
-   or in the `source_name` column of the `writes` file. **It may be in the `target_name` column of `writes`,** on a line
-   whose `target_domain` is a stage: the SQL hides a user's stage when data is read from it, but not when data is written to
-   it. Countersign drops that line at import. Note whether you see it.
+6. **Read each file in a text editor**, as an admin would. Look for your own user name. **It must not be in any of them.**
+   Where a file names your own stage, in `loads` or on either side of a line in `writes`, it should say
+   `(a user's own stage)`. If you see your name, don't send the file to anyone, and tell Claude which file and column.
 
 If a statement fails, note its number and Snowflake's message, and go on with the others. A missing file isn't an error:
 its part is "not checked".

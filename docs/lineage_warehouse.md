@@ -256,7 +256,8 @@ This too is for a login of Countersign's own. An export doesn't need it, and cre
 | 6 | by hand: an access token limited to the role, and a network policy | the token stays out of the script |
 
 **Why views and not Snowflake's own roles:** `GOVERNANCE_VIEWER` would be fewer steps, but it also opens every query's text and every user's
-name. With the views, that text is out of reach and not only unasked for. The views also hide the name in a user's own stage.
+name. With the views, that text is out of reach and not only unasked for. The views also hide the name in a user's own stage,
+whether data was read from it or written to it.
 `through: account_usage` asks the system views directly, with the same columns.
 
 This script comes from Snowflake's documentation and hasn't been tried on a real account yet.

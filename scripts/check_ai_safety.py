@@ -7676,6 +7676,14 @@ def _():
     from countersign_core.project import ROOT_VARIABLE
     import scan_lineage
     import scan_warehouse
+    from countersign_core import warehouse_sql as ws
+    printed = [ws.SNOWFLAKE_VIEWS["WRITES"], ws.SNOWFLAKE_ACCOUNT["writes"].text, ws.exports_for(fw.saved_by_admin(fw.SNOW))["writes"].text]
+    for sql in printed:                                                  # the SQL itself: what an admin's file would hold
+        for own in ({"objectName": "jane.planted (User Stage)"}, {"objectName": "jane.planted", "stageKind": "User"}):
+            for sides in ((own, {"objectName": "DW.dbo.A"}), ({"objectName": "DW.dbo.A"}, own), (own, own)):
+                given = fw.names_written(sql, *sides)
+                assert given == tuple(ws.USER_STAGE if side is own else "DW.dbo.A" for side in sides), \
+                    "the writes statement gives the name in a user's own stage, or hides a table's"
     seen = []
     for person in ("jane.planted", "omar.planted"):                      # the same account, but for the people in it
         stage, folder = f"{person} (User stage)", f"s3://bucket.example/{person}@contoso.example/in.csv"
@@ -7698,7 +7706,8 @@ def _():
         assert not any(word in everything for word in ("planted", "jane", "omar")), "a person or a path is shown or saved"
         seen.append(shown)
     assert seen[0] == seen[1], "the saved read or the graph differs with the person, so a name is in it, hashed or not"
-    return "6 tables from users' stages, a user's database and folders named after a person: nothing shown or saved, and two accounts that " \
+    return f"{len(printed)} forms of the writes SQL mask a user's stage as source and as target; " \
+           "6 tables from users' stages, a user's database and folders named after a person: nothing shown or saved, and two accounts that " \
            "differ only in the people give the same bytes"
 
 

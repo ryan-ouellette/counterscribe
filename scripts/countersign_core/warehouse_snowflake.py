@@ -115,7 +115,7 @@ def _writes(out: WarehouseRead, rows: list[dict[str, Any]], person: Callable[[st
     found: dict[Name, list[Write]] = {}
     for r in rows:
         domain = (maybe(r["target_domain"]) or "").upper()
-        if domain == "STAGE":
+        if domain == "STAGE" or maybe(r["target_name"]) == USER_STAGE:
             continue                                                     # files written out: no table was filled
         pieces = split_name(maybe(r["target_name"]) or "") or []
         times, last = _count(r["writes"]), _time(r["last_written"])

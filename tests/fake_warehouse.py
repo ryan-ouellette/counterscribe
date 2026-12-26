@@ -105,6 +105,23 @@ def account(tables=(), views: dict[str, list[str]] | None = None, writes=(), loa
             "loads": snow_rows("loads", [[*full(t), stage, 2, IN_WINDOW] for t, stage in loads], planted)}
 
 
+def names_written(sql: str, target: dict, source: dict) -> tuple[str | None, str | None]:
+    """What a writes statement really gives as (target_name, source_name) for one line of ACCESS_HISTORY: its own two expressions, run
+    in DuckDB. target, source: objectName, stageKind and location, as Snowflake's lists hold them."""
+    import re
+    import duckdb
+    import sqlglot
+    from sqlglot import exp
+    flat = sqlglot.parse_one(re.sub(r"\b([mb])\.value:(\w+)::varchar", r"\1_\2", sql), read="snowflake")
+    found = {a.alias: a.this.sql("duckdb") for a in flat.find_all(exp.Alias)
+             if a.alias in ("target_name", "source_name") and any(c.name.startswith(("m_", "b_")) for c in a.find_all(exp.Column))}
+    fields = ("objectName", "stageKind", "location")
+    row = ", ".join(f"?::varchar AS {side}_{f}" for side in "mb" for f in fields)
+    with duckdb.connect() as db:
+        return db.execute(f"SELECT {found['target_name']}, {found['source_name']} FROM (SELECT {row})",
+                          [held.get(f) for held in (target, source) for f in fields]).fetchone()
+
+
 def write_account(root: Path, answers: dict, folder: str = "records/warehouse", read_at: str = SNOW_AT) -> None:
     fl.write(root / folder / "answers.json", json.dumps({"reader": "snowflake", "read_at": read_at, "account": answers}))
 
