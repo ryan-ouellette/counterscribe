@@ -54,6 +54,8 @@ in full and still couldn't say what the view reads.
 |---|---|
 | written from other tables, or a view | its sources are followed |
 | loaded from a named stage or an outside address | **traced**: a recorded load. A declared source that names the stage shows behind it, with its owner |
+| loaded from a named stage, and only its ID is recorded (Snowflake's history of loads never gives the name) | **traced**, as "a named stage (its name isn't recorded)". When the history of writes names the stage, that name is shown and the stage counts once |
+| loaded from a place written in a form Countersign doesn't know | couldn't check |
 | loaded from a user's own stage, or from a user's own database | **broken chain**: a personal location. The person is never named |
 | loaded from the table's own stage | couldn't check, unless the stage is declared |
 | in a database shared from another account | a **declared source** when settings declare it, otherwise couldn't check. Never traced |

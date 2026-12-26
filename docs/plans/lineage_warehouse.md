@@ -22,8 +22,10 @@ differs from the plan:
   with no write on record is broken only when it was *made* inside the history. One made or changed in the 2 days before the read is couldn't
   check, because a load can take that long to appear.
 - **Lines of the history that name no table** also stop "broken" for a table with nothing recorded: one of them could be about it.
-- **`COPY_HISTORY` calls its stage column `STAGE_LOCATION`,** and how it writes a user's own stage isn't documented. The admin's views mask both
-  known forms, and the parser refuses them again. The views also drop the file name from an outside address. The SQL in section 3 is the plan's; the
+- **`COPY_HISTORY` calls its stage column `STAGE_LOCATION`,** and how it writes a user's own stage isn't documented. A trial account showed it on
+  2026-12-26: `users/<number>/` for a user's own stage and `stages/<ID>/` for a named one, never a name. The admin's views mask every known form
+  of a user's own, and the parser refuses them again. A named stage's ID counts as the stage the history of writes names; with no such line it is
+  "a named stage (its name isn't recorded)". A form Countersign doesn't know is couldn't check, never a stage's name. The views also drop the file name from an outside address. The SQL in section 3 is the plan's; the
   current text is in `scripts/countersign_core/warehouse_sql.py`.
 - **A user's own database (`USER$...`) is a personal location too.** The plan didn't know that kind.
 - **The made-up account's `sources` name no database** (section 9 did), so its shared databases match the same warehouse.

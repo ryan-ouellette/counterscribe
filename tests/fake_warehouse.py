@@ -66,6 +66,8 @@ SNOW = {**fl.WAREHOUSE, "reader": "snowflake", "sources": [{"type": "Snowflake",
 SNOW_AT = "2026-06-01T00:00:00Z"
 IN_WINDOW, BEFORE, JUST_NOW = "2026-04-01T00:00:00Z", "2025-01-01T00:00:00Z", "2026-05-31T12:00:00Z"
 USER = "planted.person (User stage)"
+# How a real account's history of loads writes a user's own stage and a named one: with an ID, never a name. Made-up IDs.
+USER_PATH, STAGE_ID, OTHER_ID = "users/123456789/", "stages/0a1b2c3d-1111-2222-3333-444455556666/", "stages/0a1b2c3d-1111-2222-3333-444455557777/"
 
 
 def sf(item: str, schema: str = "dbo", database: str = "DW") -> str:
@@ -120,6 +122,18 @@ def names_written(sql: str, target: dict, source: dict) -> tuple[str | None, str
     with duckdb.connect() as db:
         return db.execute(f"SELECT {found['target_name']}, {found['source_name']} FROM (SELECT {row})",
                           [held.get(f) for held in (target, source) for f in fields]).fetchone()
+
+
+def stage_loaded(sql: str, location: str) -> str:
+    """What a loads statement really gives as the stage of one line of COPY_HISTORY: its own expression, run in DuckDB."""
+    import duckdb
+    import sqlglot
+    from sqlglot import exp
+    found = [a.this.sql("duckdb") for a in sqlglot.parse_one(sql, read="snowflake").find_all(exp.Alias)
+             if a.alias == "stage" and any(c.name == "stage_location" for c in a.find_all(exp.Column))]
+    assert len(found) == 1, "one expression makes the stage"
+    with duckdb.connect() as db:
+        return db.execute(f"SELECT {found[0]} FROM (SELECT ?::varchar AS stage_location)", [location]).fetchone()[0]
 
 
 def write_account(root: Path, answers: dict, folder: str = "records/warehouse", read_at: str = SNOW_AT) -> None:

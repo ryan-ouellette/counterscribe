@@ -51,8 +51,8 @@
   "loads": {
    "columns": ["table_catalog_name", "table_schema_name", "table_name", "stage", "files", "last_loaded", "file_name", "first_error_message"],
    "rows": [
-    ["STORES", "RAW", "POS_SALES", "STORES.RAW.POS_FILES", 160, "2026-12-20T05:00:00Z", "planted.person.csv", "planted-message-4417"],
-    ["STORES", "RAW", "STAFF_UPLOADS", "(a user's own stage)", 6, "2026-12-15T08:00:00Z", "planted.person.csv", "planted-message-4417"],
+    ["STORES", "RAW", "POS_SALES", "stages/0c5e7a10-3333-4444-5555-666677778888/", 160, "2026-12-20T05:00:00Z", "planted.person.csv", "planted-message-4417"],
+    ["STORES", "RAW", "STAFF_UPLOADS", "users/100200300/", 6, "2026-12-15T08:00:00Z", "planted.person.csv", "planted-message-4417"],
     ["STORES", "RAW", "TARGETS", "s3://contoso-stores.example/targets/monthly/", 11, "2026-12-18T03:00:00Z", "planted.person.csv", "planted-message-4417"]
    ]
   }

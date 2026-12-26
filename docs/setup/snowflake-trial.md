@@ -113,7 +113,8 @@ Snowflake's history can be 3 hours late.
 5. Put the five files in `scans\warehouse_files\snowflake-trial\` (make the folder; it is git-ignored). File names don't
    matter. Don't open and save them in Excel.
 6. **Read each file in a text editor**, as an admin would. Look for your own user name. **It must not be in any of them.**
-   Where a file names your own stage, in `loads` or on either side of a line in `writes`, it should say
+   In `loads`, a named stage shows as `stages/` and an ID, because that history never gives its name. Where a file names your
+   own stage, in `loads` or on either side of a line in `writes`, it should say
    `(a user's own stage)`. If you see your name, don't send the file to anyone, and tell Claude which file and column.
 
 If a statement fails, note its number and Snowflake's message, and go on with the others. A missing file isn't an error:
@@ -129,6 +130,9 @@ its part is "not checked".
 .\.venv\Scripts\python.exe scripts\scan_warehouse.py --counts
 ```
 
+`--import` should say "2 tables loaded from 2 stages": the named one and your own. More than 2 means Snowflake wrote one of them in
+a form Countersign doesn't know: tell Claude.
+
 If the import refuses a file, it says which one, by its place in the list of names, and why. Nothing is saved then.
 
 Delete the CSV files after a good import. Countersign never does, and a second set beside the first would be refused.
@@ -141,7 +145,8 @@ Snowflake's error code. Leave out your account and user name.
 
 ## 8. More than 48 hours after the setup: import again
 
-Repeat steps 5 and 6 with new files. The same printed SQL works if the settings haven't changed. This is the run to compare
+Repeat steps 5 and 6 with new files. The same printed SQL works if neither the settings nor Countersign has
+changed. If you printed it before 2026-12-27, print it again: the `loads` statement changed. This is the run to compare
 with the tables below.
 
 ## 9. Clean up
@@ -209,7 +214,8 @@ Each is marked "(to confirm)" in `docs/plans/lineage_warehouse.md`, section 3, o
 | Do all five statements run and import? | step 6 accepts five files |
 | Does work done by a task show up? | other recorded SQL is 6 from day 3. If `STORE_TARGETS` is missing from it, no |
 | What does `INSERT ... VALUES` leave behind? | `PRICE_LIST` says "written, and nothing says from where" in the view page, from day 3. "Nothing wrote or loaded it" means the write isn't recorded |
-| Does a dynamic table show what it reads? | the setup's last `SELECT` finds 5 lines for "what views and dynamic tables read", not 4 |
+| Does a dynamic table show what it reads? | answered on 2026-12-26: yes. The setup's last `SELECT` finds 5 lines for "what views and dynamic tables read" (4 while the history is late) |
+| How does the history of loads write a stage? | answered on 2026-12-26: `stages/<ID>/` for a named one and `users/<number>/` for your own, never a name |
 | Is your user's name hidden? | step 5, point 6 |
 | Are a share's tables listed? | the Shares count |
 | Does `LAST_ALTERED` move with data changes? | already answered by Snowflake's page: yes, for tables |

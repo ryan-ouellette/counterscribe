@@ -31,8 +31,12 @@ ORIGINS = {"STANDARD": OWN, "IMPORTED DATABASE": SHARE, "PERSONAL DATABASE": PER
 FOLLOWED = ("TABLE", "VIEW", "MATERIALIZED VIEW", "DYNAMIC TABLE", "EXTERNAL TABLE")
 NAMED = {"FUNCTION": "a function", "EXTERNAL FUNCTION": "a function", "PROCEDURE": "a procedure", "SEQUENCE": "a sequence",
          "STREAM": "a stream"}
+NAMELESS_STAGE = "a named stage (its name isn't recorded)"
 UNKNOWN_FORM = "an answer in a form Countersign doesn't know"
 _DBT_TEMPORARY = re.compile(r"^(.+?)__dbt_(?:tmp|backup)\w*$", re.IGNORECASE)
+# How the history of loads writes a stage inside Snowflake: a path with an ID, never the stage's name (seen on a real account).
+_USER_PATH = re.compile(r"users/", re.IGNORECASE)
+_STAGE_PATH = re.compile(r"stages/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:/|$)", re.IGNORECASE)
 _BEFORE_PATH = re.compile(r'(?:"(?:[^"]|"")*"|[^"/])*')
 _ADDRESS = re.compile(r"([A-Za-z][A-Za-z0-9+.\-]*)://(?:[^/?#]*@)?([^/?#:@]+)(?::\d+)?([^?#]*)")     # scheme, host, path; a sign-in is dropped
 
@@ -67,10 +71,14 @@ def _object(database: str | None, schema: str | None, name: str, domain: str) ->
 
 
 def stage_of(raw: str, main: str, person: Callable[[str], Any]) -> Stage | None:
-    """The stage a text names; None when it can't be read. A person's own is only that: personal."""
+    """The stage a text names; None when it can't be read. A person's own is only that: personal. A form this
+    doesn't know is never taken for a stage's name: a history always gives one with its database and schema."""
     raw = raw.strip().lstrip("@")
-    if raw == USER_STAGE or "~" in raw or "(user stage)" in raw.lower() or person(raw):
+    if raw == USER_STAGE or "~" in raw or "(user stage)" in raw.lower() or _USER_PATH.match(raw) or person(raw):
         return Stage(personal=True)
+    by_id = _STAGE_PATH.match(raw)
+    if by_id:
+        return Stage(NAMELESS_STAGE, f"id:{sha256_text(by_id.group(1).lower())[len('sha256:'):][:12]}", nameless=True)
     if "://" in raw:
         parts = _ADDRESS.match(raw)
         if not parts:
@@ -81,9 +89,9 @@ def stage_of(raw: str, main: str, person: Callable[[str], Any]) -> Stage | None:
         label = f"{scheme.lower()}://{host.lower()}"
         return Stage(label, label + (f"#{sha256_text('/'.join(folder).lower())[len('sha256:'):][:12]}" if folder else ""))
     pieces = split_name(_BEFORE_PATH.match(raw).group(0))
-    if not pieces or len(pieces) > 3:
+    if not pieces or len(pieces) != 3:
         return None
-    shown = pieces[1:] if len(pieces) == 3 and pieces[0].lower() == main.lower() else pieces
+    shown = pieces[1:] if pieces[0].lower() == main.lower() else pieces
     return Stage(".".join(shown), ".".join(shown), of_table=pieces[-1].startswith("%"))
 
 

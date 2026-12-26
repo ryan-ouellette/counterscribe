@@ -78,8 +78,9 @@ def _own_stage(side: str) -> str:
     return f"{side}.value:stageKind::varchar ILIKE 'user%' OR {side}.value:objectName::varchar ILIKE '%(user stage)%'"
 
 
-# A user's stage is named after the person, so its name never leaves Snowflake. How COPY_HISTORY writes one isn't documented, so
-# both known forms are masked here, and the parser refuses them again. An outside address loses its file name here too.
+# A user's stage is named after the person, so its name never leaves Snowflake. How COPY_HISTORY writes one isn't documented:
+# a real account gave users/<number>/ (seen on a trial, 2026-12-26). That and both other known forms are masked here, and the parser
+# refuses them again. An outside address loses its file name here too.
 SNOWFLAKE_VIEWS: dict[str, str] = {
     "OBJECTS": """\
 SELECT table_catalog, table_schema, table_name, table_type, is_dynamic, created, last_altered, deleted
@@ -102,7 +103,8 @@ FROM SNOWFLAKE.ACCOUNT_USAGE.ACCESS_HISTORY AS h,
      LATERAL FLATTEN(input => h.base_objects_accessed, outer => TRUE) AS b""",
     "LOADS": """\
 SELECT table_catalog_name, table_schema_name, table_name,
-       IFF(stage_location ILIKE '%(user stage)%' OR stage_location LIKE '%~%', '(a user''s own stage)', stage_location) AS stage,
+       IFF(stage_location ILIKE '%(user stage)%' OR stage_location ILIKE 'users/%' OR stage_location LIKE '%~%',
+           '(a user''s own stage)', stage_location) AS stage,
        last_load_time
 FROM SNOWFLAKE.ACCOUNT_USAGE.COPY_HISTORY""",
 }

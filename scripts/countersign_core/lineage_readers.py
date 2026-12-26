@@ -561,7 +561,7 @@ class _Builder:
         entry = self.declared_for(None, warehouse=wh.name, stage=stage.label)
         end = () if stage.of_table and entry is not None else (
             End(UNKNOWN_END, f"loaded from {label}, a table's own stage, and nothing says who puts files there"),) if stage.of_table else (
-            End(RECORDED, f"Snowflake recorded a load from the stage {label}"),)
+            End(RECORDED, f"Snowflake recorded a load from {'' if stage.nameless else 'the stage '}{label}"),)
         node = self.graph.add(Node(f"stage:{wh.name}:{stage.key}", "stage", f"{label} in {wh.label}", end,
                                    fingerprint(["stage", wh.name, stage.key])))
         if entry is not None:
@@ -766,14 +766,15 @@ class _Builder:
         missing = {p: f"the history of {'writes' if p == WRITES else 'loads'} wasn't read in full: {x.why}"
                    for p, x in problems.items() if x.state != warehouse.PRESENT}
         unplaced = "some lines of the history name no table Countersign can read" if read.unplaced else None
-        sources = [w for w in lines if w.source is not None and not read.itself(w.source, table)]
+        sources = [w for w in lines if w.source is not None and w.part != LOADS and not read.itself(w.source, table)]
         nameless = sum(w.times for w in lines if w.source is None and w.stage is None)
         why = missing.get(WRITES) or unplaced
         wrote = ("Yes", f"from other tables, {window}") if sources else \
             ("Yes", f"{nameless} time{'' if nameless == 1 else 's'}, and nothing says from where") if nameless else \
             ("Not checked", why) if why else ("No", window)
-        stages = sorted({"a personal location" if w.stage.personal or self.patterns.found_in(w.stage.label) else self.safe(w.stage.label)
-                         for w in lines if w.stage is not None})
+        stages = sorted({"with no name recorded" if w.stage.nameless else "a personal location" if w.stage.personal or self.patterns.found_in(w.stage.label) else self.safe(w.stage.label)
+                         for w in lines if w.stage is not None}
+                        | {"whose name can't be read" for w in lines if w.stage is None and w.part == LOADS})
         question, answer, said = load
         why = missing.get(LOADS) or missing.get(WRITES) or unplaced or wh.load_problem
         if stages:

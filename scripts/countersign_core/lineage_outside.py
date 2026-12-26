@@ -173,9 +173,9 @@ def _one(b: _Builder, wh: Warehouse, at: Name) -> tuple[str, str]:
     if kind in BUILT_FROM:
         return OTHER_SQL, ""
     lines, problems = read.filled_by(at) if read.reader == "snowflake" and kind == TABLE else ([], [])
-    if any(w.source is not None and not read.itself(w.source, at) for w in lines):
+    if any(w.source is not None and w.part != LOADS and not read.itself(w.source, at) for w in lines):
         return OTHER_SQL, ""
-    if recorded or any(w.stage is not None for w in lines):
+    if recorded or any(w.stage is not None or w.part == LOADS for w in lines):
         return FILES, ""
     if problems or wh.load_problem or kind == EXTERNAL:                  # what an external table returns isn't recorded
         return UNCHECKED, ""

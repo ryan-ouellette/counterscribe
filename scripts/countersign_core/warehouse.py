@@ -85,6 +85,7 @@ class Stage:
     key: str = ""                                    # tells two apart: for an outside address, with a hash of its path
     personal: bool = False
     of_table: bool = False                           # a table's own stage: nothing says who puts files there
+    nameless: bool = False                           # a named stage, by its ID only: the history of loads doesn't give its name
 
 
 @dataclass(frozen=True)
@@ -96,6 +97,14 @@ class Write:
     last: str
     source: Source | None = None
     stage: Stage | None = None
+
+
+def same_stages(lines: list[Write]) -> set[Stage]:
+    """The nameless stages among one table's lines that the history of writes already names. The two histories describe the same
+    loads, one by the stage's name and one by its ID. When there are more IDs than names, nothing says which is which: none."""
+    ids = {w.stage for w in lines if w.stage and w.stage.nameless}
+    names = {w.stage for w in lines if w.part == WRITES and w.stage and not (w.stage.nameless or w.stage.personal or "://" in w.stage.label)}
+    return ids if len(ids) <= len(names) else set()
 
 
 def moment(text: Any) -> dt.datetime | None:
@@ -215,7 +224,9 @@ class WarehouseRead:
         problems = [p for p in (self._unusable(name.database, WRITES, "the history of writes was"),
                                 self._unusable(name.database, LOADS, "the history of loads was")) if p]
         there = [p for p in (WRITES, LOADS) if self.part(name.database, p).state == PRESENT]
-        return [w for w in self.filled.get(name, []) if w.part in there], problems
+        lines = [w for w in self.filled.get(name, []) if w.part in there]
+        same = same_stages(lines)
+        return [w for w in lines if w.stage not in same], problems
 
     def unexplained(self, name: Name, written: bool) -> str | None:
         """Why a table with no source in the history can't be called broken; None when it can. written: something did write it,
@@ -280,11 +291,12 @@ class WarehouseRead:
         done, listed = self.procedures_read
         if self.reader == "snowflake":
             lines = [w for found in self.filled.values() for w in found]
+            same = {s for found in self.filled.values() for s in same_stages(found)}
             return {**{k.replace(" ", "_") + "s": kinds.count(k) for k in (TABLE, VIEW, DYNAMIC, EXTERNAL)}, "others": kinds.count(OTHER),
                     "views_with_reads": len([n for n in self.reads if self.objects.get(n) in (VIEW, DYNAMIC)]),
                     "tables_written": len([n for n, found in self.filled.items() if any(w.part == WRITES for w in found)]),
-                    "tables_loaded": len([n for n, found in self.filled.items() if any(w.stage for w in found)]),
-                    "stages": len({w.stage for w in lines if w.stage}), "shares": list(self.origins.values()).count(SHARE)}
+                    "tables_loaded": len([n for n, found in self.filled.items() if any(w.stage or w.part == LOADS for w in found)]),
+                    "stages": len({w.stage for w in lines if w.stage} - same), "shares": list(self.origins.values()).count(SHARE)}
         return {**{k + "s": kinds.count(k) for k in (TABLE, VIEW, FUNCTION, SYNONYM)}, "procedures": listed, "procedures_read": done,
                 "views_and_functions_with_reads": len([n for n in self.reads if self.objects.get(n) in (VIEW, FUNCTION)]),
                 "tables_a_procedure_changes": len(self.builders)}

@@ -119,6 +119,28 @@ class Answers(unittest.TestCase):
             read = parsed(answers)
             self.assertEqual((read.filled, read.unplaced), ({}, 0), domain)
 
+    def test_a_users_own_stage_is_masked_in_the_loads(self):
+        entry = fw.saved_by_admin({**fw.SNOW, "name": "test-dw"})
+        for sql in (warehouse_sql.SNOWFLAKE_VIEWS["LOADS"], warehouse_sql.SNOWFLAKE_ACCOUNT["loads"].text,
+                    warehouse_sql.exports_for(entry)["loads"].text):
+            for own in (fw.USER_PATH, fw.USER_PATH.upper(), fw.USER, "@~/x.csv"):
+                self.assertEqual(fw.stage_loaded(sql, own), warehouse_sql.USER_STAGE, own)
+            for other in (fw.STAGE_ID, "DW.dbo.FILES", "DW.dbo.USERS/x/", "s3://b.example/users/"):
+                self.assertEqual(fw.stage_loaded(sql, other), other)
+
+    def test_a_stage_in_both_histories_is_one_stage(self):
+        both = {"writes": [("dbo.T", "DW.dbo.FILES", "Stage"), ("dbo.S", fw.USER, "Stage")],
+                "loads": [("dbo.T", fw.STAGE_ID), ("dbo.S", fw.USER_PATH)]}
+        read = parsed(fw.account(["dbo.T", "dbo.S"], **both))
+        self.assertEqual((read.counts()["stages"], read.counts()["tables_loaded"]), (2, 2))
+        self.assertEqual([w.stage.label for w in read.filled_by(T)[0]], ["dbo.FILES"])
+        read = parsed(fw.account(["dbo.T"], writes=both["writes"][:1], loads=[("dbo.T", fw.STAGE_ID), ("dbo.T", fw.OTHER_ID)]))
+        self.assertEqual((read.counts()["stages"], len(read.filled_by(T)[0])), (3, 3), "two IDs and one name: nothing says which is which")
+        read = parsed(fw.account(["dbo.T"], writes=[("dbo.T", "s3://b.example/in/", "Stage")], loads=[("dbo.T", fw.STAGE_ID)]))
+        self.assertEqual(read.counts()["stages"], 2, "an outside address isn't the stage inside")
+        read = parsed({**fw.account(["dbo.T"], **both), "writes": {"error": 3001}})
+        self.assertTrue(read.filled_by(T)[0][0].stage.nameless)
+
     def test_the_saved_form_comes_back_the_same(self):
         read = parsed(fw.account(["dbo.T"], {"dbo.V": ["dbo.T"]}, [("dbo.T", "dbo.S"), ("dbo.T", None), ("dbo.T", "USER$X.p.t"),
                                                                    ("dbo.T", fw.USER, "Stage"), ("dbo.T", "dbo.f", "Function")],
@@ -150,14 +172,21 @@ class Stages(unittest.TestCase):
         self.assertEqual(self.stage("https://name:pass@b.example/x?sig=1").label, "https://b.example")
 
     def test_a_persons_own_is_only_that(self):
-        for text in (warehouse_sql.USER_STAGE, fw.USER, "~", "@~/x.csv", "DW.dbo.~jane"):
+        for text in (warehouse_sql.USER_STAGE, fw.USER, fw.USER_PATH, "USERS/1/jane/x.csv", "~", "@~/x.csv", "DW.dbo.~jane"):
             self.assertEqual(self.stage(text), wh.Stage(personal=True), text)
         self.assertEqual(self.stage("s3://b.example/jane/x.csv", lambda t: "jane" in t), wh.Stage(personal=True))
 
     def test_a_tables_own_stage_and_what_isnt_a_name(self):
         self.assertTrue(self.stage("DW.dbo.%T").of_table)
-        for text in ("", "a.b.c.d", "s3://", "[x"):
+        for text in ("", "a.b.c.d", "s3://", "[x", "FILES", "dbo.FILES", "tables/123/", "stages/", "stages/abc/", "something/new/"):
             self.assertIsNone(self.stage(text), text)
+
+    def test_a_named_stage_by_its_id(self):
+        one = self.stage(fw.STAGE_ID)
+        self.assertEqual((one.nameless, one.personal, one.label), (True, False, sn.NAMELESS_STAGE))
+        self.assertEqual(one, self.stage(fw.STAGE_ID.upper() + "jane/x.csv"))
+        self.assertNotEqual(one.key, self.stage(fw.OTHER_ID).key)
+        self.assertNotIn("0a1b2c3d", one.key)
 
 
 class History(Lineage):
@@ -259,8 +288,19 @@ class History(Lineage):
         self.assertRow(self.one_of(["dbo.T"], loads=own), lg.COULDNT, rules.NOT_CHECKED, "a table's own stage")
         self.assertRow(self.one_of(["dbo.T"], loads=own, declared_sources=self.mine(stage="dbo.%T")), lg.DECLARED, rules.PASSED)
 
+    def test_the_history_of_loads_on_its_own(self):
+        """With no history of writes, only a load can say where a table came from: its own forms must be known."""
+        for stage, status, words in ((fw.USER_PATH, lg.BROKEN, "a personal location"), ("something/new/", lg.COULDNT, "can't read"),
+                                     (fw.STAGE_ID, lg.TRACED, "Snowflake recorded a load from a named stage")):
+            answers = fw.account(["dbo.T"], loads=[("dbo.T", stage)])
+            for given in (answers, {**answers, "writes": {"error": 3001}}):
+                row = self.snow(given)["T"]
+                self.assertEqual(row.lineage, status, stage)
+                self.assertIn(words, json.dumps(row.as_dict()))
+                self.assertEqual(row.personal, stage == fw.USER_PATH)
+
     def test_a_users_own_stage_or_database_is_a_personal_location(self):
-        for answers in ({"loads": [("dbo.T", warehouse_sql.USER_STAGE)]}, {"writes": [("dbo.T", fw.USER, "Stage")]},
+        for answers in ({"loads": [("dbo.T", warehouse_sql.USER_STAGE)]}, {"loads": [("dbo.T", fw.USER_PATH)]}, {"writes": [("dbo.T", fw.USER, "Stage")]},
                         {"writes": [("dbo.T", "USER$PLANTED.public.t")]}):
             row = self.one_of(["dbo.T"], **answers)
             self.assertRow(row, lg.BROKEN, rules.FAILED, "a personal location")

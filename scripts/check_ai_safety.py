@@ -7684,13 +7684,23 @@ def _():
                 given = fw.names_written(sql, *sides)
                 assert given == tuple(ws.USER_STAGE if side is own else "DW.dbo.A" for side in sides), \
                     "the writes statement gives the name in a user's own stage, or hides a table's"
+    loads = [ws.SNOWFLAKE_VIEWS["LOADS"], ws.SNOWFLAKE_ACCOUNT["loads"].text, ws.exports_for(fw.saved_by_admin(fw.SNOW))["loads"].text]
+    for sql in loads:
+        for own in (fw.USER_PATH, "jane.planted (User Stage)", "@~/jane.planted/in.csv"):
+            assert fw.stage_loaded(sql, own) == ws.USER_STAGE, "the loads statement gives a user's own stage"
+        assert fw.stage_loaded(sql, "DW.dbo.FILES/") == "DW.dbo.FILES/", "the loads statement hides a named stage"
+    for i, (form, want) in enumerate({fw.USER_PATH: "Broken chain", "something/new/": "Couldn't check"}.items()):
+        account = {**fw.account(["dbo.A"], loads=[("dbo.A", form)]), "writes": {"error": 3001}}      # the load is all there is
+        found = lr.run(_snow_project(f"snow_load_form_{i}", account, {"A": fw.sf("A")})).rows[0].lineage
+        assert found == want, f"a load from a user's own stage, or from a form nobody knows, is {found}"
     seen = []
     for person in ("jane.planted", "omar.planted"):                      # the same account, but for the people in it
         stage, folder = f"{person} (User stage)", f"s3://bucket.example/{person}@contoso.example/in.csv"
-        answers = fw.account(["dbo.A", "dbo.B", "dbo.C", "dbo.D", "dbo.E", "dbo.F"],
+        answers = fw.account(["dbo.A", "dbo.B", "dbo.C", "dbo.D", "dbo.E", "dbo.F", "dbo.G"],
                              writes=[("dbo.A", stage, "Stage"), ("dbo.B", f"USER${person.split('.')[0]}.PUBLIC.T"), ("dbo.F", "@~/" + person, "Stage")],
-                             loads=[("dbo.C", stage), ("dbo.D", folder), ("dbo.E", f"DW.dbo.FILES/{person}/x.csv")])
-        project = _snow_project(f"snow_people_{len(seen)}", answers, {t: fw.sf(t) for t in "ABCDEF"})
+                             loads=[("dbo.C", stage), ("dbo.D", folder), ("dbo.E", f"DW.dbo.FILES/{person}/x.csv"),
+                                    ("dbo.G", f"users/{len(person)}/{person}/x.csv")])
+        project = _snow_project(f"snow_people_{len(seen)}", answers, {t: fw.sf(t) for t in "ABCDEFG"})
         out = io.StringIO()
         with mock.patch.dict(os.environ, {ROOT_VARIABLE: str(project.root)}), contextlib.redirect_stdout(out):
             with mock.patch("sys.argv", ["scan_warehouse.py", "--read"]), contextlib.suppress(SystemExit):
@@ -7698,7 +7708,7 @@ def _():
             scan_lineage.run(project, True, "Test", False, False)
         report = lr.run(project)
         states = {r.table: (r.lineage, r.personal) for r in report.rows}
-        assert states == {**{t: ("Broken chain", True) for t in "ABCDF"}, "E": ("Traced", False)}, states
+        assert states == {**{t: ("Broken chain", True) for t in "ABCDFG"}, "E": ("Traced", False)}, states
         read = {k: v for k, v in warehouse_store.load(project, warehouse_store.runs(project)[0]).items()
                 if k not in ("run_id", "started_at", "finished_at")}
         shown = json.dumps(read) + json.dumps(report.built.graph.as_dict()) + json.dumps([r.as_dict() for r in report.rows])
@@ -7706,8 +7716,8 @@ def _():
         assert not any(word in everything for word in ("planted", "jane", "omar")), "a person or a path is shown or saved"
         seen.append(shown)
     assert seen[0] == seen[1], "the saved read or the graph differs with the person, so a name is in it, hashed or not"
-    return f"{len(printed)} forms of the writes SQL mask a user's stage as source and as target; " \
-           "6 tables from users' stages, a user's database and folders named after a person: nothing shown or saved, and two accounts that " \
+    return f"{len(printed)} forms of the writes SQL mask a user's stage as source and as target, and {len(loads)} of the " \
+           "loads SQL; a load from an unknown form is never Traced; 7 tables from users' stages, a user's database and folders named after a person: nothing shown or saved, and two accounts that " \
            "differ only in the people give the same bytes"
 
 
