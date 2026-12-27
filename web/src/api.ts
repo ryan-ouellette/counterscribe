@@ -138,17 +138,30 @@ export async function ask<Answer>(path: string, values: Record<string, string> =
   let answer: Response
   try {
     answer = await fetch(query ? `${path}?${query}` : path, { signal })
-  } catch (e) {
-    if (signal?.aborted) throw e
+  } catch {
+    signal?.throwIfAborted()
     throw new Problem("The app isn't answering. Check that it is still running in the window you started it from.")
   }
   const body = await answer.json().catch(() => null)
+  signal?.throwIfAborted() // the page asked for something newer while this was read: that is no error, and no answer either
   if (!answer.ok || body === null) throw new Problem(body?.problem ?? 'The app gave an answer that can’t be read.', body?.details, answer.status === 404)
   return body as Answer
 }
 
+/** Cancelled by the page itself, because it asked for something newer. Never shown. */
 export const isStopped = (e: unknown) => e instanceof DOMException && e.name === 'AbortError'
 export const asProblem = (e: unknown) => (e instanceof Problem ? e : new Problem('Something went wrong on this page.'))
+
+/** One request at a time: each call cancels the one before it and gives the signal for the next. The last one is cancelled when the screen goes. */
+export function useNewest() {
+  const newest = useRef<AbortController>(undefined)
+  useEffect(() => () => newest.current?.abort(), [])
+  return useCallback(() => {
+    newest.current?.abort()
+    newest.current = new AbortController()
+    return newest.current.signal
+  }, [])
+}
 
 let first = true
 let hear: (found: Read) => void = () => {}
@@ -175,8 +188,8 @@ export function useRead<Answer extends Read>(path: string, which = '') {
     setAnswer(undefined)
     setProblem(undefined)
     read<Answer>(path, which ? { which } : {}, again !== done.current, stop.signal).then(
-      (found) => { done.current = again; setAnswer(found); setBefore(found) },
-      (e) => isStopped(e) || setProblem(asProblem(e)))
+      (found) => { done.current = again; setProblem(undefined); setAnswer(found); setBefore(found) },
+      (e) => { if (!isStopped(e)) { setAnswer(undefined); setProblem(asProblem(e)) } })
     return () => stop.abort()
   }, [path, which, again])
   return { answer, before, problem, readAgain: useCallback(() => setAgain((n) => n + 1), []) }

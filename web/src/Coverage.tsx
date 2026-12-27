@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { asProblem, isStopped, read, type List, type Model, type Models, type Problem, type Table } from './api'
+import { asProblem, isStopped, read, useNewest, type List, type Model, type Models, type Problem, type Table } from './api'
 import { ACCEPTED_ICON, FILTERS } from './generated/core'
 import { toMap, toTable } from './go'
 import { Failed, Icon, plural, Status, Title, upper, Working } from './parts'
@@ -17,16 +17,15 @@ export function Coverage({ wanted, setWanted }: { wanted: Wanted; setWanted: (w:
   const find = useRef<HTMLInputElement>(null)
 
   // again: work lineage out now. Without it, the numbers of the newest reading.
-  const load = useCallback((again: boolean, signal?: AbortSignal) => {
+  const newest = useNewest()
+  const load = useCallback((again: boolean) => {
     setModels(undefined) // old numbers never stay up as if they were current
     setProblem(undefined)
-    read<Models>('/api/lineage/models', {}, again, signal).then(setModels, (e) => isStopped(e) || setProblem(asProblem(e)))
-  }, [])
-  useEffect(() => {
-    const stop = new AbortController()
-    load(false, stop.signal)
-    return () => stop.abort()
-  }, [load])
+    read<Models>('/api/lineage/models', {}, again, newest()).then(
+      (found) => { setProblem(undefined); setModels(found) },
+      (e) => { if (!isStopped(e)) { setModels(undefined); setProblem(asProblem(e)) } })
+  }, [newest])
+  useEffect(() => load(false), [load])
   const readAgain = () => load(true)
   const otherReading = useCallback(() => load(false), [load])
 
@@ -97,7 +96,8 @@ function Summary({ model, scan }: { model: Model; scan: string }) {
 interface Listed { model: Model; at: string; status: string; text: string; otherReading: () => void; clear: () => void }
 
 function Tables({ model, at, status, text, otherReading, clear }: Listed) {
-  const [list, setList] = useState<List<Table>>()
+  // signal: cancelled once the filters ask for another list, and with it whatever Show more is still waiting for
+  const [list, setList] = useState<List<Table> & { signal: AbortSignal }>()
   const [problem, setProblem] = useState<Problem>()
   const [tries, setTries] = useState(0)
 
@@ -109,14 +109,18 @@ function Tables({ model, at, status, text, otherReading, clear }: Listed) {
     setProblem(undefined)
     // a short wait, so typing a word asks once
     const wait = setTimeout(() => get(0, stop.signal).then(
-      (found) => (found.read === at ? setList(found) : otherReading()),
+      (found) => { setProblem(undefined); if (found.read === at) setList({ ...found, signal: stop.signal }); else otherReading() },
       (e) => { if (!isStopped(e)) { setList(undefined); setProblem(asProblem(e)) } }), text ? 200 : 0)
     return () => { clearTimeout(wait); stop.abort() }
   }, [get, at, text, tries, otherReading])
 
-  const more = () => get(list!.next!).then(
-    (found) => (found.read === at ? setList({ ...found, items: [...list!.items, ...found.items] }) : otherReading()),
-    (e) => { setList(undefined); setProblem(asProblem(e)) })
+  const more = (to: NonNullable<typeof list>) => get(to.next!, to.signal).then(
+    (found) => {
+      if (found.read !== at) return otherReading()
+      setProblem(undefined)
+      setList((now) => (now === to ? { ...found, items: [...to.items, ...found.items], signal: to.signal } : now))
+    },
+    (e) => { if (!isStopped(e)) { setList(undefined); setProblem(asProblem(e)) } })
 
   if (problem) return <Failed title="The tables couldn't be listed" problem={problem} again={() => setTries(tries + 1)} />
   return (
@@ -132,7 +136,7 @@ function Tables({ model, at, status, text, otherReading, clear }: Listed) {
           <tbody role="rowgroup">{list.items.map((t) => <TableRow key={t.id} t={t} />)}</tbody>
         </table>
       )}
-      {list?.next != null && <button type="button" onClick={more}>Show more</button>}
+      {list?.next != null && <button type="button" onClick={() => more(list)}>Show more</button>}
     </>
   )
 }

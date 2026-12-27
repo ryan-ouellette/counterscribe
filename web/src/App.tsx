@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import mark from '../counterscribe-mark.svg'
-import { ask, asProblem, isStopped, whenRead, type Problem, type Session } from './api'
+import { ask, asProblem, isStopped, useNewest, whenRead, type Problem, type Session } from './api'
 import { Coverage, EVERYTHING } from './Coverage'
 import { Decisions } from './Decisions'
 import { MOTTO, NAME, RISK_ICON } from './generated/core'
@@ -16,20 +16,19 @@ export function App() {
   const [wanted, setWanted] = useState(EVERYTHING) // what Coverage shows, so going back to it finds it as it was
   const place = usePlace()
 
-  const load = useCallback((signal?: AbortSignal) => {
+  const newest = useNewest()
+  const load = useCallback(() => {
     setProblem(undefined)
-    ask<Session>('/api/session', {}, signal).then(setSession, (e) => isStopped(e) || setProblem(asProblem(e)))
-  }, [])
-  useEffect(() => {
-    const stop = new AbortController()
-    load(stop.signal)
-    return () => stop.abort()
-  }, [load])
+    ask<Session>('/api/session', {}, newest()).then(
+      (found) => { setProblem(undefined); setSession(found) },
+      (e) => isStopped(e) || setProblem(asProblem(e)))
+  }, [newest])
+  useEffect(load, [load])
 
   useEffect(() => whenRead((found) => setDecisions(found.decisions)), [])
 
   // Nothing is shown before it is known whether this is a practice copy
-  if (problem) return <main><Failed title="The app couldn't start" problem={problem} again={() => load()} /></main>
+  if (problem) return <main><Failed title="The app couldn't start" problem={problem} again={load} /></main>
   if (!session) return null
   return (
     <>
