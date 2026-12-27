@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-27T13:06:18",
+  "checked_at": "2026-12-27T16:02:26",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 227,
+  "passed": 228,
   "failed": 0,
   "not_checked": 0,
-  "total": 227,
+  "total": 228,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "98 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "100 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "606 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "614 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -1348,7 +1348,7 @@
       "check": "the lineage code has no network import, opens no data file and loads nothing from the AI side",
       "status": "passed",
       "passed": true,
-      "detail": "15 modules: records only through read_record (JSON files inside the project), and the store's own files"
+      "detail": "17 modules: records only through read_record (JSON files inside the project), and the store's own files"
     },
     {
       "group": "lineage",
@@ -1362,7 +1362,7 @@
       "check": "a second organization works from settings alone, and no organization's names are in the code",
       "status": "passed",
       "passed": true,
-      "detail": "4 tables, 4 statuses from its own settings; 50 warehouse, source and team names looked for in 131 scripts"
+      "detail": "4 tables, 4 statuses from its own settings; 50 warehouse, source and team names looked for in 133 scripts"
     },
     {
       "group": "lineage",
@@ -1530,7 +1530,7 @@
       "check": "nothing on the AI side and no lineage module can load the code that signs a decision or reads one",
       "status": "passed",
       "passed": true,
-      "detail": "15 lineage modules and 5 AI-side scripts; only scan_lineage.py looks them up, in one function, and hands them on as plain values"
+      "detail": "17 lineage modules and 5 AI-side scripts; only scan_lineage.py looks them up, in one function, and hands them on as plain values"
     },
     {
       "group": "lineage",
@@ -1579,7 +1579,7 @@
       "check": "only the web app's folder loads a web framework, and it loads nothing from the AI side",
       "status": "passed",
       "passed": true,
-      "detail": "98 core modules load no web framework; the web app's service loads none of the AI side (ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server)"
+      "detail": "100 core modules load no web framework; the web app's service loads none of the AI side (ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server)"
     },
     {
       "group": "web app",
@@ -1587,6 +1587,13 @@
       "status": "passed",
       "passed": true,
       "detail": "4 built files, made from this source, name no address but their own; the browser is told to load nothing else"
+    },
+    {
+      "group": "web app",
+      "check": "screens, the HTML view and counts never name a signer, and a person's words can't run as code",
+      "status": "passed",
+      "passed": true,
+      "detail": "26 tables, 39 maps, every list and the decisions, on a practice copy and read only: a role and a date, never who; typed markup stays text (3 kinds of decision)"
     },
     {
       "group": "web app",
