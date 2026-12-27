@@ -1,39 +1,39 @@
 <svg xmlns="http://www.w3.org/2000/svg" class="lin" role="img" aria-label="FEC: from FEC bulk downloads to Power BI and its catalog metrics. 3 of 3 tables traced · 6 measures · 5 catalog metrics" width="914" height="819" viewBox="0 0 914 819"><title>FEC: from FEC bulk downloads to Power BI and its catalog metrics</title>
 <style>
-.lin{font-family:'Segoe UI',system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;fill:#24343a}
+.lin{font-family:'Segoe UI',system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;fill:#17262b}
 .lin .bg{fill:#ffffff}
-.lin .h{font-size:11px;font-weight:600;letter-spacing:.06em;fill:#56676c}
+.lin .h{font-size:11px;font-weight:600;letter-spacing:.06em;fill:#54646a}
 .lin .n{font-size:12.5px;font-weight:600}
-.lin .s{font-size:11.5px;fill:#56676c}
+.lin .s{font-size:11.5px;fill:#54646a}
 .lin .big{font-size:18px;font-weight:600}
-.lin .sum{font-size:13px;fill:#56676c}
-.lin .hh{font-size:12px;font-weight:600;letter-spacing:.03em;fill:#56676c}
-.lin .w{font-size:12px;fill:#56676c}
+.lin .sum{font-size:13px;fill:#54646a}
+.lin .hh{font-size:12px;font-weight:600;letter-spacing:.03em;fill:#54646a}
+.lin .w{font-size:12px;fill:#54646a}
 .lin .m,.lin .l{font-size:12px}
 .lin .l{font-weight:600}
-.lin .q{font-size:11.5px;font-weight:600;fill:#3f6a76}
+.lin .q{font-size:11.5px;font-weight:600;fill:#174c5a}
 .lin .p{font-size:12px;font-weight:600}
-.lin rect{fill:#ffffff;stroke:#cdd8d7;stroke-width:1.2}
-.lin .table rect{stroke:#3f6a76;stroke-width:1.8}
-.lin .focus rect{fill:#dcebee;stroke:#3f6a76;stroke-width:2.4}
-.lin .risk rect{stroke:#b8715a;stroke-width:2}
-.lin .broken rect{fill:#f8dedb;stroke:#96302a;stroke-width:1.6;stroke-dasharray:6 4}
-.lin .none rect{fill:#e6eaec;stroke:#4b565f;stroke-width:1.6;stroke-dasharray:6 4}
-.lin .unknown rect{fill:#f7ebdf;stroke:#87501f;stroke-width:1.6;stroke-dasharray:6 4}
-.lin .gap .s,.lin .gap .w{fill:#24343a}
-.lin .e{fill:none;stroke:#8a9a9e;stroke-width:1.5}
-.lin .e.dashed{stroke:#4b565f;stroke-dasharray:6 4}
-.lin .e.wavy{stroke:#3f6a76}
-.lin .a{fill:#8a9a9e}
-.lin .a.dashed{fill:#4b565f}
-.lin .a.wavy{fill:#3f6a76}
+.lin rect{fill:#ffffff;stroke:#e2dfd8;stroke-width:1.2}
+.lin .table rect{stroke:#174c5a;stroke-width:1.8}
+.lin .focus rect{fill:#e4f1f4;stroke:#174c5a;stroke-width:2.4}
+.lin .risk rect{stroke:#8a4b12;stroke-width:2}
+.lin .broken rect{fill:#fbe3e1;stroke:#a52a2a;stroke-width:1.6;stroke-dasharray:6 4}
+.lin .none rect{fill:#eceeee;stroke:#54646a;stroke-width:1.6;stroke-dasharray:6 4}
+.lin .unknown rect{fill:#f8efcf;stroke:#6b5300;stroke-width:1.6;stroke-dasharray:6 4}
+.lin .gap .s,.lin .gap .w{fill:#17262b}
+.lin .e{fill:none;stroke:#54646a;stroke-width:1.5}
+.lin .e.dashed{stroke:#54646a;stroke-dasharray:6 4}
+.lin .e.wavy{stroke:#174c5a}
+.lin .a{fill:#54646a}
+.lin .a.dashed{fill:#54646a}
+.lin .a.wavy{fill:#174c5a}
 .lin .i{fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.lin .st-traced rect{fill:#dfeee4;stroke:none}.lin .st-traced text{fill:#35604a}.lin .st-traced .i{stroke:#35604a}
-.lin .st-partly rect{fill:#fae6db;stroke:none}.lin .st-partly text{fill:#8a4630}.lin .st-partly .i{stroke:#8a4630}
-.lin .st-declared rect{fill:#dcebee;stroke:none}.lin .st-declared text{fill:#2f5560}.lin .st-declared .i{stroke:#2f5560}
-.lin .st-broken rect{fill:#f8dedb;stroke:none}.lin .st-broken text{fill:#96302a}.lin .st-broken .i{stroke:#96302a}
-.lin .st-none rect{fill:#e6eaec;stroke:none}.lin .st-none text{fill:#4b565f}.lin .st-none .i{stroke:#4b565f}
-.lin .st-unknown rect{fill:#f7ebdf;stroke:none}.lin .st-unknown text{fill:#87501f}.lin .st-unknown .i{stroke:#87501f}
+.lin .st-traced rect{fill:#e0f1e6;stroke:none}.lin .st-traced text{fill:#1f6b45}.lin .st-traced .i{stroke:#1f6b45}
+.lin .st-partly rect{fill:#fbead8;stroke:none}.lin .st-partly text{fill:#8a4b12}.lin .st-partly .i{stroke:#8a4b12}
+.lin .st-declared rect{fill:#e3eef8;stroke:none}.lin .st-declared text{fill:#2b5f8a}.lin .st-declared .i{stroke:#2b5f8a}
+.lin .st-broken rect{fill:#fbe3e1;stroke:none}.lin .st-broken text{fill:#a52a2a}.lin .st-broken .i{stroke:#a52a2a}
+.lin .st-none rect{fill:#eceeee;stroke:none}.lin .st-none text{fill:#54646a}.lin .st-none .i{stroke:#54646a}
+.lin .st-unknown rect{fill:#f8efcf;stroke:none}.lin .st-unknown text{fill:#6b5300}.lin .st-unknown .i{stroke:#6b5300}
 </style>
 <rect class="bg" width="914" height="819" stroke="none"/>
 <text class="big" x="20" y="34">FEC: from FEC bulk downloads to Power BI and its catalog metrics</text>

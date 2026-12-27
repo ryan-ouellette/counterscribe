@@ -17,4 +17,15 @@ mcp==2.3.0
 # with usage statistics off (.streamlit/config.toml, and the same settings as flags in run_app.ps1).
 streamlit==1.67.0
 
+# The web app's service (scripts/web_app/, R-046), on 127.0.0.1 only. FastAPI is imported in that folder only. annotated-doc comes with
+# FastAPI; uvicorn is the server, and other packages here already bring it.
+fastapi==0.168.3
+annotated-doc==0.0.7
+uvicorn==0.54.0
+
+# Tests only: opens the web app's screens in the Edge or Chrome already on the computer (tests/test_web_screens.py). It downloads no browser.
+# greenlet comes with it.
+playwright==1.66.1
+greenlet==3.5.6
+
 # AI models are called with the Python standard library, through scripts/ai_gateway.py only.

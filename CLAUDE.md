@@ -27,7 +27,11 @@ only signed metadata counts. This repo is the reference implementation on public
   `blocked_provider`. An empty list means Counterscribe calls no model (agents over MCP aren't covered by the
   list). No variable, path or setting can add a provider; tests use `stand_in_providers`, which only works
   with a stand-in model. A safety check enforces this.
-- **The review app is the one local web server.** Streamlit runs only under `scripts/review_app/`, bound
+- **Two local web servers, both on 127.0.0.1 only:** the Streamlit Status screen, and the web app under `scripts/web_app/`. FastAPI is imported only
+  there. The web app imports nothing from the AI side and loads nothing from the internet. It signs only in a practice copy that it made itself (from
+  commit 4): on the real project it only reads. Its address is fixed in code, and four safety checks enforce this. Browser packages are
+  installed only with `npm ci --ignore-scripts`.
+- **Streamlit** runs only under `scripts/review_app/`, bound
   to 127.0.0.1 with usage statistics off (`.streamlit/config.toml`, and the same flags in `run_app.ps1`).
   `countersign_core` never imports Streamlit, and the app imports nothing from the AI side. Safety checks
   enforce all three.
@@ -137,7 +141,8 @@ only signed metadata counts. This repo is the reference implementation on public
 - Set `$env:PYTHONUTF8 = "1"` before running dbt or mf.
 - Run `dbt` and `mf` from inside `fec_semantic\`. Partial parsing is off on purpose.
 - Pinned toolkit: dbt-core 1.12.7, dbt-duckdb 1.11.1, dbt-metricflow 0.16.0, duckdb 2.0.1, mcp 2.3.0,
-  streamlit 1.67.0, pyyaml 6.0.4, sqlglot 30.34.0 (parses native SQL in Power BI queries, C5).
+  streamlit 1.67.0, pyyaml 6.0.4, sqlglot 30.34.0 (parses native SQL in Power BI queries, C5), fastapi 0.168.3, uvicorn 0.54.0, playwright 1.66.1 (tests only).
+- The web app's pages need Node.js 24.24.0 or newer. `web/package-lock.json` pins every browser package.
 - `$env:COUNTERSIGN_OFFLINE = "1"` turns on the gateway's offline mode locally (no real model calls, `.env`
   not read). Leave it unset to draft with a real model.
 - Tests and safety checks change a throwaway copy of `organization.yml` by meaning, never by matching its lines
@@ -248,6 +253,10 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/countersign_core/lineage_graph.py`, `lineage_readers.py`, `lineage_rules.py`, `lineage_store.py` | Behind it: nodes, edges, the walk and the six statuses; the readers (a table's query, a formula, dbt manifests, load and export records through `read_record`, the one place a record is opened) and the matching (warehouse, schema, name; a same-named dbt model is never a match); the rows, owners (teams and roles only) and to-do cards; the store. A personal location is never named, hashed, labelled or declared. `lineage.py` is older and feeds signed fingerprints: leave it alone |
 | `scripts/countersign_core/lineage_decision.py`, `lineage_signing.py` + `docs/lineage_decisions.md` | An owner's signed decision about a lineage gap (R-099, commit 1): a link or an explanation (`lineagegap:<node>`, section `metadata`) or an exception until a date (`lineageexception:<table>`, section `waivers`), with `sign.py sign --gap` or `--exception`. `lineage_decision.py` is the shape and plain `Facts`, which any part may load; `lineage_signing.py` is a person's side: who may decide (`lineage.decisions` in `organization.yml`), refusals, whether each still counts, and who may withdraw. It reads the ledger, so no lineage or AI module may load it, except one function in `scan_lineage.py` (and `scan_warehouse.py`) that hands them on as plain values. Public models only |
 | `scripts/countersign_core/lineage_decided.py` | What a decision changes (R-099, commit 2): whether each still counts today, the ones that count put in the graph, exceptions judged once every table has its row. Plain values in; never the ledger |
+| `run_web.ps1` + `scripts/web_app/` + `docs/web_app.md` | The web app (R-046, R-099): `run_web.ps1 [-Practice] [-WithExamples]` builds the pages if they changed and serves http://127.0.0.1:8510. `main.py` (start, routes), `guard.py` (the one address, refusals, headers), `session.py` (which project, the newest reading). Coverage so far, read only |
+| `web/` + `scripts/build_web.py` | The pages (React, TypeScript, Vite). `build_web.py` installs the pinned packages, builds into the git-ignored `web/dist/` only when the source changed, and records the source's hash, which the service checks. `--generate` writes `web/src/generated/` from Python: run it after a change to `lineage_draw.PALETTE`, an icon, `product.py` or the filters |
+| `scripts/countersign_core/lineage_screens.py`, `web_rules.py` | What each screen shows, as plain data made from `lineage_view`; and what the web app must keep to, which the safety checks and tests ask |
+| `tests/web_server.py`, `test_web_app.py`, `test_web_screens.py` | The service on a free port, its calls and refusals, and the screens in the installed Edge or Chrome with axe-core. No browser, or no built pages, is a failure, never a skip |
 | `scripts/practice_copy.py` + `scripts/countersign_core/practice.py` | The practice copy (web app, commit 1): a throwaway project with the Contoso data of the last commit, an empty ledger, the made-up signers, its own git identity and no remote; `--with-examples` signs the planted decisions. It refuses to open when a file names a real signer. Only `lineage_signing.py` asks `made_here` |
 | `scripts/countersign_core/lineage_service.py`, `lineage_usage.py`, `report_files.py` | Commit 3: the scanned models' tables through the same reader, and the reports, dashboards, apps and activity counts a scan and its captures hold; what is built on, declared for and seen using each model (never added together), what is at risk, and what the lists can't include; and report files on disk, field names only, never a filter's value (allow-list in `model_files.py`) |
 | `scripts/countersign_core/lineage_view.py`, `lineage_layout.py`, `lineage_draw.py` | Commit 4, the view: what each picture shows (every bad branch gets a gap box), where boxes and lines go (same input, same numbers), and the drawing: the HTML page (left to right, zoom and pan) and the committed picture (`story`, top to bottom, at most 980 px wide). Nothing in `DOWNSTREAM` is ever placed in a source column. Every color is in `lineage_draw.PALETTE`, once. Every name goes through `esc()` and none enters the script; the content policy names the script and style by hash. The layout and view data hold no HTML, so a web front end can use them |
@@ -272,9 +281,12 @@ messages take the name and motto from `scripts/countersign_core/product.py`; nev
 `docs/plans/web_app.md` (approved 2026-12-26 with the owner's four changes; five commits; it replaces commit 3 of the lineage decisions plan). **Commit 1 is
 built:** the practice copy, and three fixes in the HTML view: at risk and accepted risk differ by shape and icon and show the end date; an accepted table's
 to-do cards start with its date, then what closes the gap for good, with the settings apart (`Row.in_settings`); and "What built it?" explains the place that
-has the gap, whatever kind it is. 223 safety checks. On the real project the web app will only read until real sign-in exists. From commit 2 on: the owner's new
-colors and mark, and screenshots of every screen in `Requirements/web-app/commit-N/` before each commit. Next: commit 2, under the new name (remind the owner about Node.js, and show
-the install commands first).
+has the gap, whatever kind it is. 223 safety checks. On the real project the web app will only read until real sign-in exists. Screenshots of every screen go in
+`Requirements/web-app/commit-N/` before each commit.
+
+**Commit 2 is built:** the service and its guard, the Coverage screen (`docs/web_app.md`), the owner's new colors and mark (every color in
+`lineage_draw.PALETTE`, named by use; the committed FEC picture redrawn, and pinned as changed in color only), and faster settings (`settings._parse` keeps
+the parsed text; the file is still read every time). The CI limit is 30 minutes. 227 safety checks. Next: commit 3, Map, Table and Decisions, read only.
 
 ## Beside it: R-099, owners decide about a lineage gap
 

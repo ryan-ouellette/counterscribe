@@ -51,3 +51,7 @@ backups/
 **/.pbi/
 *.abf
 data/powerbi/
+
+# The web app's packages and built pages (web/, run_web.ps1): installed from web/package-lock.json and built from source, never committed
+web/node_modules/
+web/dist/

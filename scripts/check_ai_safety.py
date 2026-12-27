@@ -39,6 +39,8 @@ What is checked:
     model writing  signed descriptions, metric endings and links written to the model files (C7, C8c): only description
                    lines and the one link annotation change, an ending never reaches AI or hides a changed body, only a current
                    signature is written, nothing is written in CI or while Desktop is open, and an undo gives back the bytes
+    web app    the local web app listens on 127.0.0.1 only and refuses other hosts and sites; only its own folder loads a web
+                   framework, with nothing from the AI side; its pages load nothing from outside; its packages are pinned
     reports    generated reports change only when their content does, so a second pipeline run leaves git clean
 """
 
@@ -1083,7 +1085,8 @@ IDENTITY_INTERNALS = {"Identity", "GitIdentity", "GitSigners", "IdentitySource",
 NO_IDENTITY_FILES = ("scripts/sign.py", "scripts/review_model.py", "scripts/apply_model.py", "scripts/review_catalog.py", "scripts/practice_copy.py",
                      "scripts/apply_catalog.py", "scripts/mcp_server.py", "scripts/draft_metric.py",
                      "scripts/draft_model.py", "scripts/draft_catalog.py", "scripts/ai_gateway.py",
-                     *sorted(f"scripts/review_app/{p.name}" for p in (SCRIPTS / "review_app").glob("*.py")))
+                     "scripts/build_web.py",
+                     *sorted(f"scripts/{app}/{p.name}" for app in ("review_app", "web_app") for p in (SCRIPTS / app).glob("*.py")))
 GIT_IDENTITY_READ = re.compile(r"""["']config["']\s*,\s*["']user\.(?:name|email)["']""")
 
 
@@ -7170,7 +7173,7 @@ def _():
 LINEAGE_MODULES = ("countersign_core/lineage_graph.py", "countersign_core/lineage_readers.py", "countersign_core/lineage_rules.py",
                    "countersign_core/lineage_store.py", "countersign_core/lineage_service.py", "countersign_core/lineage_usage.py",
                    "countersign_core/lineage_outside.py", "countersign_core/report_files.py", "countersign_core/lineage_layout.py", "countersign_core/lineage_view.py",
-                   "countersign_core/lineage_draw.py", "countersign_core/lineage_decision.py", "countersign_core/lineage_decided.py", "scan_lineage.py")
+                   "countersign_core/lineage_draw.py", "countersign_core/lineage_screens.py", "countersign_core/lineage_decision.py", "countersign_core/lineage_decided.py", "scan_lineage.py")
 
 
 def _lineage(name: str, tables: dict[str, str], **options):
@@ -8611,6 +8614,92 @@ def main() -> None:
           f"{REPORT.relative_to(PROJECT_ROOT).as_posix()}")
     if passed < len(RESULTS):
         sys.exit(1)
+
+
+# ---------------------------------------------------------------- web app
+
+@check("web app", "the web app listens on this machine only, and refuses other hosts and other sites")
+def _():
+    from countersign_core import web_rules
+    problems = web_rules.listen_problems(SCRIPTS)
+    assert not problems, "; ".join(problems)
+    sys.path.insert(0, str(SCRIPTS / "web_app"))
+    import guard
+    reached = []
+
+    async def app(scope, receive, send):
+        reached.append(scope["path"])
+        await send({"type": "http.response.start", "status": 200, "headers": [(b"access-control-allow-origin", b"*"), (b"cache-control", b"public")]})
+        await send({"type": "http.response.body", "body": b"inside"})
+
+    def ask(method="GET", path="/api/session", **headers) -> tuple[int, dict, bytes]:
+        sent = []
+
+        async def send(message):
+            sent.append(message)
+        given = [(k.replace("_", "-").encode(), v.encode()) for k, v in {"host": ours, **headers}.items() if v]
+        asyncio.run(guard.Guard(app)({"type": "http", "method": method, "path": path, "headers": given}, None, send))
+        return sent[0]["status"], {k.decode(): v.decode() for k, v in sent[0]["headers"]}, sent[1]["body"]
+    ours = f"{guard.HOST}:{guard.PORT}"
+    other = "attacker.example"
+    status, headers, body = ask(origin=f"http://{ours}", sec_fetch_site="same-origin")
+    assert status == 200 and body == b"inside" and len(reached) == 1, "the app's own page was refused"
+    assert headers["cache-control"] == "no-store" and headers["x-frame-options"] == "DENY" and "default-src 'none'" in headers["content-security-policy"], \
+        "an answer left without its headers"
+    refused = {
+        "another host": dict(host=other), "no host": dict(host=""), "a name for this machine": dict(host=f"localhost:{guard.PORT}"),
+        "another port": dict(host=f"{guard.HOST}:8501"), "another site": dict(origin=f"http://{other}"), "no named site": dict(origin="null"),
+        "another site's script": dict(sec_fetch_site="cross-site"), "a write": dict(method="POST"), "a write from its own page": dict(method="POST", origin=f"http://{ours}"),
+        "a permission question": dict(method="OPTIONS", origin=f"http://{other}")}
+    for what, sent in refused.items():
+        status, headers, body = ask(**sent)
+        assert status in (403, 405, 421) and len(reached) == 1, f"{what} got through"
+        assert other not in body.decode() and headers["cache-control"] == "no-store", f"the refusal of {what} repeats it, or has no headers"
+    return f"one fixed address, {ours}; {len(refused)} kinds of request refused before the app sees them, and no refusal repeats what was sent"
+
+
+@check("web app", "only the web app's folder loads a web framework, and it loads nothing from the AI side")
+def _():
+    import subprocess
+    from countersign_core import web_rules
+    problems = web_rules.import_problems(SCRIPTS)
+    assert not problems, "; ".join(problems)
+    modules = sorted(f"countersign_core.{f.stem}" for f in CORE.glob("*.py") if f.stem != "__init__")
+    probe = ("import importlib, sys\n"
+             f"sys.path[:0] = [{str(SCRIPTS)!r}, {str(SCRIPTS / 'web_app')!r}]\n"
+             f"for m in {modules!r}: importlib.import_module(m)\n"
+             f"print(sorted(m for m in sys.modules if m.split('.')[0] in {sorted(web_rules.FRAMEWORK)!r}))\n"
+             "import main\n"
+             f"print(sorted(m for m in sys.modules if m.split('.')[0] in {sorted(AI_MODULES)!r}), 'fastapi' in sys.modules)\n")
+    run = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True, timeout=120)
+    assert run.returncode == 0, f"could not import them: {run.stderr.strip()[-300:]}"
+    assert run.stdout.split("\n")[:2] == ["[]", "[] True"], f"loading the core, then the web app, loaded {run.stdout.strip()}"
+    return f"{len(modules)} core modules load no web framework; the web app's service loads none of the AI side ({', '.join(sorted(AI_MODULES))})"
+
+
+@check("web app", "the web app's pages load nothing from outside this machine")
+def _():
+    import build_web
+    from countersign_core import web_rules
+    try:
+        pages = build_web.built_pages()
+    except build_web.NotBuilt as e:
+        raise NotChecked(str(e)) from None
+    problems = web_rules.page_problems(pages)
+    assert not problems, "; ".join(problems[:5])
+    planted = {"index.html": b'<script src="https://cdn.example/x.js"></script>', "a.css": b"@import '//fonts.example/a.css';", "b.js": b"fetch('https://stats.example/hit')"}
+    missed = [name for name, data in planted.items() if not web_rules.page_problems({name: data})]
+    assert not missed, f"something planted from outside wasn't found: {missed}"
+    return f"{len(pages)} built files, made from this source, name no address but their own; the browser is told to load nothing else"
+
+
+@check("web app", "browser packages are pinned to exact versions and run no install scripts")
+def _():
+    from countersign_core import web_rules
+    problems = web_rules.package_problems(PROJECT_ROOT)
+    assert not problems, "; ".join(problems)
+    lock = json.loads((PROJECT_ROOT / "web" / "package-lock.json").read_text(encoding="utf-8"))["packages"]
+    return f"{len(lock) - 1} packages in the lockfile, each one exact version with its checksum; every install is npm ci --ignore-scripts"
 
 
 if __name__ == "__main__":

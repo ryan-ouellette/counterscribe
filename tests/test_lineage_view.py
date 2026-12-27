@@ -486,6 +486,13 @@ class Demo(unittest.TestCase):
         self.assertTrue(ls.same_text(ROOT / "docs" / "lineage" / "fec_lineage.svg", fresh),
                         "draw it again: python scripts/scan_lineage.py --svg FEC")
 
+    def test_the_new_colors_changed_only_its_colors(self):
+        """Web app, commit 2: with every color taken out, the picture is byte for byte the one drawn in the old palette (commit 77b130c).
+        Pinned: a change to the FEC model, its report or its sources draws another picture, and updates this in the same commit."""
+        text = (ROOT / "docs" / "lineage" / "fec_lineage.svg").read_bytes().replace(b"\r\n", b"\n")
+        without = re.sub(rb"#[0-9a-fA-F]{6}\b", b"#", text)
+        self.assertEqual(hashlib.sha256(without).hexdigest(), "65be75bdc763d121897bbca224e3a0ed0b16be0dc693aa95d55df599579e7e09")
+
     def test_it_shows_every_hop_and_nothing_from_a_scan_or_the_catalog(self):
         text = (ROOT / "docs" / "lineage" / "fec_lineage.svg").read_text(encoding="utf-8")
         ET.fromstring(text)

@@ -1,0 +1,124 @@
+"""What the web app must keep to (docs/plans/web_app.md, section 4), as functions that list what breaks it. The safety checks and tests ask them.
+
+    import_problems(scripts)         only scripts/web_app/ loads a web framework, and it loads nothing from the AI side
+    listen_problems(scripts)         one fixed address, 127.0.0.1, with no option or setting for it
+    page_problems(built files)       the built pages load nothing from another address, and run no text as code
+    package_problems(root)           browser packages: exact versions, checksums, one registry, and no package runs code of its own
+
+Reads files only. Imports no web library, and nothing from the AI side.
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import re
+from pathlib import Path
+
+from .app_settings import AI_SIDE, _imports
+
+APP_DIR = "web_app"
+FRAMEWORK = {"fastapi", "starlette", "uvicorn"}
+ONLY_HOST = "127.0.0.1"
+# written in the built files but never opened: names of file formats, and the help page React's own errors mention
+NAMES_NOT_LOADED = ("http://www.w3.org/2000/svg", "http://www.w3.org/1999/xlink", "http://www.w3.org/1998/Math/MathML", "http://www.w3.org/XML/1998/namespace",
+                    "http://c2pa.org/manifest", "https://react.dev/errors/")
+ADDRESS = re.compile(r"(?:https?|wss?)://[^\s\"'`<>)]*")
+LOADS = re.compile(r"""\b(?:src|href|action|srcset)\s*=\s*["']?([^"'\s>]+)""")
+EXACT = re.compile(r"\d+\.\d+\.\d+")
+REGISTRY = "https://registry.npmjs.org/"
+OWN_SCRIPTS = {"check", "build"}                         # what package.json may run: never one npm starts by itself, such as postinstall
+INSTALLS = re.compile(r"\bnpm(?:\.cmd)?[\"',\s]+(?:ci|install|i|add|update)\b[^\n]*|\b(?:npx|pnpm|yarn)\b[^\n]*")
+
+
+def import_problems(scripts: Path) -> list[str]:
+    problems = []
+    for path in sorted(p for p in scripts.rglob("*.py") if "__pycache__" not in p.parts):
+        rel = path.relative_to(scripts).as_posix()
+        in_app = rel.startswith(f"{APP_DIR}/")
+        for name in _imports(path):
+            top = name.split(".")[0]
+            if top in FRAMEWORK and not in_app:
+                problems.append(f"{rel} imports {name}; only scripts/{APP_DIR}/ may")
+            if in_app and top in AI_SIDE:
+                problems.append(f"{rel} imports {name}; the web app must not load the AI side")
+    return problems
+
+
+def listen_problems(scripts: Path) -> list[str]:
+    """The address is one fixed text in guard.py, and the only server started is given it by name."""
+    problems, started = [], 0
+    guard = ast.parse((scripts / APP_DIR / "guard.py").read_text(encoding="utf-8"))
+    hosts = [ast.unparse(n.value) for n in ast.walk(guard) if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "HOST" for t in n.targets)]
+    if hosts != [repr(ONLY_HOST)]:
+        problems.append(f"guard.py sets HOST to {hosts}, not once to {ONLY_HOST}")
+    for path in sorted((scripts / APP_DIR).glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and ast.unparse(node.func).startswith("uvicorn."):
+                started += 1
+                given = {k.arg: ast.unparse(k.value) for k in node.keywords}
+                if given.get("host") != "HOST" or given.get("access_log") != "False" or None in given:
+                    problems.append(f"{path.name}:{node.lineno} starts a server without host=HOST and access_log=False")
+            if path.name != "guard.py" and isinstance(node, ast.Name) and node.id == "HOST" and isinstance(node.ctx, ast.Store):
+                problems.append(f"{path.name}:{node.lineno} changes HOST")
+            if isinstance(node, (ast.Name, ast.Attribute)) and ast.unparse(node) in ("os.environ", "os.getenv", "environ", "getenv"):
+                problems.append(f"{path.name}:{node.lineno} reads the environment")
+            if isinstance(node, ast.Constant) and node.value in ("--host", "--port", "0.0.0.0", "::", "localhost"):
+                problems.append(f"{path.name}:{node.lineno} names {node.value!r}")
+    if started != 1:
+        problems.append(f"{started} servers are started, not one")
+    return problems
+
+
+def page_problems(files: dict[str, bytes]) -> list[str]:
+    """files: every built file by name."""
+    problems = []
+    for name, data in sorted(files.items()):
+        text = data.decode("utf-8", "replace")
+        problems += [f"{name} names {address}" for address in sorted(set(ADDRESS.findall(text))) if address not in NAMES_NOT_LOADED]
+        if name.endswith(".html"):
+            problems += [f"{name} loads {address}" for address in LOADS.findall(text) if not re.match(r"/(?!/)", address)]
+            if re.search(r"<script(?![^>]*\bsrc=)|<style|\bon\w+\s*=|\bstyle\s*=", text):
+                problems.append(f"{name} holds a script or a style of its own")
+        if name.endswith(".css") and re.search(r"@import|url\(\s*[\"']?(?!/(?!/))", text):
+            problems.append(f"{name} loads something that isn't one of the app's own files")
+        if name.endswith(".js") and re.search(r"\beval\s*\(|\bnew Function\b|\bimportScripts\b|\bserviceWorker\b", text):
+            problems.append(f"{name} runs text as code, or keeps running in the background")
+    return problems
+
+
+def package_problems(root: Path) -> list[str]:
+    web = root / "web"
+    package = json.loads((web / "package.json").read_text(encoding="utf-8"))
+    lock = json.loads((web / "package-lock.json").read_text(encoding="utf-8"))
+    problems = []
+    listed = {kind: package.get(kind, {}) for kind in ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies", "overrides") if package.get(kind)}
+    for kind, packages in listed.items():
+        problems += [f"package.json: {name} is {version!r}, not one exact version" for name, version in packages.items() if not EXACT.fullmatch(str(version))]
+        if lock["packages"][""].get(kind, {}) != packages:
+            problems.append(f"package-lock.json was made from other {kind}")
+    for name in sorted(set(package.get("scripts", {})) - OWN_SCRIPTS):
+        problems.append(f"package.json has the script {name!r}")
+    for name, entry in lock["packages"].items():
+        if name and not (EXACT.match(entry.get("version", "")) and entry.get("resolved", "").startswith(REGISTRY) and entry.get("integrity", "").startswith("sha512-")):
+            problems.append(f"package-lock.json: {name} has no exact version, checksum or registry address")
+    if "ignore-scripts=true" not in (web / ".npmrc").read_text(encoding="utf-8").split():
+        problems.append("web/.npmrc doesn't turn install scripts off")
+    # every place that could install: each one must say so itself as well
+    places = [*sorted(root.glob("*.ps1")), *sorted((root / ".github" / "workflows").glob("*.y*ml")), root / "scripts" / "build_web.py"]
+    found = [(p.name, line) for p in places for line in INSTALLS.findall(_no_comments(p))]
+    problems += [f"{name} installs with {line.strip()[:60]!r}, not npm ci --ignore-scripts" for name, line in found
+                 if not re.match(r"npm[\"',\s]+ci\b", line) or "--ignore-scripts" not in line]
+    if not found:
+        problems.append("no place installs the packages, so nothing was checked")
+    return problems
+
+
+def _no_comments(path: Path) -> str:
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == ".py":
+        tree = ast.parse(text)
+        return "\n".join(ast.unparse(n) for n in ast.walk(tree) if isinstance(n, ast.Call))
+    text = re.sub(r"<#.*?#>", "", text, flags=re.S) if path.suffix == ".ps1" else text
+    return "\n".join(re.sub(r"(?:^|\s)#.*", "", line) for line in text.splitlines())

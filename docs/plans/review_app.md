@@ -5,6 +5,9 @@ fresh session. Amended 2026-11-26 with decisions I to M (signer roles, two appro
 duties, the AI never signs). Of the two ledger changes in decision L, the owner approved L1 (`signer_role`)
 on 2026-11-26; L2 (policy entries) stays a proposal until the Collibra connector is planned.
 
+**Since 2026-12-26, Inbox and Review move to the web app** (`web_app.md`): new screens are built there, not in Streamlit. The Status screen stays
+here until the web app has one.
+
 Goal: The owner never signs by hand-editing YAML again. The app is a thin Streamlit layer. Every button calls
 a function in `scripts/countersign_core/`, the same core the CLI (`scripts/sign.py`) and the MCP server use.
 

@@ -1,7 +1,7 @@
 # CI checks
 
 Every push and pull request runs `.github/workflows/checks.yml` on GitHub Actions: one job on Ubuntu with
-Python 3.11 and a 20-minute limit. It uses no secrets, its token can only read the repository, the AI
+Python 3.11 and a 30-minute limit. It uses no secrets, its token can only read the repository, the AI
 gateway is offline, and it never downloads FEC data. Older runs on the same branch are cancelled.
 
 ## What runs, in order
@@ -25,8 +25,14 @@ gateway is offline, and it never downloads FEC data. Older runs on the same bran
 | Ledger | `python scripts/sign.py verify --strict-ledger` | Fingerprints come from the files |
 | Ledger append-only | `python scripts/sign.py check-append --rev <head>` | Reads git history only: every commit that changed `governance/signoffs.jsonl` must only add lines to its parent's version, so an edit to the newest line is caught once it is committed. A shallow clone fails rather than passing on part of the history. Locally, `run_pipeline.ps1` runs it without `--rev`, which also compares the working file with `HEAD` |
 | Commit identity | `python scripts/check_commit_identity.py --history --rev <head>` | Reads git history only. The checkout uses `fetch-depth: 0`; a shallow clone fails rather than passing on part of the history |
+| Node.js | `actions/setup-node`, pinned by commit | Only to build the web app's pages. No package cache |
+| Browser packages | `npm ci --ignore-scripts` (in `web`) | Exactly what `web/package-lock.json` lists, each checked against its checksum. No package may run code of its own while installing |
+| Web app pages | `python scripts/build_web.py --skip-install` | Builds `web/` into the git-ignored `web/dist/`. Stops if `web/src/generated/` is out of date; then run `python scripts/build_web.py --generate` and commit the result |
 | Unit tests | `python -m unittest discover -s tests -t .` | Tests that need a dbt build use stand-in build results (below) |
 | Safety | `python scripts/check_ai_safety.py` | Uses a stand-in model; nothing leaves the runner |
+
+**Browser tests.** `tests/test_web_screens.py` opens the web app in the Chrome that GitHub's Ubuntu machines already have (Edge or Chrome on
+your computer), against a practice copy on the same machine. It downloads no browser. If none is found, the tests fail; they never skip.
 
 **Ledger step.** `--strict-ledger` fails on a broken chain, an invalid entry, or an altered or missing
 snapshot. An item edited since signing, or signed under an older rubric, is only a warning: it shows as a
@@ -58,7 +64,7 @@ repository's owner. Merges and edits happen locally only, so GitHub never become
 | Writing descriptions into a Power BI model (`apply_model.py --write`, `--undo`) | Only the model's owner does it, by hand. In CI it is refused unless the whole project is a temporary copy, which is how the tests run it |
 | Drafting with a real model, the MCP server in Claude Desktop | Need API keys or a person; CI never calls a model |
 | Signing, revoking, backfill | A person runs them, on their own machine, with their identity |
-| Review app walk-through | Manual; the Streamlit screen tests do run in CI |
+| Review app and web app walk-through | Manual; the Streamlit and browser screen tests do run in CI |
 
 ## Offline mode
 
@@ -147,7 +153,7 @@ variables:
 
 jobs:
 - job: checks
-  timeoutInMinutes: 20
+  timeoutInMinutes: 30
   steps:
   - checkout: self
     persistCredentials: false

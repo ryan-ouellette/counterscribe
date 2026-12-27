@@ -31,7 +31,9 @@ Plain YAML reading only: no network, no Streamlit, nothing from the AI side.
 
 from __future__ import annotations
 
+import copy
 import difflib
+import functools
 import re
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -183,6 +185,13 @@ def _read(path: Path) -> tuple[Any, list[str]]:
 
 
 def _parse(text: str) -> tuple[Any, list[str]]:
+    """Parsed once for as long as the text is the same: it takes about 0.15 seconds, and one screen reads 50 settings. The file itself
+    is read every time, so a change is always seen. Each caller gets its own copy, so none can change another's."""
+    return copy.deepcopy(_parsed(text))
+
+
+@functools.lru_cache(maxsize=64)
+def _parsed(text: str) -> tuple[Any, list[str]]:
     loader = _Loader(text)
     try:
         return loader.get_single_data(), loader.duplicates

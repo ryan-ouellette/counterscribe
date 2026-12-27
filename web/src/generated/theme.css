@@ -1,0 +1,29 @@
+/* Written by scripts/build_web.py from lineage_draw.py. Don't edit it: change the palette there, then run it with --generate */
+:root {
+  --page: #f8f6f2;
+  --white: #ffffff;
+  --border: #e2dfd8;
+  --brand: #174c5a;
+  --selected: #e4f1f4;
+  --text: #17262b;
+  --muted: #54646a;
+  --traced: #1f6b45;
+  --on-traced: #e0f1e6;
+  --declared: #2b5f8a;
+  --on-declared: #e3eef8;
+  --partly: #8a4b12;
+  --on-partly: #fbead8;
+  --broken: #a52a2a;
+  --on-broken: #fbe3e1;
+  --unknown: #6b5300;
+  --on-unknown: #f8efcf;
+  --none: #54646a;
+  --on-none: #eceeee;
+  --font: 'Segoe UI',system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;
+}
+.look-traced { color: var(--traced); background: var(--on-traced); }
+.look-partly { color: var(--partly); background: var(--on-partly); }
+.look-declared { color: var(--declared); background: var(--on-declared); }
+.look-broken { color: var(--broken); background: var(--on-broken); }
+.look-none { color: var(--none); background: var(--on-none); }
+.look-unknown { color: var(--unknown); background: var(--on-unknown); }

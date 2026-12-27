@@ -481,6 +481,18 @@ database, other people's access, and the other screens (Inbox, Review, Status, M
 **Others:** `docs/lineage_decisions.md` gains "Decide on a screen". `docs/ci.md` gains the new steps and limit. CLAUDE.md gets the rule in section 1.3, the key files and current work. `docs/plans/review_app.md` gets a
 note that Inbox and Review move to the web app.
 
+### What commit 2 settled (2026-12-27)
+
+- **Colors.** Signature blue (`#2f7de1`) isn't in `PALETTE`: it is only inside the mark's own file. The names in `PALETTE` now say what a color is for.
+- **The banner comes from `main.py`,** which hands it to the service when it made the copy itself. So `practice.made_here` is still asked by
+  `lineage_signing.py` only, and the safety check on that didn't change.
+- **What the pages take from Python** (colors, icons, name, motto, filters) is written by `scripts/build_web.py --generate` into `web/src/generated/`, which is
+  committed. A build stops when it is out of date.
+- **FastAPI also needs `opentelemetry-api`,** which section 3 missed. dbt had already installed it, so nothing changed.
+- **Speed.** The settings file's text is parsed once for as long as it stays the same. A practice copy with examples went from 29.5 to 6.8 seconds, and a
+  lineage run on it from about 2 to 0.3.
+- **A tab on another site may link to the app** and open its first page. Every other request that another site starts is refused.
+
 ## 12. Risks
 
 ### Is this the right choice?

@@ -65,7 +65,7 @@ that line first. The lesson: confirm which source a result came from before trus
 
 ## Quick start (public FEC demo, Windows)
 
-You need Git and Python 3.10 to 3.13 (3.12 preferred).
+You need Git, Python 3.10 to 3.13 (3.12 preferred), Node.js 24.24 or newer, and Microsoft Edge or Google Chrome (for the screen tests).
 
 ```powershell
 git clone https://github.com/ryan-ouellette/counterscribe.git
@@ -95,6 +95,7 @@ $env:PYTHONUTF8 = "1"
 mf query --metrics total_independent_expenditures --group-by candidate__party --decimals 2
 cd ..
 powershell -ExecutionPolicy Bypass -File .\run_app.ps1    # review app at http://127.0.0.1:8501
+powershell -ExecutionPolicy Bypass -File .\run_web.ps1 -Practice -WithExamples    # web app at http://127.0.0.1:8510 (needs Node.js 24.24 or newer)
 ```
 
 ## Status and roadmap
@@ -125,7 +126,8 @@ A working personal project in active development, not yet in production.
 
 **Not built yet**
 
-- The full web app. Today there is a read-only status screen, and signing is by command line.
+- The full web app. Today it has one screen, lineage coverage, beside an older read-only status screen. Both run on your own
+  computer only, and signing is by command line ([web app](docs/web_app.md)).
 - Connections to other catalogs, connecting to a live warehouse, and enterprise hosting with company sign-in.
 
 ## License

@@ -30,24 +30,20 @@ from .lineage_usage import ACCEPTED, AT_RISK, NO_RISK, POSSIBLY, Usage
 from .lineage_view import DASHED, DOTTED, GAP, GAPS, STEPS, WAVY, Box, ModelView, Picture, Story, TableView, View, plural
 from .product import NAME as PRODUCT
 
-# The owner's palette (docs/plans/lineage.md, section 13, answer 7), then the shades picked to fit it
+# The owner's palette of 2026-12-26 (docs/plans/web_app.md, section 2.4), named by use. The web app gets it from here too (scripts/build_web.py).
+# There is no color of its own for a line that means something: border is decoration only, so those use muted or the brand.
 PALETTE = {
-    "teal": "#3f6a76", "sage": "#5f8a6e", "lightsage": "#b3d3be", "clay": "#b8715a", "lightclay": "#f2c9b4",
-    "text": "#24343a", "muted": "#56676c", "panel": "#eef2f1", "amber": "#87501f", "lightamber": "#f7ebdf",
-    "white": "#ffffff", "border": "#cdd8d7", "line": "#8a9a9e", "lightteal": "#dcebee", "darkteal": "#2f5560",
-    "darksage": "#35604a", "palesage": "#dfeee4", "darkclay": "#8a4630", "paleclay": "#fae6db",
-    "brick": "#96302a", "palebrick": "#f8dedb", "slate": "#4b565f", "paleslate": "#e6eaec",
+    "page": "#f8f6f2", "white": "#ffffff", "border": "#e2dfd8", "brand": "#174c5a", "selected": "#e4f1f4", "text": "#17262b", "muted": "#54646a",
+    "traced": "#1f6b45", "on_traced": "#e0f1e6", "declared": "#2b5f8a", "on_declared": "#e3eef8", "partly": "#8a4b12", "on_partly": "#fbead8",
+    "broken": "#a52a2a", "on_broken": "#fbe3e1", "unknown": "#6b5300", "on_unknown": "#f8efcf", "none": "#54646a", "on_none": "#eceeee",
 }
 # status -> (its class, text, fill)
-LOOKS = {TRACED: ("traced", "darksage", "palesage"), PARTLY: ("partly", "darkclay", "paleclay"),
-         DECLARED: ("declared", "darkteal", "lightteal"), BROKEN: ("broken", "brick", "palebrick"),
-         NO_SOURCE: ("none", "slate", "paleslate"), COULDNT: ("unknown", "amber", "lightamber")}
+LOOKS = {s: (c, c, f"on_{c}") for s, c in ((TRACED, "traced"), (PARTLY, "partly"), (DECLARED, "declared"), (BROKEN, "broken"), (NO_SOURCE, "none"),
+                                           (COULDNT, "unknown"))}
 # every text color and what it is drawn on
-PAIRS = [(text, fill) for _, text, fill in LOOKS.values()] + [
-    ("text", "white"), ("text", "panel"), ("muted", "white"), ("muted", "panel"), ("teal", "white"), ("teal", "panel"),
-    ("white", "teal"), ("text", "lightteal"), ("muted", "lightteal"), ("text", "palebrick"), ("text", "lightamber"),
-    ("text", "paleslate"), ("text", "paleclay"), ("darkclay", "white"), ("brick", "white"), ("darksage", "white"),
-    ("amber", "white"), ("slate", "white"), ("darkteal", "white")]
+PAIRS = [(text, fill) for _, text, fill in LOOKS.values()] + [(text, "white") for _, text, _ in LOOKS.values()] + [
+    (text, fill) for text in ("text", "muted", "brand") for fill in ("white", "page", "selected")] + [
+    ("text", fill) for _, _, fill in LOOKS.values()] + [("white", "brand")]
 # each icon in a 12 by 12 square
 RISK_ICONS = {"risk": "M6 1.4 11.2 10.6H.8ZM6 4.8V7.2M6 8.9V9", "accepted": "M6 .9a5.1 5.1 0 1 0 .01 0M6 3.2V6.2L8 7.4"}
 ICONS = {TRACED: "M2.5 6.5 5 9 9.5 3.5", PARTLY: "M2.5 9.5 9.5 2.5", DECLARED: "M1.5 7q2.25-4 4.5-1t4.5-1", BROKEN: "M3 3 9 9M9 3 3 9",
@@ -70,22 +66,22 @@ SVG_CSS = Template(f"""
 .lin .w{{font-size:12px;fill:$muted}}
 .lin .m,.lin .l{{font-size:12px}}
 .lin .l{{font-weight:600}}
-.lin .q{{font-size:11.5px;font-weight:600;fill:$teal}}
+.lin .q{{font-size:11.5px;font-weight:600;fill:$brand}}
 .lin .p{{font-size:12px;font-weight:600}}
 .lin rect{{fill:$white;stroke:$border;stroke-width:1.2}}
-.lin .table rect{{stroke:$teal;stroke-width:1.8}}
-.lin .focus rect{{fill:$lightteal;stroke:$teal;stroke-width:2.4}}
-.lin .risk rect{{stroke:$clay;stroke-width:2}}
-.lin .broken rect{{fill:$palebrick;stroke:$brick;stroke-width:1.6;stroke-dasharray:6 4}}
-.lin .none rect{{fill:$paleslate;stroke:$slate;stroke-width:1.6;stroke-dasharray:6 4}}
-.lin .unknown rect{{fill:$lightamber;stroke:$amber;stroke-width:1.6;stroke-dasharray:6 4}}
+.lin .table rect{{stroke:$brand;stroke-width:1.8}}
+.lin .focus rect{{fill:$selected;stroke:$brand;stroke-width:2.4}}
+.lin .risk rect{{stroke:$partly;stroke-width:2}}
+.lin .broken rect{{fill:$on_broken;stroke:$broken;stroke-width:1.6;stroke-dasharray:6 4}}
+.lin .none rect{{fill:$on_none;stroke:$none;stroke-width:1.6;stroke-dasharray:6 4}}
+.lin .unknown rect{{fill:$on_unknown;stroke:$unknown;stroke-width:1.6;stroke-dasharray:6 4}}
 .lin .gap .s,.lin .gap .w{{fill:$text}}
-.lin .e{{fill:none;stroke:$line;stroke-width:1.5}}
-.lin .e.dashed{{stroke:$slate;stroke-dasharray:6 4}}
-.lin .e.wavy{{stroke:$teal}}
-.lin .a{{fill:$line}}
-.lin .a.dashed{{fill:$slate}}
-.lin .a.wavy{{fill:$teal}}
+.lin .e{{fill:none;stroke:$muted;stroke-width:1.5}}
+.lin .e.dashed{{stroke:$none;stroke-dasharray:6 4}}
+.lin .e.wavy{{stroke:$brand}}
+.lin .a{{fill:$muted}}
+.lin .a.dashed{{fill:$none}}
+.lin .a.wavy{{fill:$brand}}
 .lin .i{{fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}}
 """ + "".join(f".lin .st-{c} rect{{fill:${fill};stroke:none}}.lin .st-{c} text{{fill:${text}}}.lin .st-{c} .i{{stroke:${text}}}\n"
               for c, text, fill in LOOKS.values())).substitute(PALETTE)
@@ -93,46 +89,46 @@ SVG_CSS = Template(f"""
 # What a signed decision adds. Apart, so a picture without one keeps the bytes it had
 DECIDED_CSS = Template("""
 .lin .k{font-size:11.5px;font-weight:600;fill:$text}
-.lin .e.dotted{stroke:$teal;stroke-width:2.6;stroke-linecap:round;stroke-dasharray:.1 6}
-.lin .a.dotted{fill:$teal}
+.lin .e.dotted{stroke:$brand;stroke-width:2.6;stroke-linecap:round;stroke-dasharray:.1 6}
+.lin .a.dotted{fill:$brand}
 """).substitute(PALETTE)
 
 # At risk or accepted: they differ by shape and icon, not only by color. Only the page draws these, so the committed picture keeps its bytes
 RISK_CSS = Template("""
-.lin .risk>rect{stroke:$clay;stroke-width:3}
-.lin .accepted>rect{stroke:$amber;stroke-width:1.4}
-.lin .risk>.i{stroke:$darkclay}
-.lin .accepted>.i{stroke:$amber}
+.lin .risk>rect{stroke:$partly;stroke-width:3}
+.lin .accepted>rect{stroke:$unknown;stroke-width:1.4}
+.lin .risk>.i{stroke:$partly}
+.lin .accepted>.i{stroke:$unknown}
 """).substitute(PALETTE)
 
 PAGE_CSS = SVG_CSS + DECIDED_CSS + RISK_CSS + Template(f"""
 *{{box-sizing:border-box}}
 [hidden]{{display:none!important}}
-body{{margin:0;background:$panel;color:$text;font:15px/1.45 {FONT}}}
+body{{margin:0;background:$page;color:$text;font:15px/1.45 {FONT}}}
 main{{max-width:1500px;margin:0 auto;padding:28px 32px 60px}}
 h1{{font-size:28px;line-height:1.2;margin:4px 0}}
 h2{{font-size:26px;line-height:1.2;margin:0 0 4px;overflow-wrap:anywhere}}
 h3{{font-size:13px;color:$muted;margin:18px 0 6px}}
 p{{margin:4px 0}}
-.eyebrow{{color:$teal;font-size:12.5px;font-weight:600;letter-spacing:.07em;text-transform:uppercase}}
+.eyebrow{{color:$brand;font-size:12.5px;font-weight:600;letter-spacing:.07em;text-transform:uppercase}}
 .muted{{color:$muted}}
 .small{{font-size:13px}}
-.notice{{background:$lightamber;color:$text;border-left:4px solid $amber;padding:9px 13px;margin:14px 0;border-radius:4px}}
+.notice{{background:$on_unknown;color:$text;border-left:4px solid $unknown;padding:9px 13px;margin:14px 0;border-radius:4px}}
 .bar{{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin:18px 0}}
-.switch{{display:inline-flex;border:1px solid $border;border-radius:8px;overflow:hidden}}
+.switch{{display:inline-flex;border:1px solid $muted;border-radius:8px;overflow:hidden}}
 .switch button{{border:0;border-radius:0}}
-button,select,input{{font:inherit;color:$text;background:$white;border:1px solid $border;border-radius:8px;padding:8px 14px}}
+button,select,input{{font:inherit;color:$text;background:$white;border:1px solid $muted;border-radius:8px;padding:8px 14px}}
 select{{max-width:420px}}
 button{{cursor:pointer}}
-button[aria-pressed=true]{{background:$teal;color:$white;font-weight:600}}
-:focus-visible{{outline:3px solid $clay;outline-offset:2px}}
+button[aria-pressed=true]{{background:$brand;color:$white;font-weight:600}}
+:focus-visible{{outline:3px solid $brand;outline-offset:2px}}
 label{{display:inline-flex;gap:8px;align-items:center;color:$muted;font-size:13.5px}}
 .tiles{{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:16px 0}}
 .tile,.card{{background:$white;border:1px solid $border;border-radius:10px;padding:14px 16px}}
 .tile b{{display:block;font-size:30px;line-height:1.1}}
 .tile span{{display:flex;gap:6px;align-items:center;font-weight:600}}
 .split{{display:grid;grid-template-columns:minmax(0,1fr) 350px;gap:20px;align-items:start}}
-.side{{position:sticky;top:16px;border:2px solid $teal}}
+.side{{position:sticky;top:16px;border:2px solid $brand}}
 .scroll{{overflow-x:auto;background:$white;border:1px solid $border;border-radius:10px}}
 .map{{background:$white;border:1px solid $border;border-radius:10px;overflow:hidden}}
 .tools{{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:flex-end;padding:8px 10px;border-bottom:1px solid $border}}
@@ -143,38 +139,38 @@ label{{display:inline-flex;gap:8px;align-items:center;color:$muted;font-size:13.
 .frame:focus-visible{{outline-offset:-3px}}
 .frame svg{{display:block;user-select:none}}
 table{{border-collapse:collapse;width:100%;background:$white}}
-th{{text-align:left;font-size:13px;color:$muted;font-weight:600;padding:11px 14px;border-bottom:1px solid $line;white-space:nowrap}}
+th{{text-align:left;font-size:13px;color:$muted;font-weight:600;padding:11px 14px;border-bottom:1px solid $muted;white-space:nowrap}}
 td{{padding:10px 14px;border-bottom:1px solid $border;vertical-align:top;overflow-wrap:break-word}}
 td small,li small{{display:block;color:$muted;font-size:13px}}
-tr.on td{{background:$lightteal}}
-td button{{border:0;background:none;padding:0;font-weight:600;text-align:left;color:$text;text-decoration:underline;text-decoration-color:$line;text-underline-offset:3px}}
+tr.on td{{background:$selected}}
+td button{{border:0;background:none;padding:0;font-weight:600;text-align:left;color:$text;text-decoration:underline;text-decoration-color:$muted;text-underline-offset:3px}}
 .pill{{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:2px 10px 2px 7px;font-size:13px;font-weight:600;white-space:nowrap}}
-.mark{{display:inline-block;border:1px dashed $brick;color:$brick;border-radius:4px;padding:0 5px;font-size:12px;font-weight:600;margin-top:4px}}
+.mark{{display:inline-block;border:1px dashed $broken;color:$broken;border-radius:4px;padding:0 5px;font-size:12px;font-weight:600;margin-top:4px}}
 .said{{display:block;font-size:12.5px;font-weight:600;margin-top:4px}}
-.decision{{border-left:3px solid $teal;padding:2px 0 2px 12px;margin:0 0 12px}}
-.decision.off{{border-left-style:dashed;border-left-color:$amber}}
-.sql{{color:$teal;font-weight:600}}
-.risky{{color:$darkclay;font-weight:600}}
+.decision{{border-left:3px solid $brand;padding:2px 0 2px 12px;margin:0 0 12px}}
+.decision.off{{border-left-style:dashed;border-left-color:$unknown}}
+.sql{{color:$brand;font-weight:600}}
+.risky{{color:$partly;font-weight:600}}
 .ic{{width:13px;height:13px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}}
 .way{{list-style:none;margin:0 0 12px;padding:0}}
 .way li{{border:1px solid $border;border-radius:8px;padding:7px 11px;font-weight:600;overflow-wrap:anywhere}}
 .way li+li{{margin-top:19px;position:relative}}
 .way li+li::before{{content:"\\2193";position:absolute;top:-20px;left:14px;color:$muted;font-weight:400}}
-.way .broken{{background:$palebrick;border:1.6px dashed $brick}}
-.way .unknown{{background:$lightamber;border:1.6px dashed $amber}}
-.way .none{{background:$paleslate;border:1.6px dashed $slate}}
+.way .broken{{background:$on_broken;border:1.6px dashed $broken}}
+.way .unknown{{background:$on_unknown;border:1.6px dashed $unknown}}
+.way .none{{background:$on_none;border:1.6px dashed $none}}
 .way .broken small,.way .unknown small,.way .none small{{color:$text}}
-.way .focus{{background:$lightteal;border:2px solid $teal}}
+.way .focus{{background:$selected;border:2px solid $brand}}
 .asked{{margin:0;display:grid;grid-template-columns:auto 1fr;gap:6px 12px}}
 .asked dt{{font-weight:600}}
 .asked dd{{margin:0}}
-.Yes{{color:$darksage}}.No{{color:$brick}}.Not{{color:$amber}}
+.Yes{{color:$traced}}.No{{color:$broken}}.Not{{color:$unknown}}
 .cards{{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-top:18px}}
 .card h3:first-child{{margin-top:0}}
 .owner{{margin-top:16px}}
 .card .owner:first-child{{margin-top:0}}
 .apart{{margin-top:10px}}
-.apart summary{{cursor:pointer;color:$teal;font-weight:600;margin-bottom:6px}}
+.apart summary{{cursor:pointer;color:$brand;font-weight:600;margin-bottom:6px}}
 .todo{{white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit;margin:0 0 10px}}
 ul{{margin:4px 0;padding-left:20px}}
 .legend{{display:flex;flex-wrap:wrap;gap:8px 22px;margin:12px 2px;font-size:13px;color:$muted;align-items:center}}

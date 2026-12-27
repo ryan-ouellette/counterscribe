@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import copy
 import datetime as dt
-import functools
 import json
 import os
 import shutil
@@ -28,13 +26,8 @@ from countersign_core.identity import GitIdentity  # noqa: E402
 from countersign_core.items import load_items  # noqa: E402
 from countersign_core.ledger_store import LEDGER_FILE, JsonlLedgerStore  # noqa: E402
 from countersign_core.project import Project  # noqa: E402
-from countersign_core import settings, settings_edit  # noqa: E402
+from countersign_core import settings_edit  # noqa: E402
 from countersign_core.signing import commit, plan_sign  # noqa: E402
-
-# Parsing organization.yml takes about 0.15 seconds, and one test may read it 50 times. In a test run the same text is parsed
-# once. The file is still opened on every read, so a change to it is always seen.
-_parse_settings = functools.lru_cache(maxsize=64)(settings._parse)
-settings._parse = lambda text: copy.deepcopy(_parse_settings(text))
 
 # The made-up Power BI model (Connectors C5), as organization.yml names it, and where it is in this repository.
 MODEL_FIXTURE_REL = "fixtures/powerbi_model/contoso/Contoso Sales.SemanticModel"

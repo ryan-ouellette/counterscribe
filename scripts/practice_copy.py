@@ -35,7 +35,7 @@ def main(argv: list[str] | None = None, wait=input) -> int:
     parser.add_argument("--with-examples", action="store_true", help="start with four made-up decisions already signed")
     args = parser.parse_args(argv)
     copy = None
-    print("Making the practice copy" + (" and signing its made-up examples. This takes about half a minute" if args.with_examples else ""), flush=True)
+    print("Making the practice copy" + (" and signing its made-up examples. This takes about ten seconds" if args.with_examples else ""), flush=True)
     try:
         with practice.make(Project(DEFAULT_ROOT), examples=args.with_examples) as copy:
             page = draw(copy)
