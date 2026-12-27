@@ -1,6 +1,6 @@
 # The catalog checks
 
-Countersign reads your governance catalog (the metrics, business terms and model records in it) and checks it against
+Counterscribe reads your governance catalog (the metrics, business terms and model records in it) and checks it against
 the Power BI models it governs. This page explains each check for the person who looks after the catalog. The checks
 only read: nothing is written to the catalog or to a model, nothing is sent to AI, and nothing goes into the sign-off
 ledger. (A separate step, AI drafting, may use a public metric's definition as evidence: `docs/model_drafting.md`.)
@@ -21,7 +21,7 @@ measures and metrics (by their ID and name), never a description or a formula.
 ## Each result
 
 Every line is **passed**, **failed**, **not checked** (with the reason) or **nothing to check**. Not checked never
-counts as passed: it means Countersign couldn't tell, and the reason says what to do.
+counts as passed: it means Counterscribe couldn't tell, and the reason says what to do.
 
 Every check is not checked when:
 
@@ -42,12 +42,12 @@ it counts only once the model's owner has signed the link. `docs/metric_links.md
 
 **The metric table** (`catalog.metric_table`, R-061). A model with business-metric measures should have a table listing
 the metric IDs it covers, with a column named by `catalog.metric_table.id_column` (`METRIC_ID` in the demo; any table
-name unless `catalog.metric_table.name` is set). Countersign never adds this table: the model's developer does. A
+name unless `catalog.metric_table.name` is set). Counterscribe never adds this table: the model's developer does. A
 model whose measures are all supporting measures (hidden, or in a helper folder) has nothing to check. If
 `id_column` isn't set, the check is not checked.
 
 **A catalog record with no model on disk** (`catalog.model_shell`, R-061 again, same switch). A model can have a record in
-the catalog without its files being in `model_source.folders`. Countersign then judges the metric table from the record
+the catalog without its files being in `model_source.folders`. Counterscribe then judges the metric table from the record
 alone, by `catalog.model_metric_table.from`:
 
 - `columns` (the demo): the record lists the model's tables and their columns (OpenMetadata's data model `columns`). A
@@ -102,37 +102,37 @@ from one measure only. The finding names both measures.
 
 When a real catalog doesn't have the custom property that says what a model covers (the demo's `models` on a metric, or
 `modelKey` on a model record), these coverage checks and the record-only metric table line are not checked, with the
-property's name. They never say "nothing to check", because Countersign can't tell what is covered.
+property's name. They never say "nothing to check", because Counterscribe can't tell what is covered.
 
 A model with no record in the catalog has these coverage checks not checked. A catalog record for a model that isn't in
-`model_source.folders` has its coverage checks not checked too: Countersign has no model files to compare it with (only
+`model_source.folders` has its coverage checks not checked too: Counterscribe has no model files to compare it with (only
 the record-only metric table line above is judged).
 
 ## The checks on each metric
 
-**Status** (`catalog.metric.status`, R-052). Each catalog status means one of four things to Countersign: candidate, in
+**Status** (`catalog.metric.status`, R-052). Each catalog status means one of four things to Counterscribe: candidate, in
 progress, accepted or retired. `catalog.statuses` lists your catalog's words for them. A status that isn't listed is
 not checked, with the word, so you can add it to the list. Who owns the status, and what "Approved" does and doesn't
 prove, is below ("The status belongs to the catalog").
 
-A metric Countersign created gets its first status from the catalog, not from a person. While that status is an accepted one, the check fails with
+A metric Counterscribe created gets its first status from the catalog, not from a person. While that status is an accepted one, the check fails with
 "Approved by catalog default, nobody signed off", and the metric isn't counted as certified. It clears when a saved read shows another status.
 Approved again after that passes, with a note that who approved it isn't recorded. If the catalog gave it another status and it is accepted
-later with no change seen in between, the check is not checked. Metrics Countersign didn't create aren't covered by this.
+later with no change seen in between, the check is not checked. Metrics Counterscribe didn't create aren't covered by this.
 `docs/catalog_writes.md` says how to clear it.
 
 **Required attributes** (`catalog.metric.required_attributes`, R-059). Every attribute marked `required` in
 `catalog.attribute_map` should be filled in; one marked `required_for_ratios` only when the metric's calculation type
 is a ratio. This applies from "in progress" on: a candidate is still being defined, and a retired metric is done, so
-both have nothing to check. A value Countersign withheld because a person is inside it counts as filled in.
+both have nothing to check. A value Counterscribe withheld because a person is inside it counts as filled in.
 
 **Description** (`catalog.metric.description`, R-053). The same rule as a dbt metric's description in
 `governance/rubric.yml` (at least 60 characters, saying what is counted and what is excluded), and not one of the
-placeholder phrases in `model_checks.descriptions.vague`. A description Countersign withheld is not checked.
+placeholder phrases in `model_checks.descriptions.vague`. A description Counterscribe withheld is not checked.
 
 **Does the catalog hold what was signed?** (`catalog.entry.held`, R-049 and R-063). One line for each metric whose catalog text a
 person signed (`docs/catalog_writes.md`). It passes when the catalog holds every signed value; spacing may differ. It fails when a value
-is signed and not in the catalog yet, or changed there since Countersign wrote it, and names the fields. It is not checked when the metric
+is signed and not in the catalog yet, or changed there since Counterscribe wrote it, and names the fields. It is not checked when the metric
 is gone, a value was withheld, the signed text can't be read, or the read is older than the last write. When nothing is signed there is
 no line. A change in the catalog never voids the signature.
 
@@ -159,7 +159,7 @@ the made-up one. A few things are only known from a real read:
 - **Fields left out.** A field the reader doesn't know is counted and dropped. A metric's change descriptions (what its last
   edit changed, which can carry an owner's details) are known to the reader and dropped on purpose.
 - **The bot's rights.** The read asks which operations the bot may do. Anything beyond viewing is a warning on the read
-  and on the Status screen; it never stops the read, since Countersign only reads.
+  and on the Status screen; it never stops the read, since Counterscribe only reads.
 - **The token's expiry.** A token within 7 days of expiring is a warning; an expired one stops before any call.
 - **Another release.** Another patch of 2.1 is a warning; another minor or major release stops the read until the
   reader is checked against it (`catalog.openmetadata.version`).
@@ -169,7 +169,7 @@ answers, so the owner can see where the fixture differs from their catalog. Setu
 
 ## The status belongs to the catalog
 
-Countersign reads a metric's status and never sets it, not even when it writes signed text into the metric. On OpenMetadata it is the metric's `entityStatus`. Seen on the
+Counterscribe reads a metric's status and never sets it, not even when it writes signed text into the metric. On OpenMetadata it is the metric's `entityStatus`. Seen on the
 owner's local OpenMetadata 2.1.2 (2026-12-21):
 
 - A built-in workflow, **MetricApprovalWorkflow**, owns every metric's status. With no reviewers on a metric, it marks the
@@ -183,7 +183,7 @@ owner's local OpenMetadata 2.1.2 (2026-12-21):
 **So "Approved" may not mean that a person approved it.** The demo's status map reads Approved as accepted, and
 `certified_by: status` counts accepted as certified, so a metric the workflow approved by itself counts as certified in
 the catalog's numbers. In a real catalog, give metrics reviewers, or use `certified_by: attribute`. This never touches
-Countersign's own sign-off: only a named person's signature in the ledger counts there.
+Counterscribe's own sign-off: only a named person's signature in the ledger counts there.
 
 ### Signed and approved by the same person
 
@@ -205,7 +205,7 @@ The pipeline and CI run the checks on the made-up Contoso catalog and compare ev
 `fixtures/catalog/contoso/expected_checks.json`; any difference fails. What it finds is listed in
 `fixtures/catalog/contoso/README.md`. The FEC model has no metric table yet, so it fails the metric-table check. Its
 five linked measures pass the coverage checks, and the three metrics with signed entries hold what was signed.
-One definition fit is not checked: *Independent Expenditures Opposing* uses an `IF` to show $0, and Countersign doesn't judge a formula
+One definition fit is not checked: *Independent Expenditures Opposing* uses an `IF` to show $0, and Counterscribe doesn't judge a formula
 that chooses between results. A person compares it with MET-0002. Contoso Finance has a record listing two
 metrics and one table with no `METRIC_ID` column, so its record-only line fails. When the adapter isn't `fixture`, the
 comparison is skipped and says so.

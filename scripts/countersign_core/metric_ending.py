@@ -1,12 +1,12 @@
 """The metric ending (Connectors C8c; docs/plans/catalog_links.md section 7): the last line of a linked measure's description in
 the model file, such as "Metric: Candidates targeted (MET-0003)".
 
-Nobody signs an ending and no AI sees one. Countersign builds it from the signed link and the catalog's current name
+Nobody signs an ending and no AI sees one. Counterscribe builds it from the signed link and the catalog's current name
 (pbi_links.py), and apply_model.py writes it after the signed text and one blank line. The model reader splits it off with
 split(), so everything that reads a measure's description (the rubric, drafting, evidence, signing) gets the signed part, the body.
 
     EndingRule(template, id_pattern, written)   catalog.ending, catalog.metric_id.pattern, and the hashes of the endings
-                                       Countersign has written (from the write log): one of those is still an ending after the
+                                       Counterscribe has written (from the write log): one of those is still an ending after the
                                        template or the pattern changes, so a change makes it out of date and voids nothing
         split(text)                    (body, ending or None). Only at the very end, after whitespace, and only when the ID
                                        matches the pattern; text in the middle of a description is never an ending
@@ -14,7 +14,7 @@ split(), so everything that reads a measure's description (the rubric, drafting,
                                        body can't be mistaken for body and ending
         build(name, id)                (the ending, or why there can't be one)
 
-Shape only: nothing here reads the ledger, a catalog or a file, so any part of Countersign may load it.
+Shape only: nothing here reads the ledger, a catalog or a file, so any part of Counterscribe may load it.
 """
 
 from __future__ import annotations
@@ -26,9 +26,10 @@ from functools import lru_cache
 from typing import Any, Iterable, Mapping
 
 from .fingerprint import sha256_text
+from .product import NAME as PRODUCT
 
 DEFAULT = "Metric: {name} ({id})"
-REFUSED = "the text ends like a metric ending; leave it out, Countersign adds it from the signed link"
+REFUSED = f"the text ends like a metric ending; leave it out, {PRODUCT} adds it from the signed link"
 MAX_TEMPLATE = 100
 _PLACE = re.compile(r"\{name\}|\{id\}")
 
@@ -61,7 +62,7 @@ class EndingRule:
         return match["body"].rstrip() or None, match["ending"]
 
     def _split_written(self, text: str | None) -> tuple[str | None, str | None]:
-        """An ending Countersign wrote under an earlier template: the last words of the last line, by their hash."""
+        """An ending Counterscribe wrote under an earlier template: the last words of the last line, by their hash."""
         whole = (text or "").rstrip()
         if not self.written or not whole:
             return text, None

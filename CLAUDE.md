@@ -1,8 +1,8 @@
-# Countersign: instructions for Claude Code
+# Counterscribe: instructions for Claude Code
 
-**If it isn't signed, it doesn't count.**
+**Data worth signing.**
 
-Countersign governs the metadata around a semantic layer (definitions, descriptions, synonyms, lineage
+Counterscribe governs the metadata around a semantic layer (definitions, descriptions, synonyms, lineage
 and sign-offs) so the layer is enforced, people are pointed to the right answers, and models are
 AI-ready. It never touches the data itself. AI drafts and fixes metadata, a named person signs it, and
 only signed metadata counts. This repo is the reference implementation on public FEC data
@@ -24,7 +24,7 @@ only signed metadata counts. This repo is the reference implementation on public
   one POST and one PATCH on metrics), with its own bot's token.
 - **Only allowed AI providers are called.** The gateway calls only providers listed in `adapters.ai_providers`
   in `organization.yml`, read from this repo's file on every call; anything else is refused and logged as
-  `blocked_provider`. An empty list means Countersign calls no model (agents over MCP aren't covered by the
+  `blocked_provider`. An empty list means Counterscribe calls no model (agents over MCP aren't covered by the
   list). No variable, path or setting can add a provider; tests use `stand_in_providers`, which only works
   with a stand-in model. A safety check enforces this.
 - **The review app is the one local web server.** Streamlit runs only under `scripts/review_app/`, bound
@@ -37,16 +37,16 @@ only signed metadata counts. This repo is the reference implementation on public
 - **AI only drafts. The AI never signs.** Only a person signs. The MCP server (`scripts/mcp_server.py`)
   has no tool to apply, certify, sign, revoke or change a signing policy, and must stay that way. Every
   MCP tool is registered through `governed_tool`. `governance/signers.yml` lists people only.
-- **Only allowed roles sign.** Each organization picks which roles may sign in Countersign (Business
+- **Only allowed roles sign.** Each organization picks which roles may sign in Counterscribe (Business
   Analyst, Business Owner, Product Owner) in `organization.yml` (`signing.allowed_roles`); each signer in
   `signers.yml` has a role (the admin flag comes with L2). `allowed_roles` left in `signers.yml` refuses
   signing, so the two files can never disagree.
 - **Who is signing comes only from the identity source** (`countersign_core/identity.py`, step 4): today
   git plus `signers.yml`, read with every `GIT_*` variable removed. Sign, revoke, reject, the Status screen
   and the commit guard all ask it. No token, setting or environment variable names a signer.
-- **Two approvals.** An allowed signer signs in Countersign (V3), then the approver accepts in Collibra
-  (V1). Countersign never marks anything certified or approved in Collibra.
-- **Separation of duties** (the Countersign signer can't also be the Collibra approver) is off by default
+- **Two approvals.** An allowed signer signs in Counterscribe (V3), then the approver accepts in Collibra
+  (V1). Counterscribe never marks anything certified or approved in Collibra.
+- **Separation of duties** (the Counterscribe signer can't also be the Collibra approver) is off by default
   (decision N12 in `docs/plans/enterprise.md`). Only an admin can switch it (organization default and per-model overrides), and each change is a signed
   ledger entry. Planned; it needs the Collibra connector, so don't build it yet.
 - **Ledger format changes need the owner's OK first**, and the existing entries must stay valid.
@@ -127,7 +127,7 @@ only signed metadata counts. This repo is the reference implementation on public
   fixture and `tests/fake_openmetadata.py`.
 
 - **Catalog writes are the owner's, and only signed values** (C8d). Only the owner runs `apply_catalog.py --write` or
-  `--undo`, and a write holds only what a person signed. Countersign never sets a catalog status, never deletes a metric, and never writes a
+  `--undo`, and a write holds only what a person signed. Counterscribe never sets a catalog status, never deletes a metric, and never writes a
   person, a metric ID or what a model covers. Never make a real write while building or testing.
 
 ## Environment
@@ -187,6 +187,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | Path | What it is |
 |---|---|
 | `scripts/load_fec.py`, `profile_data.py` | Loader and profiler |
+| `scripts/countersign_core/product.py` | The product's name and motto, in one place. Not a setting, and in no fingerprint |
 | `scripts/check_governance.py` + `governance/rubric.yml` | Rubric as code |
 | `scripts/countersign_core/rules.py` | Rule results: passed, failed or not checked. Each check declares the access it needs (`Access`) and its kind (automatic; AI-assisted and attestation reserved, always not checked). `dbt_state.dbt_access` says what the dbt project offers; the Service rules plug in the same way later |
 | `governance/organization.yml` + `scripts/countersign_core/settings.py` + `scripts/check_settings.py` | Organization settings: adapters, toggles, sensitivity defaults and ceilings, conventions, retention. Every key required; unbuilt toggles and adapters must keep their defaults. Read by the check, the identity core (`adapters.identity`, `signing.allowed_roles`, from step 4), the ledger store (`adapters.ledger_store`, step 5), the AI gateway (`adapters.ai_providers`, on every call, step 6; the `sensitivity` block, step 8), the catalog reader (`adapters.governance_catalog` and the `catalog:` block, C8a) and the Status screen. The sensitivity floors are settings rules: unclassified at least confidential, no ceiling above confidential, gemini always public-only, sample values for public columns only. New organizations copy `governance/templates/organization.yml` |
@@ -200,7 +201,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `governance/signoffs.jsonl` | The sign-off ledger: append-only, hash-chained, one entry per signature; written only by `sign.py`, through the ledger store. Every new entry is `"schema": 3` with a `section` (`metadata` and, from R-099, `waivers`; `service_governance` reserved) and `signer_role`, from a closed field list; the 55 earlier entries (schema 1) count as `metadata` and are never rewritten. `waivers` holds lineage exceptions only (R-099), each with `reason`, `rule` and `expires_on`; no other entry may have the last two. Schema numbers never go down. `batch_id`, `batch_size` and `batch_exception` are for bulk sign-off (R-093): the ledger checks a batch's rules (`ledger.batch_problems`), and only `signing.commit_batch` writes one. Only people's decisions go in it, never rule results or scans |
 | `scripts/ai_gateway.py` + `governance/ai_policy.yml` | The only way to AI: allowed providers and sensitivity ceilings (from `organization.yml`), allow-list, detectors, audit log (the mechanics, in `ai_policy.yml`) |
 | `scripts/countersign_core/ai_policy.py` + `policy_baseline.py` | The one reader of `ai_policy.yml`: `load_policy` joins its mechanics with `organization.yml`'s `sensitivity` block into the policy the gateway, MCP server, `draft_metric.py` and safety checks use. A key in both files stops. The policy fingerprint covers both files; the demo's is pinned in `policy_baseline.py` (`6b3e75fe035a4aeb` from C6 commit 1, when `allowed_kinds` gained `model_metadata` and `expression` and the key `expression_text` came in; `86981843dfb0b0b4` before), and a deliberate policy change updates the pin in the same commit. `policy_baseline.py` also pins the demo's Power BI model levels (`DEMO_MODEL_LEVELS`), which sit outside the fingerprint |
-| `scripts/mcp_server.py` | Countersign as an MCP server for Claude Desktop |
+| `scripts/mcp_server.py` | Counterscribe as an MCP server for Claude Desktop |
 | `scripts/check_ai_safety.py`, `ai_exposure_report.py` | Leak tests and the exposure report |
 | `docs/changed_only_scans.md` | How changed-only Service scans work, for a non-technical Power BI admin: an example day, the 30 minutes, the two modified calls, the daily full scan, stale workspaces, call limits |
 | `.github/workflows/checks.yml` + `docs/ci.md` | CI on every push and pull request: no secrets, read-only token, gateway offline, stand-in build results for the unit tests; Azure DevOps notes |
@@ -222,13 +223,13 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/countersign_core/catalog_rules.py` + `docs/catalog_checks.md` | The catalog checks (C8a, commit 3), `scan_catalog.py --checks`: R-061, R-060 checks 1 to 4 (3: types and units only, `formula_fit.py`, C8c), R-052, R-059, R-053, R-063 notes, on the newest saved read and the configured models, worked out each time; links read from `Countersign_MetricLink` annotations (`pbip_model.metric_link_of`, in no fingerprint); the fixture's `expected_checks.json` compared in the pipeline. Findings never name a person, a description or a formula, and never reach AI or the ledger |
 | `scripts/countersign_core/pbi_links.py`, `metric_link.py` + `docs/metric_links.md` | Signed metric links (C8c, commit 1; R-056, R-057): "this measure is that catalog metric", or "it is a supporting measure", signed per lineageTag (`pbilink:<model>:<lineageTag>`, kind `pbi_link`) with `sign.py sign --link ... --metric ID` or `--supporting`, or `--batch --kind link` (offers only exact name matches among the metrics the catalog lists for the model; no AI). `metric_link.py` is the shape only, which any part may load; `pbi_links.py` is a person's side: refusals, statuses, and the plain facts (`facts`) the catalog checks get, since `catalog_rules.py` may not read the ledger. Links name the catalog by a hash of `catalog.id`. A made-up, old or incomplete read signs nothing outside a test project |
 | `scripts/countersign_core/catalog_evidence.py` | Catalog definitions as evidence for Power BI drafts (C8c, commit 3; R-024): the only door from a saved catalog read to the AI side. A linked metric's name, description, calculation and exclusions, as `catalog:<ID>`, never a person, note, tag or withheld value; public catalog and public model only; none from an old, incomplete or made-up read. It can't tell whether a link is signed: `review_model.py` shows that. The demo's `catalog.sensitivity` is pinned (`DEMO_CATALOG_LEVEL`), outside the policy fingerprint |
-| `scripts/countersign_core/metric_ending.py` | The metric ending (C8c, commit 2): the shape only, which any part may load. `split`, `ends_like`, `build` and the check of `catalog.ending`; the endings Countersign wrote are also known by their hashes in the write log. The person's side (`pbi_links.py`) works out the expected ending and its status |
+| `scripts/countersign_core/metric_ending.py` | The metric ending (C8c, commit 2): the shape only, which any part may load. `split`, `ends_like`, `build` and the check of `catalog.ending`; the endings Counterscribe wrote are also known by their hashes in the write log. The person's side (`pbi_links.py`) works out the expected ending and its status |
 | `scripts/scan_catalog.py` + `scripts/countersign_core/catalog_store.py` | Reading the catalog (C8a, commit 2): `--read` saves a read in the git-ignored `scans/catalog/` and prints counts only, with what changed since the previous read of the same catalog (R-063); `--dry-run`, `--list`, `--show`, `--fixture-previous`; pruning per adapter and catalog, one read at a time, `freshness` for the checks and the Status screen. In CI only `none` and `fixture` read. From C8b: `--read --live` for `openmetadata` (by hand; otherwise a dry run), `--compare-fixture`. Nothing to AI or the ledger |
 | `scripts/openmetadata_api.py` + `scripts/countersign_core/catalog_openmetadata.py` | The local OpenMetadata read (C8b): the client (allow-list, token from `.env`, retries, stops, budget, paging) and the call plan with no network of its own (version, bot and rights checks, custom properties, the lists, responses' shapes, `--compare-fixture`). Tested only through `tests/fake_openmetadata.py` with the network blocked |
 | `scripts/openmetadata_write_api.py` | Writing to the local OpenMetadata (C8d, commit 1): the seven approved calls, what a new metric and a patch may hold (never a status, a person, an ID, coverage or a rename), the writer bot's exact rights checked before any write, a write never sent twice (`WriteUnknown`: read it back). Only `apply_catalog.py` may load it. Tested only through `tests/fake_openmetadata.RememberingOpenMetadata` with the network blocked |
 | `scripts/review_catalog.py`, `apply_catalog.py` + `docs/catalog_writes.md` | A person's side of catalog writes (C8d, commit 2), with no AI: prepare, review, check and reject an entry in the git-ignored `drafts/catalog/`; then write signed entries, list backups (`backups/catalog/`, git-ignored) and undo. Commit 3: `match`, `shell` (a new metric from a measure) and `person` (the hash for `catalog.approvals.signers`) |
 | `scripts/draft_catalog.py` + `scripts/countersign_core/catalog_drafting.py`, `catalog_entry_file.py` | AI drafts of a catalog metric's empty fields (C8d, commit 3), through the gateway, from the measures linked to it in a public model; unsigned, in the metric's entry file (which both the drafter and a person's commands read and write). A draft that fails a check isn't saved; the draft log (`"source": "catalog"`) must match it at sign-off |
-| `scripts/countersign_core/catalog_shells.py`, `metric_match.py`, `catalog_default.py` | New metrics from measures (C8d, commit 3): a person's side of a shell (prepare, sign, statuses); the match by name and formula, with no AI; and the status the catalog gave a metric Countersign made, carried from read to read, never shown as a person's approval |
+| `scripts/countersign_core/catalog_shells.py`, `metric_match.py`, `catalog_default.py` | New metrics from measures (C8d, commit 3): a person's side of a shell (prepare, sign, statuses); the match by name and formula, with no AI; and the status the catalog gave a metric Counterscribe made, carried from read to read, never shown as a person's approval |
 | `scripts/countersign_core/catalog_approvals.py`, `catalog_collibra_write.py` | Who approved a signed metric (R-019), counts only, on made-up answers; and what a Collibra write would send, pure functions that only tests load |
 | `scripts/countersign_core/catalog_entry.py`, `catalog_entries.py`, `catalog_writes.py`, `catalog_openmetadata_write.py`, `catalog_write_log.py` | Behind them: the entry's shape (any part may load it); a person's side (sources, refusals, statuses, `facts` for the checks); the writer, which reaches a catalog only through the `Target` it is handed; OpenMetadata's patch, as pure functions; and the write log's reader, for the Status screen and the exposure report, which never load the writer |
 | `scripts/countersign_core/catalog.py`, `catalog_fixture.py` + `fixtures/catalog/contoso/` | The governance catalog, read side (C8a): `CatalogSource`, `Capabilities` (what a catalog can't do is not checked), `CatalogConfig` from the `catalog:` block, `parse_openmetadata` and `parse_collibra` (pure functions over recorded pages; parts present, partial or missing with why), people only as `user:`/`team:` hashes, identity patterns withhold a whole value, the metric ending's pattern; the fixture adapter reads the made-up catalog in either shape (`catalog.fixture_shape`). No network, no AI, no ledger |
@@ -239,7 +240,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/countersign_core/tmdl.py`, `m_source.py` | A small TMDL reader (a line it can't place makes the file not checked) and each table's own source from its M text (database table, native SQL through sqlglot, file, web, another query, entered data, couldn't check) |
 | `scripts/export_marts.py` | Copies the three dbt marts to Parquet in the git-ignored `data/powerbi/` for Power BI Desktop (a pipeline step after `dbt build`); shares no code with the model reader |
 | `scripts/countersign_core/model_rules.py` + `docs/model_checks.md` | The checks on Power BI model files (C5, commit 2), `scan_model.py --checks`: `model.read`, descriptions through `rubric.yml`'s `power_bi_tables`, `power_bi_columns` and `power_bi_measures` (vague phrases, the name again, supporting measures by convention, R-057), `model.id_columns.summarize` (R-074: ID and year columns, named as such; `summarizeBy` missing is not checked), `model.table.source` (R-051: each table's source, personal storage, the dbt model of the same name); switches in `model_checks:`; results in the git-ignored `scans/model/` and on the Status screen, never to AI or the ledger. The fixture's `expected_checks.json` is compared in the pipeline (`--expect-fixture`) |
-| `scripts/countersign_core/model_levels.py`, `model_pieces.py` + `docs/model_drafting.md` | AI drafting for Power BI items (C6, commit 1): each model's level from its `model_source.folders` entry (`sensitivity`, `lowered_because`, `owner`), Countersign's suggestion from lineage (the highest level of the dbt models its visible tables trace to; untraced counts as `unclassified_as`), a level below the suggestion refused without `lowered_because`, who may receive it (the gateway's ceiling rule), the Status screen's "AI drafting" lines; and what one item may send (`model_metadata`: kind, names, type, folder, format string, current description, neighbour names, source kind and linked dbt model; `expression`: DAX after `expression_text`, comments always removed) and what is never built (M, connections, parameters, RLS, members, entered data, people) |
+| `scripts/countersign_core/model_levels.py`, `model_pieces.py` + `docs/model_drafting.md` | AI drafting for Power BI items (C6, commit 1): each model's level from its `model_source.folders` entry (`sensitivity`, `lowered_because`, `owner`), Counterscribe's suggestion from lineage (the highest level of the dbt models its visible tables trace to; untraced counts as `unclassified_as`), a level below the suggestion refused without `lowered_because`, who may receive it (the gateway's ceiling rule), the Status screen's "AI drafting" lines; and what one item may send (`model_metadata`: kind, names, type, folder, format string, current description, neighbour names, source kind and linked dbt model; `expression`: DAX after `expression_text`, comments always removed) and what is never built (M, connections, parameters, RLS, members, entered data, people) |
 | `scripts/draft_model.py` + `scripts/countersign_core/model_drafting.py` | The Power BI drafter (C6, commit 2): `draft` (`--where`, `--table`, `--kind`, `--limit`, `--redraft`, `--include-passing`, `--provider`, `--dry-run`) and `list`. The script talks to the gateway; the core module picks the failing items, gathers evidence (dbt by lineage, same-model descriptions, `reference/`), checks each answer item (citation or best guess, figures, rubric, length, identity patterns), and saves unsigned drafts in the git-ignored `drafts/powerbi/`. Every audit line, draft and draft log line has the model's level; `governance/draft_log.jsonl` (committed) keeps text only for a public model and public evidence, otherwise a hash. Settings: `model_drafting:` in `organization.yml` and `power_bi_drafts` in `rubric.yml`. The pipeline and CI only dry-run it; tests use `tests/fake_drafter.py` |
 | `scripts/review_model.py` + `scripts/countersign_core/pbi_items.py`, `pbi_review.py` | Review and single sign-off of Power BI items (C6, commit 3), with no AI: `review`, `check` (after editing `description:`) and `reject`. `pbi_items.py` holds the signed definition (no description from the file, formulas only as hashes, the measures a formula refers to included), the fresh checks on a draft, and the statuses ("signed, not yet in the model" and "description changed in the model since signing" never count as signed). `sign.py` signs and revokes `pbi:` items through the same plan and commit; a best guess needs `--confirm-best-guess`; only a public model's items, drafted from public evidence only, can be signed, because snapshots are in git (the draft log keeps only hashes of the rest). `load_items()` stays dbt only. AI-side scripts may not load either module |
 | `scripts/apply_model.py` + `scripts/countersign_core/model_writeback.py`, `model_write_log.py` | Writes signed descriptions, and from C8c metric endings and link annotations, into PBIP/TMDL files, and undoes it (C7, commit 2), with no AI: dry run, `--write` (the owner types the count), `--backups`, `--undo`. The new bytes are checked in memory first; stops for an open Desktop, CI, a changed ledger, a signer who isn't the owner; a changed file is refused alone. Backups in the git-ignored `backups/model/`; `governance/model_writes.jsonl` (committed) holds hashes, never a description. `model_write_log.py` only reads that log, for the Status screen and the exposure report, which never load the writer |
@@ -264,11 +265,15 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 
 ## Current work: the web app, first slice (R-099, R-046)
 
+**The product was renamed from Countersign to Counterscribe** on 2026-12-27 (`docs/plans/counterscribe_rename.md`), between web app commits 1 and 2. Screens, reports and
+messages take the name and motto from `scripts/countersign_core/product.py`; never write the name into a string. The old name stays on purpose in the package `countersign_core`,
+`COUNTERSIGN_` variables, `Countersign_MetricLink`, this folder, names outside the repo, the MCP server's name, dated plans and signed history. `tests/test_product.py` fails on any other use.
+
 `docs/plans/web_app.md` (approved 2026-12-26 with the owner's four changes; five commits; it replaces commit 3 of the lineage decisions plan). **Commit 1 is
 built:** the practice copy, and three fixes in the HTML view: at risk and accepted risk differ by shape and icon and show the end date; an accepted table's
 to-do cards start with its date, then what closes the gap for good, with the settings apart (`Row.in_settings`); and "What built it?" explains the place that
 has the gap, whatever kind it is. 223 safety checks. On the real project the web app will only read until real sign-in exists. From commit 2 on: the owner's new
-colors and mark, and screenshots of every screen in `Requirements/web-app/commit-N/` before each commit. Next: commit 2 (remind the owner about Node.js, and show
+colors and mark, and screenshots of every screen in `Requirements/web-app/commit-N/` before each commit. Next: commit 2, under the new name (remind the owner about Node.js, and show
 the install commands first).
 
 ## Beside it: R-099, owners decide about a lineage gap
@@ -457,7 +462,7 @@ file under `powerbi/` names a person. What Desktop changed is in `docs/setup/pow
 
 C6 is `docs/plans/model_drafting.md` (approved 2026-12-13 with the owner's four changes; commit 0, then three commits;
 bulk sign-off is its own step, C6b, right after). **Commit 1 is built:** a level per model in `model_source.folders` (the FEC
-model public, owner set; Contoso none), Countersign's suggestion from lineage, `lowered_because` for a level below it, the
+model public, owner set; Contoso none), Counterscribe's suggestion from lineage, `lowered_because` for a level below it, the
 demo's levels pinned (`DEMO_MODEL_LEVELS`), the content kinds `model_metadata` and `expression` and `expression_text` in
 `ai_policy.yml` (DAX comments always removed, literals by default), what one item may send (`model_pieces.py`), the Status
 screen's "AI drafting" lines, and the new policy pin `6b3e75fe035a4aeb`. **Commit 2 is built:**
@@ -530,7 +535,7 @@ checks are 19 passed, 7 failed, 6 not checked, 3 nothing to check. **Commit 2 is
 are never kept; the read counts metric tags by source (`metric_tags`, outside the content fingerprint) and points out a
 custom property that differs only in case; a missing coverage property (`models`, `modelKey`) makes the checks that need it
 not checked (`catalog_openmetadata.coverage_gap`); and the setup doc is rewritten. A metric's status is owned by the
-catalog's workflow (`docs/catalog_checks.md`): Countersign never sets it, and Approved may be the workflow's doing. C8b is
+catalog's workflow (`docs/catalog_checks.md`): Counterscribe never sets it, and Approved may be the workflow's doing. C8b is
 done.
 C8c is `docs/plans/catalog_links.md` (approved 2026-12-21 with all ten recommendations, four commits). **Commit 1 is built:**
 signed metric links and the business or supporting choice (R-056, R-057; `pbi_links.py`, `metric_link.py`,
@@ -605,7 +610,7 @@ Full-circle governance for Power BI first: find missing or weak descriptions in 
 definitions from its source system (read only), have AI draft what is missing (labelled as a best
 guess), get an owner to sign each item, write the metadata back to the model, ship it to Collibra, and
 give the warehouse team a list of definitions their source lacks. In Collibra the approver accepts what
-Countersign signed (the second approval); Countersign reads that status back and enforces separation of
+Counterscribe signed (the second approval); Counterscribe reads that status back and enforces separation of
 duties, but never approves anything itself. Order after step 2: a Power BI checker
 on PBIP/TMDL files, then best guesses and column descriptions, then source and catalog connectors.
 

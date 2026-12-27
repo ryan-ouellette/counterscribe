@@ -143,7 +143,7 @@ class ItemPieces(unittest.TestCase):
                                  ml.Suggestion("confidential", "basis"), "confidential")
         r = self.item("pbi:contoso-sales:table:Sales", refused)
         self.assertEqual(r.pieces, ())
-        self.assertIn("below Countersign's suggestion", r.refused)
+        self.assertIn("below Counterscribe's suggestion", r.refused)
 
 
 class PersonInAName(ModelCopy):

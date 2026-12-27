@@ -32,6 +32,7 @@ import re
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Iterable, Mapping
 
+from .product import NAME as PRODUCT
 from .project import Project
 from .service_scan import IdentityPatterns, identity_patterns_for
 from .settings import ATTRIBUTE_FILLED_BY, CATALOG_MEANINGS, load_setting
@@ -39,7 +40,7 @@ from .settings import ATTRIBUTE_FILLED_BY, CATALOG_MEANINGS, load_setting
 ADAPTERS = ("none", "fixture", "openmetadata") # none and fixture built in C8a, openmetadata in C8b; collibra later
 SHAPES = ("openmetadata", "collibra")          # the answer shapes a parser exists for
 PARTS = ("metrics", "terms", "models", "stamps")
-MEANINGS = CATALOG_MEANINGS                    # what a catalog status means to Countersign (R-052)
+MEANINGS = CATALOG_MEANINGS                    # what a catalog status means to Counterscribe (R-052)
 PRESENT, PARTIAL, MISSING = "present", "partial", "missing"
 PERSON_KINDS = ("user", "team")
 FILLED_BY = ATTRIBUTE_FILLED_BY
@@ -86,8 +87,8 @@ class Capabilities:
             "models": "holds no record of Power BI models", "coverage": "doesn't say which metrics a model covers",
             "status": "has no lifecycle status", "owners_by_role": "doesn't hold owners by role",
             "stamps": "has no change stamps", "workflow": "has no approval workflow",
-            "write": "can't be written to by Countersign",
-            "status_writable": "owns its metrics' statuses: Countersign never sets one"}
+            "write": f"can't be written to by {PRODUCT}",
+            "status_writable": f"owns its metrics' statuses: {PRODUCT} never sets one"}
 
     def cannot(self, what: str, catalog: str) -> str | None:
         """None when the catalog can; otherwise the reason a check shows as not checked."""
@@ -130,7 +131,7 @@ class CatalogConfig:
     model_key_field: str | None
     asset_types: Mapping[str, str]             # Collibra: metric, term, model -> asset type name
     patterns: IdentityPatterns
-    catalog_id: str | None = None              # C8c: the catalog's name in Countersign (catalog.id), which its key is made from
+    catalog_id: str | None = None              # C8c: the catalog's name in Counterscribe (catalog.id), which its key is made from
     status_from: str = "native"                # C8b: native (the catalog's own status) or property
     status_property: str | None = None
     model_table_from: str = "columns"          # C8b: how a model record says it has a metric table (R-061)
@@ -183,7 +184,7 @@ def catalog_key_for(catalog_id: str | None, adapter: str, address: str) -> str:
 
 
 def person_ref(kind: str, catalog_id: Any) -> str:
-    """A person or team as Countersign keeps them: the kind and a short hash of the catalog's ID. Restricted."""
+    """A person or team as Counterscribe keeps them: the kind and a short hash of the catalog's ID. Restricted."""
     kind = kind if kind in PERSON_KINDS else "user"
     return f"{kind}:{hashlib.sha256(str(catalog_id).encode('utf-8')).hexdigest()[:12]}"
 
@@ -409,7 +410,7 @@ def _om_path(entity: Mapping, path: str) -> Any:
 
 
 def _om_value(raw: Any) -> Any:
-    """An OpenMetadata value as Countersign keeps it: entity references to users and teams become refs; other
+    """An OpenMetadata value as Counterscribe keeps it: entity references to users and teams become refs; other
     references (domains, glossary terms) become their name; text, numbers and flags stay."""
     if isinstance(raw, Mapping):
         kind = raw.get("type")

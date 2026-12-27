@@ -51,6 +51,7 @@ from .service_rules import DaxUnreadable, dax_tokens
 from .settings import lineage_pattern, load_setting
 from .source_key import SourceRef, matches, source_of
 from . import warehouse, warehouse_store
+from .product import NAME as PRODUCT
 from .warehouse import (BUILT_FROM, DYNAMIC, EXTERNAL, OWN, PERSONAL_DATABASE, READER_NAMES, SHARE, TABLE, Found, Name, Source, Stage,
                         WarehouseRead, moment)
 from .warehouse_sql import LOADS, OBJECTS, WRITES
@@ -710,7 +711,7 @@ class _Builder:
     def _what_built(self, wh: Warehouse | None, loaded: bool = False, dbt_source: bool = False, found: Found | None = None,
                     at: Name | None = None) -> list[tuple[str, str, str]]:
         """(question, Yes, No or Not checked, why) about one warehouse table no dbt model builds. No is said only where
-        Countersign looked. found, at: what the warehouse's reader says it is, and its name; without a reader, only what the records say.
+        Counterscribe looked. found, at: what the warehouse's reader says it is, and its name; without a reader, only what the records say.
         An answer that comes from an admin's export says so."""
         def asked(question: str, there: bool, problem: str | None, what: str, no: str) -> tuple[str, str, str]:
             return (question, "No", no) if there and not problem else (question, "Not checked", problem or f"no {what} in settings")
@@ -765,7 +766,7 @@ class _Builder:
         problems = {p: read.part(table.database, p) for p in (WRITES, LOADS)}
         missing = {p: f"the history of {'writes' if p == WRITES else 'loads'} wasn't read in full: {x.why}"
                    for p, x in problems.items() if x.state != warehouse.PRESENT}
-        unplaced = "some lines of the history name no table Countersign can read" if read.unplaced else None
+        unplaced = f"some lines of the history name no table {PRODUCT} can read" if read.unplaced else None
         sources = [w for w in lines if w.source is not None and w.part != LOADS and not read.itself(w.source, table)]
         nameless = sum(w.times for w in lines if w.source is None and w.stage is None)
         why = missing.get(WRITES) or unplaced

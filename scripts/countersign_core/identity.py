@@ -45,6 +45,7 @@ from typing import Protocol
 import yaml
 
 from .ledger import ROLES
+from .product import NAME as PRODUCT
 from .project import Project
 from .settings import SettingsError, load_settings
 
@@ -183,7 +184,7 @@ def leftover_problems(project: Project) -> list[str]:
     if isinstance(doc, dict) and "allowed_roles" in doc:
         return [f"allowed_roles is in {project.rel(project.signers)}, but it now lives in "
                 f"{project.rel(project.settings)} (signing.allowed_roles). Remove it from "
-                f"{project.rel(project.signers)}; Countersign never picks one file over the other"]
+                f"{project.rel(project.signers)}; {PRODUCT} never picks one file over the other"]
     return []
 
 

@@ -42,7 +42,7 @@ function Find-Python {
     return $null
 }
 
-Write-Host "== Countersign: setup ==" -ForegroundColor Green
+Write-Host "== Counterscribe: setup ==" -ForegroundColor Green
 
 $python = Find-Python
 if (-not $python) {

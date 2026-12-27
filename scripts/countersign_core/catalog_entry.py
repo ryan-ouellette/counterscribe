@@ -19,7 +19,7 @@ A shell (commit 3) is the other thing signed for a catalog: "make this metric, f
                                       lineageTag), and the near matches a person turned down
 
 Shape only: nothing here reads the ledger, a catalog or a file, so it can't say whether an entry is signed
-(catalog_entries.py does), and any part of Countersign may load it.
+(catalog_entries.py does), and any part of Counterscribe may load it.
 """
 
 from __future__ import annotations

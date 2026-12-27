@@ -32,6 +32,7 @@ from .fingerprint import fingerprint, sha256_text
 from .metric_ending import EndingRule, rule_from
 from .model_files import MODEL_BIM, PBIM, PLATFORM, ModelFileRefused, read_model_file, walk
 from .model_write_log import endings_written
+from .product import NAME as PRODUCT
 from .project import Project
 from .tmdl import Node, TmdlError, parse, parse_name, unquote
 
@@ -286,7 +287,7 @@ def read_model(configured: str, folder: Path, max_bytes: int, patterns, max_dept
     model.left_alone, model.links = listing.left_alone, listing.links
     has_definition = any(f.lower().startswith("definition/") for f in listing.files)
     if listing.model_bim and not has_definition:
-        model.problem = (f"this model is saved as {MODEL_BIM} (TMSL), which Countersign doesn't read: in Power BI Desktop, "
+        model.problem = (f"this model is saved as {MODEL_BIM} (TMSL), which {PRODUCT} doesn't read: in Power BI Desktop, "
                          "turn on the TMDL format and save again")
         return model
     if PBIM not in [f.lower() for f in listing.files]:

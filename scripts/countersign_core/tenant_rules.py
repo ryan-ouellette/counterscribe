@@ -31,6 +31,7 @@ from typing import Any, Mapping
 from . import rules
 from . import scan_store
 from . import tenant_capture
+from .product import NAME as PRODUCT
 from .project import Project
 from .rules import Result
 from .service_scan import IdentityPatterns, iso
@@ -114,7 +115,7 @@ def _plural(n: int, word: str) -> str:
 
 
 class Unreadable(Exception):
-    """A setting came back in a form Countersign doesn't read: not checked, never a guess."""
+    """A setting came back in a form Counterscribe doesn't read: not checked, never a guess."""
 
 
 def _group_ids(setting: Mapping, key: str) -> list[str]:
@@ -123,11 +124,11 @@ def _group_ids(setting: Mapping, key: str) -> list[str]:
     if groups is None:
         return []
     if not isinstance(groups, list):
-        raise Unreadable(f"its {key} came back in a form Countersign doesn't read")
+        raise Unreadable(f"its {key} came back in a form {PRODUCT} doesn't read")
     out = []
     for g in groups:
         if not isinstance(g, dict):
-            raise Unreadable(f"its {key} came back in a form Countersign doesn't read")
+            raise Unreadable(f"its {key} came back in a form {PRODUCT} doesn't read")
         out.append(str(g.get("graphId") or g.get("name") or "").strip().lower())
     return out
 
@@ -164,7 +165,7 @@ def _properties(setting: Mapping) -> dict[str, Mapping]:
     if props is None:
         return {}
     if not isinstance(props, list) or not all(isinstance(p, dict) for p in props):
-        raise Unreadable("its properties came back in a form Countersign doesn't read")
+        raise Unreadable(f"its properties came back in a form {PRODUCT} doesn't read")
     return {str(p.get("name")): p for p in props}
 
 
@@ -298,7 +299,7 @@ def read_baseline(path: Path) -> dict | None:
         raise BaselineError(f"the baseline file is not valid JSON ({e.msg})") from None
     if not isinstance(data, dict) or data.get("baseline_format") != BASELINE_FORMAT \
             or not isinstance(data.get("settings"), list):
-        raise BaselineError(f"the baseline file isn't a baseline Countersign reads (baseline_format {BASELINE_FORMAT})")
+        raise BaselineError(f"the baseline file isn't a baseline {PRODUCT} reads (baseline_format {BASELINE_FORMAT})")
     return data
 
 
@@ -449,7 +450,7 @@ def capture_gate(inp: TenantInput, book: TenantBook, now: dt.datetime, part_name
         return (f"the tenant capture's {label} part is missing: {reason}",
                 "part_not_requested" if reason.startswith("not requested") else "part_missing")
     if part.get("state") not in (tenant_capture.PRESENT, tenant_capture.PARTIAL):
-        return f"the tenant capture's {label} part is in a state Countersign doesn't read", "part_unreadable"
+        return f"the tenant capture's {label} part is in a state {PRODUCT} doesn't read", "part_unreadable"
     shape = dict if part_name == "app_users" else list
     if not isinstance((inp.capture.get("data") or {}).get(part_name), shape):
         return f"the tenant capture's {label} part can't be read", "part_unreadable"
@@ -564,7 +565,7 @@ def _baseline_rows(report: TenantReport, inp: TenantInput, book: TenantBook, pat
         at = f"{where}[{i}]"
         if not isinstance(setting, dict):
             report.rows.append(Row(BASELINE, "setting", NAME_HIDDEN, rules.not_checked(
-                "a setting came back in a form Countersign doesn't read"), ("unreadable",), where=at))
+                f"a setting came back in a form {PRODUCT} doesn't read"), ("unreadable",), where=at))
             continue
         name = setting.get("settingName")
         item = shown_item(setting, patterns)

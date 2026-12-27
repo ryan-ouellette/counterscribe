@@ -8,7 +8,7 @@ log without loading the writer.
     read_log(project)              (entries, why the log can't be read)
     last_change(entries, metric, field)   the newest write or undo of one field, or None
     last_write(project)            one line for the Status screen
-    created(entries, catalog)      the metrics Countersign's own creates made: stable ID -> when, and the status word the catalog
+    created(entries, catalog)      the metrics Counterscribe's own creates made: stable ID -> when, and the status word the catalog
                                    gave. That word is the one plain text in the log: the checks need it to tell a status the
                                    catalog gave by default from one a person set
     last_shell(entries, catalog, shell)   what became of one signed shell, or None

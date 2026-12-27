@@ -8,7 +8,7 @@ Countersign_MetricLink annotation in a Power BI model says it.
     short(fingerprint)             "sha256:" and the first 8 hex characters: what the annotation carries
 
 A supporting measure has no catalog and no metric. Shape only: nothing here reads the ledger, a catalog or a file, so it can't
-say whether a link is signed (pbi_links.py does), and any part of Countersign may load it.
+say whether a link is signed (pbi_links.py does), and any part of Counterscribe may load it.
 """
 
 from __future__ import annotations

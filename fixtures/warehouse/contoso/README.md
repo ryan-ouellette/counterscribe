@@ -12,6 +12,6 @@ What three made-up SQL Server databases and one made-up Snowflake account say ab
 
 **Planted text.** In `stores`, the extra columns (`query_text`, `user_name`, `file_name`, `comment` and others) and the user in a stage's name are
 planted the same way. In the SQL Server answers, the columns `definition`, `query_text` and `modified_by`, and every error message, hold made-up code, a made-up value and a
-made-up person. Countersign never asks for them. A safety check and the tests prove that they are never saved or shown.
+made-up person. Counterscribe never asks for them. A safety check and the tests prove that they are never saved or shown.
 
 Nothing here holds a row of a table.

@@ -1,6 +1,6 @@
 # Lineage: where each Power BI table's data comes from, and what uses it
 
-Countersign follows every Power BI table back to its source and says whether the trail holds (`model.table.lineage`, R-051).
+Counterscribe follows every Power BI table back to its source and says whether the trail holds (`model.table.lineage`, R-051).
 It works from files on disk only: the model's files, your dbt manifest, records of what was loaded and exported, and saved answers
 from a warehouse about its own views ([warehouse readers](lineage_warehouse.md)). It opens no
 data, uses no network, sends nothing to AI and writes nothing to the ledger. It does the same for the models in the newest saved
@@ -53,9 +53,9 @@ This writes `scans/lineage/view.html`. Open it in a browser. Add `--where MODEL`
 - **At risk and accepted risk look different without color.** At risk has square corners, a thick line and a warning triangle. Accepted risk has
   round ends, a double line, a clock and its date. A box that stands for several shows the first date to end.
 - **"What built it?"** is asked about each place that has a gap; about a good branch only when no branch is bad. For a web address, a file or a
-  place Countersign can't follow, it asks whether a system records what loads it, whether it's declared in settings, whether an owner explained it
+  place Counterscribe can't follow, it asks whether a system records what loads it, whether it's declared in settings, whether an owner explained it
   and whether its gap was accepted. For a warehouse table it asks: built by a dbt model, a view, written by
-  recorded SQL, loaded from files and, for Snowflake, from a share. It says No only where Countersign looked. SQL Server never records
+  recorded SQL, loaded from files and, for Snowflake, from a share. It says No only where Counterscribe looked. SQL Server never records
   what writes a table, so that answer is always "Not checked" there, and so is most of it for a warehouse with no reader.
 - **A possible builder** is only words, on the gap box and under "What built it?", with how many procedures were read. It is never a box or a line.
 - **"What the warehouse adds"** says what the warehouse shows beside dbt, such as a table that is also filled by hand.
@@ -87,9 +87,9 @@ The review app's Status screen shows the counts, one line for each warehouse wit
 | Traced | every branch reaches a file that a load record or a dbt seed names | passed |
 | Declared source | every branch ends well, and at least one ends at a source you declared, with no record behind it | passed |
 | Partly traced | at least one branch ends well and at least one doesn't | failed |
-| Broken chain | Countersign looked, and nothing builds, loads or declares what it reached | failed |
+| Broken chain | Counterscribe looked, and nothing builds, loads or declares what it reached | failed |
 | No source | typed in, or calculated from nothing else in the model | passed with a note, or failed (`model_checks.lineage.no_source`) |
-| Couldn't check | Countersign couldn't look: a query it can't read, a missing record, a loop, no reader for that warehouse | not checked, which never counts as passed |
+| Couldn't check | Counterscribe couldn't look: a query it can't read, a missing record, a loop, no reader for that warehouse | not checked, which never counts as passed |
 
 - **Every source counts.** A table that merges or appends queries, or whose SQL reads several tables, has a branch for each one.
 - **Typed-in rows merged with traced data** don't change the status while `no_source` is `note`. With `fail`, the table is
@@ -140,7 +140,7 @@ Three kinds of evidence, always listed apart and never added together:
 | Kind | Where it comes from |
 |---|---|
 | Built on it | measures and calculated columns (their formulas), report pages (report files on disk), reports, dashboards, apps and models (the scan), and catalog metrics (the measures' links, signed or not) |
-| Declared in settings | `lineage.consumers`: tools, catalogs and AI agents Countersign can't see, each a data or a metadata consumer with an owner |
+| Declared in settings | `lineage.consumers`: tools, catalogs and AI agents Counterscribe can't see, each a data or a metadata consumer with an owner |
 | Seen using it | counts from the saved activity captures, over the last 30 days. Never who. A day with no capture is missing, never zero |
 
 Each item built on a model, or declared, shows what a bad table means for it. A bad table is one that is broken, partly traced,
@@ -174,7 +174,7 @@ empty.
 | `declared_sources` | sources with no record behind them, each with an owning team or role |
 | `labels` | your words for kinds of source ("Shared file area"); the first match wins |
 | `owners` | the team or role to ask about a model or table; the first match wins |
-| `consumers` | what uses a model that Countersign can't see: `id`, `name`, `kind`, `uses` (data or metadata), `owner`, `models` |
+| `consumers` | what uses a model that Counterscribe can't see: `id`, `name`, `kind`, `uses` (data or metadata), `owner`, `models` |
 
 **Load records** are JSON Lines files with one line per load. `fields` says which field holds the table, the file and the time. The
 newest line for a table wins, and lines that name no table or no file are counted and left out. When a record holds a short name
@@ -193,7 +193,7 @@ repeating it. The first of these that answers is shown:
 2. `lineage.owners`
 3. the workspace's owning teams (`service_rules.owning_teams`). A model file needs its `same_model` line for this
 4. the signing role of the model's owner
-5. "An owner is set in the catalog (not named here)": the newest catalog read has an owner on one of the model's metrics. Countersign
+5. "An owner is set in the catalog (not named here)": the newest catalog read has an owner on one of the model's metrics. Counterscribe
    keeps only a hash of who, so look in the catalog
 6. "No owner set"
 

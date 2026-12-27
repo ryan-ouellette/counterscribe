@@ -1,7 +1,7 @@
 """Check the organization settings file, governance/organization.yml, and its starter template.
 
 Prints every setting, its value and what it does today:
-    built; read from step N    the feature exists; Countersign starts reading the setting in that step
+    built; read from step N    the feature exists; Counterscribe starts reading the setting in that step
     not built: must stay ...   the feature doesn't exist yet, so only its default is accepted
     recorded only              validated and kept, but nothing uses it yet
 

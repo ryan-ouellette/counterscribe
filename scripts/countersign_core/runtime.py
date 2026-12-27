@@ -1,4 +1,4 @@
-"""Where Countersign is running: on a person's machine, or in CI.
+"""Where Counterscribe is running: on a person's machine, or in CI.
 
 One definition, used by the AI gateway (offline mode) and by dbt_state (stand-in build results), so the
 two can never disagree about what "in CI" means.

@@ -17,7 +17,7 @@ once. When no answer comes, the metric is read back: written, not written, or no
 is done stays done, and is in the log.
 
 A new metric gets the status the catalog chooses. When that status counts as accepted, the run says so as a problem: nobody approved
-it (catalog_default.py). A create is never undone: Countersign deletes no metric.
+it (catalog_default.py). A create is never undone: Counterscribe deletes no metric.
 
 A backup (git-ignored backups/catalog/) holds the previous values of the written fields and nothing else. The log
 (governance/catalog_writes.jsonl, committed) holds IDs and hashes, and the status word a new metric was given. Nothing here sets a status, writes a name, an ID, a person or
@@ -40,12 +40,13 @@ from . import scan_store
 from .catalog_write_log import CHANGES, CREATED, LEFT_OUT, NOT_KNOWN, REFUSED, UNDONE, WRITTEN, value_sha
 from .identity import Identity, acting
 from .ledger_store import ledger_store
+from .product import NAME as PRODUCT
 from .project import DEFAULT_ROOT, Project
 from .settings import load_setting
 
 BACKUP_ID = re.compile(r"\d{8}T\d{6}Z(?:-\d{3})?")
 CHANGED_SINCE = "changed in the catalog since the diff was shown: read the catalog again"
-NEVER_DELETED = ("it was created by this write. Countersign never deletes a metric. To retire it, set it to Deprecated in the catalog, "
+NEVER_DELETED = (f"it was created by this write. {PRODUCT} never deletes a metric. To retire it, set it to Deprecated in the catalog, "
                  "by hand")
 NOT_WRITTEN, NOT_RIGHT = "not written", "written, but not as signed"
 LEFT_OUT_WORDS = {"revoked": "revoked", "not_checked": "not checked", "changed": "changed in the catalog", "undone": "undone before",
@@ -262,7 +263,7 @@ def _why_not(plan: Plan, s: ce.EntryStatus, version: int, included: bool) -> Rea
         return None
     changed, undone = s.named(ce.CHANGED_IN_CATALOG), s.named(ce.TAKEN_OUT)
     if changed:
-        return Reason("changed", f"{', '.join(changed)}: someone changed it in the catalog after Countersign wrote it. Never "
+        return Reason("changed", f"{', '.join(changed)}: someone changed it in the catalog after {PRODUCT} wrote it. Never "
                                  "overwritten: sign the new text, or put the signed one back with --include")
     if undone:
         return Reason("undone", f"{', '.join(undone)}: written before and undone since: add it back with --include")
@@ -444,7 +445,7 @@ def plan_undo(project: Project, backup_id: str, filters: Filters = Filters(), *,
             continue
         unsettable = [a for a in item["before"] if not ce.signable(a, plan.state.block)]
         if unsettable:
-            leave("not_checked", f"not checked: catalog.attribute_map no longer lets Countersign write {', '.join(unsettable)}")
+            leave("not_checked", f"not checked: catalog.attribute_map no longer lets {PRODUCT} write {', '.join(unsettable)}")
             continue
         if filters.limit is not None and len(plan.metrics) >= filters.limit:
             plan.over_limit += 1

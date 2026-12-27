@@ -45,6 +45,7 @@ from . import scan_changed
 from . import service_scan as scan
 from . import source_key
 from . import tenant_rules
+from .product import NAME as PRODUCT
 from .project import Project
 from .rules import Access, AccessReport, Result, Rule
 from .settings import IDENTITY_FUNCTIONS, LEVELS, MODEL_RIGHTS, WORKSPACE_RIGHTS, load_setting
@@ -380,7 +381,7 @@ def roles_state(model: dict) -> tuple[str, list, str | None, str | None]:
     if isinstance(roles, list) and roles:
         return LISTED, roles, None, None
     if roles is not None and not isinstance(roles, list):
-        return UNKNOWN, [], "the scan's roles came back in a form Countersign doesn't read", "roles_unreadable"
+        return UNKNOWN, [], f"the scan's roles came back in a form {PRODUCT} doesn't read", "roles_unreadable"
     flag = model.get("isEffectiveIdentityRolesRequired")
     if flag is True:
         return UNKNOWN, [], "Power BI says this model has RLS roles, but the scan listed none", "roles_unreported"
@@ -581,7 +582,7 @@ COMPARE = ("=", "==", "<>")
 
 
 class DaxUnreadable(Exception):
-    """The filter text can't be read safely (quotes, brackets or a comment don't close, or a character Countersign
+    """The filter text can't be read safely (quotes, brackets or a comment don't close, or a character Counterscribe
     doesn't expect). The rule then shows "not checked", never a guess."""
 
 
@@ -707,7 +708,7 @@ def _filters(s: Subject) -> Result:
     filtering, identity_used, static_tables = 0, set(), []
     for perm in perms:
         if not isinstance(perm, dict):
-            skipped.append("a table permission came back in a form Countersign doesn't read")
+            skipped.append(f"a table permission came back in a form {PRODUCT} doesn't read")
             s.codes.append("filter_unreadable")
             continue
         table = safe_name(perm.get("name"), book)
@@ -889,7 +890,7 @@ def environment_of(ref: SourceRef, book: Rulebook) -> str | None:
 
 
 def endorsement_of(item: dict) -> str | None:
-    """none, promoted or certified, lowercased; None when present but not a value Countersign knows. A missing
+    """none, promoted or certified, lowercased; None when present but not a value Counterscribe knows. A missing
     endorsementDetails means not endorsed: the scanner leaves it out of every unendorsed item (plan section 1a)."""
     details = item.get("endorsementDetails")
     if details is None:
@@ -1221,7 +1222,7 @@ def _report_endorsement(s: Subject) -> Result:
     endorsement = endorsement_of(s.info["report"])
     if endorsement is None:
         s.codes.append("unknown_endorsement")
-        return rules.not_checked("endorsement value isn't one Countersign knows")
+        return rules.not_checked(f"endorsement value isn't one {PRODUCT} knows")
     if endorsement in s.book.accepted:
         return rules.passed()
     s.codes.append("not_endorsed")
@@ -1287,7 +1288,7 @@ def _source_model(s: Subject) -> Result:
     endorsement = endorsement_of(model)
     if endorsement is None:
         s.codes.append("unknown_endorsement")
-        return rules.not_checked("its semantic model's endorsement value isn't one Countersign knows")
+        return rules.not_checked(f"its semantic model's endorsement value isn't one {PRODUCT} knows")
     if endorsement in book.model_endorsement:
         return rules.passed()
     s.codes.append("model_not_endorsed")
@@ -1492,7 +1493,7 @@ def _evaluate_scan(report: RulesReport, saved: dict, book: Rulebook, now: dt.dat
             if not book.enabled[PRODUCTION_ONLY] or access.lacking(rule.needs):
                 add(PRODUCTION_ONLY, "model", *_run_one(rule, access, codes, ps))
             elif endorsement is None:
-                add(PRODUCTION_ONLY, "model", rules.not_checked("endorsement value isn't one Countersign knows"),
+                add(PRODUCTION_ONLY, "model", rules.not_checked(f"endorsement value isn't one {PRODUCT} knows"),
                     ["unknown_endorsement"])
             elif endorsement not in book.endorsements_checked:
                 add(PRODUCTION_ONLY, "model", None, [])

@@ -8,7 +8,7 @@ whole import, so nothing is saved from a folder with a bad file in it:
     1. the file       a .csv directly in the folder, never a link, no larger than its rows could need
     2. the header     exactly the columns that were asked for. One more refuses the file before any row is read: a file with a query's
                       text in it should not be here at all
-    3. the question   it answers a statement Countersign prints today, for this warehouse, and no other file answers it too
+    3. the question   it answers a statement Counterscribe prints today, for this warehouse, and no other file answers it too
     4. the rows       as many as the file itself says there are, and never more than one past the limit
     5. each value     a flag, a count, a time, a kind or a name in the form and length it can have. No line breaks
 
@@ -34,6 +34,7 @@ from typing import Any, Callable, Iterable, Iterator, Mapping
 
 from . import warehouse_snowflake, warehouse_sqlserver
 from .model_files import is_link
+from .product import NAME as PRODUCT
 from .warehouse import EXPORTED, MISSING, OBJECTS, PRESENT, Part, WarehouseRead, moment
 from .warehouse_sql import ABOUT, BUILDERS, COUNTS, EXPORTED_PARTS, FLAGS, TIMES, Export, exports_for
 
@@ -94,7 +95,7 @@ def _lines(path: Path, most_bytes: int) -> Iterator[list[str]]:
     except UnicodeDecodeError:
         raise FileProblem("it isn't saved as UTF-8") from None
     except csv.Error:
-        raise FileProblem("it isn't a CSV file Countersign can read") from None
+        raise FileProblem(f"it isn't a CSV file {PRODUCT} can read") from None
     except OSError:
         raise FileProblem("it couldn't be opened") from None
 
@@ -102,7 +103,7 @@ def _lines(path: Path, most_bytes: int) -> Iterator[list[str]]:
 def _whose(asked: str, others: Iterable[Mapping[str, Any]]) -> str:
     if any(asked == e.asked for other in others for e in exports_for(other).values()):
         return "it answers for another warehouse in settings"
-    return "it doesn't answer the SQL Countersign prints now. If settings changed, print the SQL again and ask for a new export"
+    return f"it doesn't answer the SQL {PRODUCT} prints now. If settings changed, print the SQL again and ask for a new export"
 
 
 def _file(path: Path, entry: Mapping[str, Any], exports: Mapping[str, Export], others: Iterable[Mapping[str, Any]],
@@ -200,7 +201,7 @@ def read(folder: Path, entry: Mapping[str, Any], others: Iterable[Mapping[str, A
     out.how, out.newest = EXPORTED, f"{newest:%Y-%m-%dT%H:%M:%SZ}"
     for (part, database), where in place.items():                        # in the right form, and still nothing a parser can use
         if any(out.part(d, part).state == MISSING for d in ([database] if database else settings["databases"])):
-            raise FileProblem(f"{where}: an answer in a form Countersign doesn't know")
+            raise FileProblem(f"{where}: an answer in a form {PRODUCT} doesn't know")
     for database, parts in out.parts.items():
         for part in EXPORTED_PARTS[reader]:
             if (part, database if reader == "sqlserver" else "") not in taken:

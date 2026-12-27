@@ -41,6 +41,7 @@ from countersign_core import m_source  # noqa: E402
 from countersign_core import model_results, model_rules  # noqa: E402
 from countersign_core import pbip_model as pm  # noqa: E402
 from countersign_core.model_files import staged_or_tracked_data_files  # noqa: E402
+from countersign_core.product import NAME as PRODUCT  # noqa: E402
 from countersign_core.project import Project  # noqa: E402
 from countersign_core.service_scan import identity_patterns_for  # noqa: E402
 from countersign_core.settings import SettingsError  # noqa: E402
@@ -57,7 +58,7 @@ def data_file_guard(project: Project) -> int | None:
         return None
     if found:
         print("A Power BI data file is tracked or staged for commit. It holds the model's data or a person's settings, "
-              "so Countersign won't run until it is out of git:")
+              f"so {PRODUCT} won't run until it is out of git:")
         for path in found:
             print(f"    {path}")
         print("Unstage it with: git restore --staged PATH (or git rm --cached PATH if it was committed), and check "

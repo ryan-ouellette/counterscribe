@@ -1,6 +1,6 @@
 # AI drafts for Power BI model items: what is sent, and at what level
 
-This page is for whoever owns a Power BI model checked by Countersign. It explains what Countersign may send to an AI
+This page is for whoever owns a Power BI model checked by Counterscribe. It explains what Counterscribe may send to an AI
 model when it drafts descriptions for the model's tables, columns and measures, what it never sends, and how a model
 gets its sensitivity level. The plan is `docs/plans/model_drafting.md` (Connectors step C6).
 
@@ -28,7 +28,7 @@ model_source:
 
 - **No level** means unclassified, which counts as `sensitivity.unclassified_as` (confidential in the demo). The demo's
   ceiling for AI providers is internal, so nothing from an unclassified model is sent.
-- **Countersign suggests a level** from lineage: the highest level among the dbt models the model's visible tables trace
+- **Counterscribe suggests a level** from lineage: the highest level among the dbt models the model's visible tables trace
   to. A visible table with its own source that traces to no dbt model makes the suggestion `unclassified_as`, because
   nothing says what that data is. Calculated tables and calculation groups are left out, since their rows come from the
   model's other tables. The FEC model's three tables trace to three public dbt marts, so its suggestion is public.
@@ -108,7 +108,7 @@ first (next paragraph). Then the description of the dbt model, column or metric 
 public model only public evidence is used**: anything else, a source with no level included, is never put in the request, and the
 dry run lists it with its level. (The text of a public model's drafts can end up in git, and the AI may repeat a source without
 citing it.) A draft
-either cites evidence that was really sent for it, or is marked as a best guess, never both. Countersign copies the cited text
+either cites evidence that was really sent for it, or is marked as a best guess, never both. Counterscribe copies the cited text
 in itself, so the AI can't reword a source. If dbt evidence is on and there is no dbt manifest, nothing is drafted, because
 items that should cite dbt would quietly turn into best guesses.
 
@@ -146,7 +146,7 @@ counts. It still names the items, so treat item names as something the repo's re
 ```
 
 It shows the item, its description in the model now, the draft with a mark at character 200, and each source beside what it
-supports. For a dbt source it says whether Countersign holds a signature for it. For a catalog definition it says whether this
+supports. For a dbt source it says whether Counterscribe holds a signature for it. For a catalog definition it says whether this
 measure's link to that metric is signed ("link not signed" means nobody has confirmed it is the right metric). To check or sign a
 draft that cites the catalog you need a catalog read newer than `catalog.max_age_hours`. `draft_model.py list` gives the item IDs; keep
 them in quotes, since names may hold spaces.
@@ -225,7 +225,7 @@ owner can run a real write.
    ```
 
 2. **Close Power BI Desktop.** It reads a project only when it opens it, so it could save old text over the new. Nothing is written
-   while any Desktop window is open, or when Countersign can't tell.
+   while any Desktop window is open, or when Counterscribe can't tell.
 3. **Write.** It shows the same lines, asks you to type how many descriptions (or measures) there are, saves a backup, then writes.
 
    ```powershell

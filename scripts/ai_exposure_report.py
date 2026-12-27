@@ -22,6 +22,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ai_gateway import LEVELS, Gateway  # noqa: E402
 
+from countersign_core.product import NAME as PRODUCT
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SAFETY_REPORT = PROJECT_ROOT / "governance" / "ai_safety_report.json"
 DEFAULT_OUT = PROJECT_ROOT / "governance" / "ai_exposure_report.md"
@@ -82,16 +84,16 @@ def service_scan_section(entries: list[dict]) -> list[str]:
     sent = sum(n for e in entries if e.get("direction") != "inbound"
                for source, n in (e.get("sent_by_source_type") or {}).items() if str(source).startswith(SCAN_SOURCES))
     out.append(f"Pieces from a Service scan delivered to AI: **{sent}** (counted from the audit log). "
-               "Nothing in Countersign sends scan content to AI yet.")
+               f"Nothing in {PRODUCT} sends scan content to AI yet.")
     findings = sum(n for e in entries if e.get("direction") != "inbound"
                    for source, n in (e.get("sent_by_source_type") or {}).items() if str(source).startswith(RULE_SOURCES))
     out.append(f"Service rule findings delivered to AI: **{findings}** (counted from the audit log). Nothing in "
-               "Countersign sends findings to AI.")
+               f"{PRODUCT} sends findings to AI.")
     return out
 
 
 def model_writes_section(project=None) -> list[str]:
-    """What Countersign wrote into Power BI model files (C7), counted from the committed write log. No AI is involved."""
+    """What Counterscribe wrote into Power BI model files (C7), counted from the committed write log. No AI is involved."""
     from countersign_core.model_write_log import counts, read_log
     from countersign_core.project import Project
     project = project or Project()
@@ -113,7 +115,7 @@ def model_writes_section(project=None) -> list[str]:
 
 
 def catalog_writes_section(project=None) -> list[str]:
-    """What Countersign wrote into the catalog (C8d), counted from the committed write log. No AI is involved."""
+    """What Counterscribe wrote into the catalog (C8d), counted from the committed write log. No AI is involved."""
     from countersign_core.catalog_write_log import counts, read_log
     from countersign_core.project import Project
     project = project or Project()
@@ -165,7 +167,7 @@ def build(entries: list[dict], gateway: Gateway, log_path: Path, since: str | No
                      decisions.get("blocked_request", 0), decisions.get("blocked_response", 0),
                      decisions.get("blocked_provider", 0), highest, ceiling, "yes" if within else "**NO**"])
     out += ["", "## Who received content", "",
-            "Model providers receive requests from Countersign; `mcp_agent` is any agent calling Countersign's "
+            f"Model providers receive requests from {PRODUCT}; `mcp_agent` is any agent calling {PRODUCT}'s "
             "MCP server. The ceiling is the current policy's limit for that audience.", "",
             table(["Audience", "Calls", "Delivered", "Blocked before sending", "Answer discarded",
                    "Refused (provider not allowed)", "Highest level delivered", "Ceiling", "Within ceiling"], rows)]
@@ -189,7 +191,7 @@ def build(entries: list[dict], gateway: Gateway, log_path: Path, since: str | No
         out += ["", "## Provider refusals", "",
                 "Calls the gateway refused before anything was sent, because the provider isn't built or isn't "
                 "listed in `adapters.ai_providers` (`governance/organization.yml`). Reasons: `not_allowed` (not on "
-                "the list), `none_allowed` (the list is empty), `unknown` (not a provider Countersign knows), "
+                f"the list), `none_allowed` (the list is empty), `unknown` (not a provider {PRODUCT} knows), "
                 "`settings_invalid` (the setting couldn't be read).", "",
                 table(["Provider", "Reason", "Times"],
                       [[prov, reason, n] for (prov, reason), n in sorted(refusals.items(), key=lambda kv: (-kv[1], kv[0]))])]

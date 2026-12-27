@@ -58,6 +58,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Mapping, Protocol
 
 from countersign_core import runtime, scan_shape
+from countersign_core.product import NAME as PRODUCT
 from countersign_core.scan_store import TOKEN_SHAPED
 from countersign_core.service_scan import API_OPTIONS, BATCH_SIZE, OPTIONS, Clock, Refused, ScanError, ScanStopped
 
@@ -174,7 +175,7 @@ class NotAllowedCall(Exception):
 
 
 class Offline(ScanStopped):
-    """Offline mode or CI: Countersign won't reach Power BI or Microsoft sign-in, and .env wasn't read."""
+    """Offline mode or CI: Counterscribe won't reach Power BI or Microsoft sign-in, and .env wasn't read."""
 
 
 class MissingKeys(ScanStopped):
@@ -246,7 +247,7 @@ class UrllibTransport:
 
     def send(self, request: Request) -> Response:
         if runtime.offline():                        # a second guard: connect() already refused
-            raise Offline(f"Offline mode is on ({runtime.offline_reason()}): Countersign won't reach Power BI or "
+            raise Offline(f"Offline mode is on ({runtime.offline_reason()}): {PRODUCT} won't reach Power BI or "
                           "Microsoft sign-in.")
         if not request.url.startswith("https://"):
             raise NotAllowedCall("only https is allowed. Nothing was sent.")
@@ -339,7 +340,7 @@ def param_problem(kind: str, value: str, continuation: str | None) -> str | None
         if continuation is None:
             return "can only be the continuationToken the previous page returned, and there was none"
         if not CONTINUATION_TEXT.match(value):
-            return "isn't a continuation token Countersign accepts (at most 4096 URL-safe characters)"
+            return f"isn't a continuation token {PRODUCT} accepts (at most 4096 URL-safe characters)"
         if value != continuation:
             return "isn't the one the previous page returned"
         return None
@@ -940,7 +941,7 @@ class AdminApiScanner:
                 if following is None or following == "":
                     return items, page + 1, None
                 if not (isinstance(following, str) and CONTINUATION_TEXT.match(following)):
-                    raise ScanError(f"{name} answered a continuationToken Countersign doesn't accept", "refused")
+                    raise ScanError(f"{name} answered a continuationToken {PRODUCT} doesn't accept", "refused")
                 self._continuation[name] = following            # memory only: never saved or printed
             return items, max_pages, f"stopped after {max_pages} pages (tenant_capture.max_pages)"
         finally:
@@ -976,7 +977,7 @@ class AdminApiScanner:
                 if following is None or following == "":
                     return None
                 if not (isinstance(following, str) and ACTIVITY_TOKEN.match(following)):
-                    raise ScanError(f"{name} answered a continuationToken Countersign doesn't accept", "refused")
+                    raise ScanError(f"{name} answered a continuationToken {PRODUCT} doesn't accept", "refused")
                 if following in seen:
                     raise ScanError(f"{name} answered the same continuationToken twice", "refused")
                 seen.add(following)
@@ -1042,7 +1043,7 @@ def _retry_after(response: Response) -> int | None:
 # ---------------------------------------------------------------- building the client
 
 def _offline_message() -> str:
-    return (f"Offline mode is on ({runtime.offline_reason()}): Countersign won't reach Power BI or Microsoft "
+    return (f"Offline mode is on ({runtime.offline_reason()}): {PRODUCT} won't reach Power BI or Microsoft "
             "sign-in, and .env was not read.")
 
 

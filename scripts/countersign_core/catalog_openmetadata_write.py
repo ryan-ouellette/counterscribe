@@ -15,8 +15,9 @@ from dataclasses import asdict
 from typing import Any, Mapping
 
 from .catalog import OPENMETADATA_CAPABILITIES, CatalogConfig, parse_openmetadata
+from .product import NAME as PRODUCT
 
-NO_PROPERTIES = ("the metric has no custom properties at all, and Countersign never writes them as a whole: fill one in by hand in the "
+NO_PROPERTIES = (f"the metric has no custom properties at all, and {PRODUCT} never writes them as a whole: fill one in by hand in the "
                  "catalog first")
 
 
@@ -52,7 +53,7 @@ def patch(changes: list, paths: Mapping[str, str], answer: Mapping[str, Any], un
     for change in changes:
         path = paths.get(change.attribute)
         if path is None or path != "/" + change.field.replace(".", "/"):
-            raise CannotPatch(f"{change.attribute} isn't a field Countersign may write")
+            raise CannotPatch(f"{change.attribute} isn't a field {PRODUCT} may write")
         if path.startswith("/extension/") and not isinstance(answer.get("extension"), Mapping):
             raise CannotPatch(NO_PROPERTIES)
         held = _raw(answer, path)
@@ -76,6 +77,6 @@ def create_body(fields: Mapping[str, Mapping[str, str]]) -> dict[str, Any]:
     for attribute, signed in fields.items():
         expected, key = CREATE_FIELDS.get(attribute, (None, None))
         if key is None or signed["field"] != expected:
-            raise CannotPatch(f"{attribute} isn't a field Countersign may give a new metric")
+            raise CannotPatch(f"{attribute} isn't a field {PRODUCT} may give a new metric")
         body[key] = {"language": LANGUAGE, "code": signed["value"]} if attribute == "methodology" else signed["value"]
     return body

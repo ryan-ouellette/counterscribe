@@ -1,13 +1,13 @@
-# Organization settings for Countersign: the starter template.
+# Organization settings for Counterscribe: the starter template.
 # Copy it to governance/organization.yml and edit it for your organization:
 #     Copy-Item governance\templates\organization.yml governance\organization.yml
 #
 # Every key is required. A missing file, missing key, unknown key, duplicate key or bad value stops
-# Countersign with every problem listed; nothing falls back to a default.
+# Counterscribe with every problem listed; nothing falls back to a default.
 # Check it with: python scripts/check_settings.py
 #
 # Settings for features that aren't built yet hold their default and must keep it, so the file never
-# claims a protection Countersign doesn't give. Track changes to the file in version control.
+# claims a protection Counterscribe doesn't give. Track changes to the file in version control.
 
 settings_version: 1
 
@@ -19,7 +19,7 @@ files:                                     # the other governance files, relativ
 adapters:
   identity: git_signers                    # built (git config plus signers.yml). Later: sso
   ledger_store: jsonl                      # built (governance/signoffs.jsonl). Later: postgres
-  ai_providers: []                         # the AI models Countersign itself may call: none until an admin
+  ai_providers: []                         # the AI models Counterscribe itself may call: none until an admin
                                            # lists one. Built: claude, gemini, ollama. Names only: keys stay
                                            # in .env. This list does NOT cover agents that connect over MCP
                                            # (they get the mcp_agent ceiling in the sensitivity block), so an empty
@@ -64,7 +64,7 @@ sensitivity:                               # what may reach AI, by level. Levels
                                            # don't cover. Allowing a provider in adapters.ai_providers never lifts this
   audience_ceilings:                       # a ceiling for one audience instead of max_sensitivity_sent; never
                                            # restricted, and public for a public-only provider
-    mcp_agent: internal                    # any AI agent calling Countersign's MCP server
+    mcp_agent: internal                    # any AI agent calling Counterscribe's MCP server
 
 service_scan:                              # what the Power BI Service scan asks for (adapters.service_scanner).
                                            # A run can turn an option off (scan_service.py --no-users), never on
@@ -101,7 +101,7 @@ model_source:                              # where Power BI model files are read
                                            #   - folder: C:/repos/sales-models/Sales.SemanticModel
                                            #     sensitivity: internal   # public, internal, confidential, restricted;
                                            #                             # left out: unclassified (unclassified_as)
-                                           #     lowered_because: "..."  # only when below Countersign's suggestion
+                                           #     lowered_because: "..."  # only when below Counterscribe's suggestion
                                            #     owner: <signer ID>      # who signs the model's items
                                            # People, M, connections and RLS text never reach AI, whatever the level
   max_file_kb: 2048                        # a bigger file isn't read: not checked. 16 to 10240
@@ -164,7 +164,7 @@ lineage:                                   # model.table.lineage (R-051): each P
   labels: []                               # your words for kinds of source, the first match wins, for example:
                                            #   - {label: Database, type: [Sql, Snowflake]}
   owners: []                               # who to ask, the first match wins: - {match: "pbi:sales", owner: Sales team}
-  consumers: []                            # what uses a model that Countersign can't see, each with a team or role:
+  consumers: []                            # what uses a model that Counterscribe can't see, each with a team or role:
                                            #   - {id: price-tool, name: Price tool, kind: outside tool, uses: data,
                                            #      owner: Pricing team, models: ["pbi:sales"]}     # uses: data or metadata
   decisions:                               # an owner's signed decision about a gap: a link, an explanation or an exception
@@ -368,7 +368,7 @@ service_rules:                             # Service governance rules on the lat
       allow_personal: false                # a personal gateway fails
       min_members: 2                       # member gateways in an on-premises cluster: 1 to 11
   security_groups:                         # service.security_groups: reserved (needs Microsoft Graph with admin
-                                           # consent, which Countersign doesn't use); always shows not built
+                                           # consent, which Counterscribe doesn't use); always shows not built
     enabled: false                         # not built: must stay false
 
 catalog:                                   # the governance catalog (adapters.governance_catalog). Read only: reads
@@ -438,7 +438,7 @@ catalog:                                   # the governance catalog (adapters.go
   coverage:                                # where the catalog says which metrics a model covers
     from: relation                         # property (on the metric) or relation; lineage isn't built
     name: null                             # the property, or the relation's role
-    model_key: null                        # the field on a model record holding Countersign's model key
+    model_key: null                        # the field on a model record holding Counterscribe's model key
   asset_types: {metric: null, term: null, model: null}   # Collibra only: the asset type names
   openmetadata:                            # adapters.governance_catalog: openmetadata (C8b): a local
                                            # OpenMetadata, read by hand only (scan_catalog.py --read --live)
@@ -462,10 +462,10 @@ catalog:                                   # the governance catalog (adapters.go
     signers: {}                            # signer ID: hash of their catalog user (review_catalog.py person makes it)
 
 toggles:                                   # none of these are built yet: each must stay at its default
-  separation_of_duties: {default: false, per_model: {}}            # the Countersign signer can't also be the catalog approver
+  separation_of_duties: {default: false, per_model: {}}            # the Counterscribe signer can't also be the catalog approver
   product_owner_sign_and_approve: {default: false, per_model: {}}  # a Product Owner may both sign and approve
   emergency_admin_signing: false                                   # an admin may sign outside the usual roles
-  built_in_catalog: false                                          # Countersign as the catalog (needs governance_catalog: none)
+  built_in_catalog: false                                          # Counterscribe as the catalog (needs governance_catalog: none)
   governed_renames: {default: false, per_model: {}}                # renames go through sign-off
   publish_owner_roles: false                                       # show owners' roles to readers
   role_names_to_ai: false                                          # send role names to AI models

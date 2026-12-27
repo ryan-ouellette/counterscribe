@@ -56,7 +56,7 @@ class Counted:
     label: str
     reader: str                                      # a key of READER_NAMES, or none
     when: str = ""                                   # where the answers came from, and how recent they are
-    caution: str = ""                                # what Countersign can't vouch for, when an admin exported them
+    caution: str = ""                                # what Counterscribe can't vouch for, when an admin exported them
     known_only: bool = False                         # no list from the warehouse: only what dbt and the load records name
     problem: str | None = None                       # why its read can't be used
     kinds: Counter = field(default_factory=Counter)

@@ -70,7 +70,7 @@ def made_here(project: Project) -> bool:
 @contextlib.contextmanager
 def make(repo: Project, examples: bool = False) -> Iterator[Copy]:
     """A new copy, ready to use. At the end its permission is gone and its folder is deleted."""
-    root = Path(tempfile.mkdtemp(prefix="countersign-practice-")).resolve()
+    root = Path(tempfile.mkdtemp(prefix="counterscribe-practice-")).resolve()
     copy = Copy(Project(root), "")
     try:
         if root.is_relative_to(repo.root.resolve()):

@@ -1,7 +1,7 @@
-"""Which files of a Power BI semantic model Countersign may open, and the one way it opens them (Connectors C5).
+"""Which files of a Power BI semantic model Counterscribe may open, and the one way it opens them (Connectors C5).
 
 A PBIP semantic model folder (*.SemanticModel) holds the model's definition as text, and also a .pbi/ folder with a copy
-of the model's DATA (cache.abf) and per-user settings (localSettings.json). Countersign reads metadata only, so it opens
+of the model's DATA (cache.abf) and per-user settings (localSettings.json). Counterscribe reads metadata only, so it opens
 only an allow-list of files, through read_model_bytes(), the only open call in the C5 code (a safety check proves it):
 
     definition.pbism                                   the model's format and version (JSON)
@@ -75,7 +75,7 @@ _REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
 
 
 class ModelFileRefused(Exception):
-    """A file Countersign won't open, with the reason (shown as "not checked")."""
+    """A file Counterscribe won't open, with the reason (shown as "not checked")."""
 
 
 def _matches(rel: str, pattern: str) -> bool:

@@ -18,6 +18,7 @@ from . import catalog_evidence, ledger, model_drafting as md, pbi_items as pi, p
 from .drafts import DraftError
 from .identity import Identity, IdentitySource, acting
 from .pbip_model import Table
+from .product import NAME as PRODUCT
 from .project import Project
 
 NOT_SHOWN = "(not shown: a person is inside it)"
@@ -29,7 +30,7 @@ class Source:
     used_for: str
     excerpt: str
     location: str
-    signed: str = ""                         # a dbt source: whether Countersign holds a signature for it; a catalog
+    signed: str = ""                         # a dbt source: whether Counterscribe holds a signature for it; a catalog
                                              # definition: whether the measure's link to that metric is signed
 
 
@@ -78,7 +79,7 @@ def _dbt_signed(project: Project, ids: list[str]) -> dict[str, str]:
         else:
             s = statuses.get(f"model:{name}")
         if eid.startswith("dbt:"):
-            found[eid] = f"{s.status} in Countersign" if s else "not a governed item"
+            found[eid] = f"{s.status} in {PRODUCT}" if s else "not a governed item"
     return found
 
 

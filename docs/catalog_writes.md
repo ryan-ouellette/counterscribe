@@ -1,7 +1,7 @@
 # Writing signed text into the catalog
 
-You sign what a metric's fields should say, and Countersign writes exactly that into the catalog. Nothing else gets in: AI can draft, but
-it can't sign or write, and Countersign never sets a status, never renames a metric and never deletes one. It can also make a new metric
+You sign what a metric's fields should say, and Counterscribe writes exactly that into the catalog. Nothing else gets in: AI can draft, but
+it can't sign or write, and Counterscribe never sets a status, never renames a metric and never deletes one. It can also make a new metric
 from a Power BI measure, once you signed that too.
 
 This works for a public catalog and public Power BI models for now, because signed text is kept in git. The plan is
@@ -102,7 +102,7 @@ Each metric is handled on its own: read it, compare, save the old values, write,
 
 A write is never sent twice. What was done before a stop stays done.
 
-**The status.** If the catalog changes a metric's status by itself after a write, Countersign says so. Submitting a metric for
+**The status.** If the catalog changes a metric's status by itself after a write, Counterscribe says so. Submitting a metric for
 approval is yours to do, in the catalog.
 
 **A new text on an approved metric.** When the metric is still approved after its text changed, the report says "nobody has approved the new
@@ -135,7 +135,7 @@ in the file if you like.
 python scripts\sign.py sign --catalog "<the measure's item ID>" --signer <your signer ID>
 ```
 
-**4. Write it** with `apply_catalog.py`, as above. Countersign looks the name up once more first. If no answer comes, it looks the metric up
+**4. Write it** with `apply_catalog.py`, as above. Counterscribe looks the name up once more first. If no answer comes, it looks the metric up
 and never sends it twice.
 
 **5. In the catalog, by hand:** give the metric its ID, its owner and the models it covers. Then read the catalog, link the measure, and sign the
@@ -143,14 +143,14 @@ fields that are still empty.
 
 ### "Approved by catalog default, nobody signed off"
 
-OpenMetadata marks a new metric Approved by itself. Nobody approved it, so Countersign counts it as a **problem**: in the write report (which
-then ends with exit code 1), in `scan_catalog.py --checks`, and in the certified count, which leaves it out. Countersign never sets a status, so
+OpenMetadata marks a new metric Approved by itself. Nobody approved it, so Counterscribe counts it as a **problem**: in the write report (which
+then ends with exit code 1), in `scan_catalog.py --checks`, and in the certified count, which leaves it out. Counterscribe never sets a status, so
 clearing it is yours to do:
 
 1. In the catalog, set the metric to **In Review**.
-2. **Read the catalog once while it's In Review.** Countersign only knows what a read saw, so a status changed and changed back between two reads
+2. **Read the catalog once while it's In Review.** Counterscribe only knows what a read saw, so a status changed and changed back between two reads
    doesn't count.
-3. Have it approved there. The check then passes with a note: its status changed since Countersign created it; who approved it isn't recorded.
+3. Have it approved there. The check then passes with a note: its status changed since Counterscribe created it; who approved it isn't recorded.
 
 An undo never deletes a metric. To retire one, set it to Deprecated in the catalog.
 
@@ -164,9 +164,9 @@ python scripts\sign.py status --kind catalog
 |---|---|---|
 | `SIGNED, IN CATALOG` | the catalog holds every signed value | nothing |
 | `SIGNED, NOT IN CATALOG YET` | signed, and not written, or undone since | run `apply_catalog.py` |
-| `CHANGED IN CATALOG` | someone changed it there after Countersign wrote it | sign the new text, or put yours back with `--include` |
+| `CHANGED IN CATALOG` | someone changed it there after Counterscribe wrote it | sign the new text, or put yours back with `--include` |
 | `REVOKED` | you withdrew it. The text stays in the catalog | change it there if it is wrong |
-| `NOT CHECKED` | Countersign can't tell, and says why | do what the reason says |
+| `NOT CHECKED` | Counterscribe can't tell, and says why | do what the reason says |
 
 Only `SIGNED, IN CATALOG` counts. If the text's source changes later (the dbt metric, say), the entry stays signed and shows a note.
 A new metric shows as `SIGNED, NOT CREATED YET`, then `CREATED IN CATALOG`. The same result is in `scan_catalog.py --checks` as `catalog.entry.held`, and in counts on the Status screen.
@@ -200,7 +200,7 @@ An undo doesn't touch your signature. The entry shows "not in the catalog yet", 
 
 Every write stops before it starts when:
 
-- `catalog.writeback.enabled` is false, or Countersign runs in CI or offline;
+- `catalog.writeback.enabled` is false, or Counterscribe runs in CI or offline;
 - the read is missing, old, incomplete or of the made-up catalog;
 - the catalog isn't public;
 - the ledger has a problem, or changed while you were reading;

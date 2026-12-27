@@ -2,7 +2,7 @@ seeds:
   - name: committee_interest_groups
     description: >
       Optional list assigning committees to an interest group of your choosing (for example
-      crypto, labor or a policy cause). Ships empty: Countersign takes no position on which
+      crypto, labor or a policy cause). Ships empty: Counterscribe takes no position on which
       committees belong to which cause. Each committee can belong to one group. This list IS a
       definition: every query by interest_group inherits it, so record where each entry comes
       from and check each committee ID on its FEC page before adding it.

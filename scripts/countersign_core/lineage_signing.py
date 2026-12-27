@@ -35,6 +35,7 @@ from .lineage_graph import Node
 from .lineage_readers import Warehouse
 from .lineage_rules import NO_OWNER, LineageReport, Row
 from .pbip_model import models_from_settings
+from .product import NAME as PRODUCT
 from .project import Project
 from .repo_addresses import is_reserved
 from .service_rules import endorsement_of, level_of, load_rulebook
@@ -416,7 +417,7 @@ def _gap(state: State, wish: Wish, signer: Signer, result: ToSign) -> None:
 def _link(state: State, wish: Wish, node: Node, gap: str, result: ToSign) -> dict | None:
     wh = state.places.warehouse_of(node.key)
     if gap != "table" or wh is None:
-        result.problems.append("only a table in a warehouse Countersign reads can be linked to other tables: explain how it's loaded instead")
+        result.problems.append(f"only a table in a warehouse {PRODUCT} reads can be linked to other tables: explain how it's loaded instead")
         return None
     if not 1 <= len(wish.sources) <= ld.MAX_SOURCES:
         result.problems.append(f"pick 1 to {ld.MAX_SOURCES} tables it is filled from")

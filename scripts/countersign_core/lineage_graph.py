@@ -6,7 +6,7 @@
     status_of(...)     one of the six statuses, from those ends
 
 A branch ends in one of five ways: recorded (a loaded file, or a file kept in git), declared (a source an organization
-declared, with no record behind it), broken (Countersign looked and nothing builds it), unknown (Countersign couldn't look)
+declared, with no record behind it), broken (Counterscribe looked and nothing builds it), unknown (Counterscribe couldn't look)
 or typed (typed in, or calculated from nothing else). A loop, a branch longer than max_hops, and a node nothing is known
 about are all unknown, so none of them can end well.
 

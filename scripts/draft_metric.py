@@ -1,9 +1,9 @@
 """Build step 4: an AI drafts a new metric in the governed format, for a person to review and sign.
 
 Two ways to draft, with the same checks:
-    - From the command line, Countersign asks a model itself (Gemini, a local model or Claude),
+    - From the command line, Counterscribe asks a model itself (Gemini, a local model or Claude),
       always through the AI gateway (scripts/ai_gateway.py).
-    - From any MCP client such as Claude Desktop, through Countersign's MCP server
+    - From any MCP client such as Claude Desktop, through Counterscribe's MCP server
       (scripts/mcp_server.py): the agent asks for draft context and submits its draft.
 
 From the command line, the provider must be listed in adapters.ai_providers in governance/organization.yml
@@ -11,7 +11,7 @@ From the command line, the provider must be listed in adapters.ai_providers in g
 gemini; if that one isn't allowed the script stops and says so. It never switches to another provider.
 Agents over MCP aren't model providers, so that list doesn't apply to them.
 
-Either way the AI only drafts. Countersign sets every governance field itself (owner, drafted_by,
+Either way the AI only drafts. Counterscribe sets every governance field itself (owner, drafted_by,
 drafted_model; a draft is never signed), checks the draft against the semantic layer, and never signs
 anything.
 
@@ -22,7 +22,7 @@ Usage (from the project root, with the virtual environment active):
     python scripts/draft_metric.py apply drafts/independent_expenditures_supporting.yml
     python scripts/draft_metric.py models                      # Gemini models your key can use (needs gemini allowed)
 
-Traceability: before drafting, Countersign gathers what is already defined and gives each piece an ID:
+Traceability: before drafting, Counterscribe gathers what is already defined and gives each piece an ID:
     dbt:...   descriptions already written in the dbt project
     db:...    column comments stored in the database
     ref:...   passages from documents in the reference/ folder
@@ -30,7 +30,7 @@ Traceability: before drafting, Countersign gathers what is already defined and g
 Only pieces the AI policy allows are released (governance/ai_policy.yml and the sensitivity block in
 governance/organization.yml). The AI must cite released IDs for each part of its draft and list where
 sources disagree. Invented citations are rejected, and
-Countersign copies the cited text into the draft itself.
+Counterscribe copies the cited text into the draft itself.
 
 The checks, stamping, saving and applying live in scripts/countersign_core/drafts.py (no AI there);
 this script adds the parts that involve a model: gathering evidence and asking for a draft.
@@ -54,6 +54,7 @@ from countersign_core import drafts  # noqa: E402
 from countersign_core.drafts import (FACT_MODEL, DraftError, check_evidence, check_metric,  # noqa: E402,F401
                                      extract_metric, load_layer, metric_to_yaml, process_draft,
                                      stamp_governance)
+from countersign_core.product import NAME as PRODUCT  # noqa: E402
 from countersign_core.project import Project  # noqa: E402
 from countersign_core.settings import SettingsError  # noqa: E402
 
@@ -198,7 +199,7 @@ Rules:
   definition has no supporting evidence, say so in known_limitations instead of citing something.
 - In config.meta include conflicts, a list of plain sentences describing any place where the evidence
   disagrees. Use an empty list if there are none. Do not resolve conflicts yourself; the domain owner decides.
-- Do NOT include owner, drafted_by or drafted_model (Countersign sets those), and never certified, certified_by,
+- Do NOT include owner, drafted_by or drafted_model ({PRODUCT} sets those), and never certified, certified_by,
   certified_on or signer_role: signatures and roles come only from the sign-off ledger.
 - The metric name must not already exist: {', '.join(sorted(layer['metrics']))}
 

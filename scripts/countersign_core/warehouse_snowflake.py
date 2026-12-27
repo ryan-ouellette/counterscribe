@@ -21,6 +21,7 @@ import re
 from typing import Any, Callable, Mapping
 
 from .fingerprint import sha256_text
+from .product import NAME as PRODUCT
 from .warehouse import (DYNAMIC, EXTERNAL, MISSING, OTHER, OWN, PERSONAL_DATABASE, SHARE, TABLE, VIEW, Name, Part, Source, Stage,
                         WarehouseRead, Write, moment, split_name)
 from .warehouse_answers import Unreadable, maybe, text, whole
@@ -32,7 +33,7 @@ FOLLOWED = ("TABLE", "VIEW", "MATERIALIZED VIEW", "DYNAMIC TABLE", "EXTERNAL TAB
 NAMED = {"FUNCTION": "a function", "EXTERNAL FUNCTION": "a function", "PROCEDURE": "a procedure", "SEQUENCE": "a sequence",
          "STREAM": "a stream"}
 NAMELESS_STAGE = "a named stage (its name isn't recorded)"
-UNKNOWN_FORM = "an answer in a form Countersign doesn't know"
+UNKNOWN_FORM = f"an answer in a form {PRODUCT} doesn't know"
 _DBT_TEMPORARY = re.compile(r"^(.+?)__dbt_(?:tmp|backup)\w*$", re.IGNORECASE)
 # How the history of loads writes a stage inside Snowflake: a path with an ID, never the stage's name (seen on a real account).
 _USER_PATH = re.compile(r"users/", re.IGNORECASE)
@@ -67,7 +68,7 @@ def _object(database: str | None, schema: str | None, name: str, domain: str) ->
     what = NAMED.get(domain)
     return Source(None, None, "(not followed)", problem=f"it uses {what}, and what one reads isn't recorded" if what else
                   "it reads an object without its database or schema" if domain in FOLLOWED else
-                  "it reads an object of a kind Countersign doesn't know")
+                  f"it reads an object of a kind {PRODUCT} doesn't know")
 
 
 def stage_of(raw: str, main: str, person: Callable[[str], Any]) -> Stage | None:
@@ -113,7 +114,7 @@ def _read_from(name: str | None, domain: str, main: str, person: Callable[[str],
     if domain == "STAGE" or name == USER_STAGE or "://" in name:
         stage = stage_of(name, main, person)
         return (None, stage) if stage else (Source(None, None, "(not readable)", problem="it was loaded from a stage whose name "
-                                                                                         "Countersign can't read"), None)
+                                                                                         f"{PRODUCT} can't read"), None)
     pieces = split_name(name) or []
     database, schema, own = pieces if len(pieces) == 3 else (None, None, "(not readable)")
     return _object(database, schema, own, domain), None
@@ -135,7 +136,7 @@ def _writes(out: WarehouseRead, rows: list[dict[str, Any]], person: Callable[[st
             continue
         source, stage = _read_from(maybe(r["source_name"]), (maybe(r["source_domain"]) or "").upper(), out.databases[0], person)
         if domain not in FOLLOWED:
-            source, stage = Source(None, None, "(not followed)", problem="something of a kind Countersign doesn't know wrote it"), None
+            source, stage = Source(None, None, "(not followed)", problem=f"something of a kind {PRODUCT} doesn't know wrote it"), None
         found.setdefault(target, []).append(Write(WRITES, times, last, source, stage))
     return found
 
@@ -148,7 +149,7 @@ def _loads(out: WarehouseRead, rows: list[dict[str, Any]], person: Callable[[str
         if out.covers(target.database):
             raw = maybe(r["stage"])
             stage = stage_of(raw, out.databases[0], person) if raw else None
-            source = None if stage else Source(None, None, "(not readable)", problem="it was loaded from a stage whose name Countersign "
+            source = None if stage else Source(None, None, "(not readable)", problem=f"it was loaded from a stage whose name {PRODUCT} "
                                                                                     "can't read")
             found.setdefault(target, []).append(Write(LOADS, times, last, source, stage))
     return found

@@ -692,7 +692,7 @@ class Fec(TempProject):
 
     def test_review_says_whether_the_dbt_source_is_signed(self):
         r = pbi_review.review(self.project, self.PARTY)
-        self.assertEqual([(s.id, s.signed) for s in r.sources], [("dbt:dim_candidates.party", "unsigned in Countersign")])
+        self.assertEqual([(s.id, s.signed) for s in r.sources], [("dbt:dim_candidates.party", "unsigned in Counterscribe")])
 
     def test_without_a_manifest_a_dbt_citation_is_not_checked(self):
         commit(self.plan(self.PARTY))

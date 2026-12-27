@@ -1,5 +1,5 @@
 """Shells (Connectors C8d, commit 3; docs/catalog_writes.md): a person's side of "make a new catalog metric from this measure".
-Only a person's side of Countersign loads this. It calls no catalog and no AI, and it never makes a metric itself.
+Only a person's side of Counterscribe loads this. It calls no catalog and no AI, and it never makes a metric itself.
 
     unmatched(state, model)            every business measure with no signed metric, beside the catalog's metrics with the same or a
                                        near name (metric_match.py)
@@ -36,6 +36,7 @@ from .identity import Identity, acting
 from .items import Item
 from .project import Project
 from .model_pieces import STRIP_COMMENTS, strip_expression
+from .product import NAME as PRODUCT
 
 NOT_CREATED = "signed, not created in the catalog yet"
 CREATED = "created in the catalog"
@@ -313,7 +314,7 @@ def _build(state: State, key: str, name: str, display: str, turned_down: list[st
     for attribute in ("calculation_type", "unit"):
         if attribute not in fields:
             why = "; ".join(measured.unclear) or "the format doesn't say"
-            result.attention.append(f"no {SHOWN[attribute]}: {why}. Countersign can set it only while the metric is made, so it would be "
+            result.attention.append(f"no {SHOWN[attribute]}: {why}. {PRODUCT} can set it only while the metric is made, so it would be "
                                     "filled in by hand in the catalog")
     if set(catalog_entry.SHELL_NEEDS) <= set(fields):
         definition = catalog_entry.shell_definition(state.catalog.key, run.key, measure.lineage_tag, fields, turned_down)

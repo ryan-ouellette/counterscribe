@@ -257,7 +257,7 @@ class ClientTest(unittest.TestCase):
         fake.send = lambda r: api.Response(302, {"Location": "http://elsewhere.example/"}, b"")
         with network_blocked(), self.assertRaises(OM.PartFailed) as raised:
             self.client(fake).get("version")
-        self.assertIn("a redirect, which Countersign never follows", raised.exception.why)
+        self.assertIn("a redirect, which Counterscribe never follows", raised.exception.why)
         fake = FakeOpenMetadata()
         fake.send = lambda r: api.Response(200, {}, b"<html>")
         with network_blocked(), self.assertRaises(OM.PartFailed) as raised:

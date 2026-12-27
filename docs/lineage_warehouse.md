@@ -55,7 +55,7 @@ in full and still couldn't say what the view reads.
 | written from other tables, or a view | its sources are followed |
 | loaded from a named stage or an outside address | **traced**: a recorded load. A declared source that names the stage shows behind it, with its owner |
 | loaded from a named stage, and only its ID is recorded (Snowflake's history of loads never gives the name) | **traced**, as "a named stage (its name isn't recorded)". When the history of writes names the stage, that name is shown and the stage counts once |
-| loaded from a place written in a form Countersign doesn't know | couldn't check |
+| loaded from a place written in a form Counterscribe doesn't know | couldn't check |
 | loaded from a user's own stage, or from a user's own database | **broken chain**: a personal location. The person is never named |
 | loaded from the table's own stage | couldn't check, unless the stage is declared |
 | in a database shared from another account | a **declared source** when settings declare it, otherwise couldn't check. Never traced |
@@ -127,7 +127,7 @@ pass it on without naming a table, a database or a system.
 - two objects differ only in capital letters and neither is an exact match
 - a view reads something without its schema, or something the warehouse couldn't find
 - a view reads another database or a linked server that no warehouse in settings matches
-- a table is filled by a function, a procedure or a kind of object Countersign doesn't know
+- a table is filled by a function, a procedure or a kind of object Counterscribe doesn't know
 - the history has lines that name no table, and nothing is recorded for this one
 
 A table that dbt or a load record already explains doesn't need the read.
@@ -183,7 +183,7 @@ Snowflake has the same keys, except `max_procedures`, and four of its own:
 
 ## Answers exported by an admin
 
-The warehouse's own admin runs the SQL and sends the results as files. Countersign then needs no login, no driver and no network address.
+The warehouse's own admin runs the SQL and sends the results as files. Counterscribe then needs no login, no driver and no network address.
 
 1. In settings, give the warehouse a `reader` and set `read.from: saved`.
 2. `scan_warehouse.py --export-sql --where NAME` prints what to send the admin. It starts with a plain note: what each statement reads (names, kinds,
@@ -191,7 +191,7 @@ The warehouse's own admin runs the SQL and sends the results as files. Countersi
 3. The admin runs each statement, saves each result as CSV, and sends the files the way their company allows. That is three files for each SQL Server
    database, and five for a Snowflake account.
 4. Put the files in `scans/warehouse_files/NAME/` (git-ignored). File names don't matter.
-5. `scan_warehouse.py --import --where NAME` checks and saves them. Then delete the files: Countersign never does.
+5. `scan_warehouse.py --import --where NAME` checks and saves them. Then delete the files: Counterscribe never does.
 
 **For SQL Server there are two ways to save the files.** PowerShell (`Invoke-Sqlcmd` piped to `Export-Csv`) quotes every value and saves UTF-8, so
 it is the safer one. Management Studio works too, once its option to include column headers is on. **(To confirm:** the whole PowerShell command
@@ -208,7 +208,7 @@ The first problem stops the import, and nothing is saved.
 |---|---|
 | The file | it isn't a `.csv` directly in the folder, it is a link, or it is larger than its rows could need |
 | The header | the columns aren't exactly the ones asked for. One extra column refuses the file before any row is read |
-| The question | it answers other SQL than Countersign prints now, another warehouse, or the same question as another file |
+| The question | it answers other SQL than Counterscribe prints now, another warehouse, or the same question as another file |
 | The rows | there are more or fewer than the file itself says. This catches a tool that cuts a result off |
 | Each value | a yes or no, count, time or kind isn't in its form, or a name is too long or has a line break |
 
@@ -223,35 +223,35 @@ The first problem stops the import, and nothing is saved.
   never looks fresh. Past `max_age_hours` it isn't used.
 - **The oldest file gives the date.** Files more than 24 hours apart are refused.
 - **An older export never replaces newer answers.**
-- **The view, the commands and the Status screen say "exported by an admin on ...",** and that Countersign didn't run the SQL and can't tell whether
+- **The view, the commands and the Status screen say "exported by an admin on ...",** and that Counterscribe didn't run the SQL and can't tell whether
   a file was edited. Made-up answers say "made up". A table can still be Traced from an export, as it can from a dbt manifest or a load record.
 
 ## For the SQL Server admin
 
-This is for a login of Countersign's own, which a live read would need. An export doesn't.
+This is for a login of Counterscribe's own, which a live read would need. An export doesn't.
 
 `--setup-sql` prints this for each database:
 
 | Step | What to run | Why |
 |---|---|---|
-| 1 | a login and user for Countersign only | no person's login |
+| 1 | a login and user for Counterscribe only | no person's login |
 | 2 | `GRANT VIEW DEFINITION TO countersign_reader;` | to see objects and what views read |
 | 3 | `GRANT SELECT ON sys.sql_expression_dependencies TO countersign_reader;` | by default only `db_owner` may read this catalog view |
 | 4 | nothing else: no `db_datareader`, no `SELECT` on a schema or table | so it can't read a row |
 
-**Said plainly:** step 2 also lets the account open the code of views and procedures. Countersign never asks for it. These grants come from
+**Said plainly:** step 2 also lets the account open the code of views and procedures. Counterscribe never asks for it. These grants come from
 Microsoft's documentation and haven't been tried on a real server yet.
 
 ## For the Snowflake admin
 
-This too is for a login of Countersign's own. An export doesn't need it, and creates nothing.
+This too is for a login of Counterscribe's own. An export doesn't need it, and creates nothing.
 
 `--setup-sql` prints the whole script:
 
 | Step | What to run | Why |
 |---|---|---|
 | 1 | a database and schema, `COUNTERSIGN.LINEAGE` | a place for five views, no data |
-| 2 | five `CREATE SECURE VIEW` statements | each holds only the columns Countersign asks for |
+| 2 | five `CREATE SECURE VIEW` statements | each holds only the columns Counterscribe asks for |
 | 3 | the role `COUNTERSIGN_READER`, with `USAGE` on that place and `SELECT` on the five views | the only things it can read |
 | 4 | the warehouse `COUNTERSIGN_WH`: smallest size, off after a minute | the cost stays small |
 | 5 | a service user with that role | no person's login |

@@ -20,6 +20,7 @@ from typing import Any, Iterable, Mapping
 
 from . import scan_store
 from .fingerprint import fingerprint
+from .product import NAME as PRODUCT
 from .project import Project
 from .warehouse import EXPORT_AGAIN, WarehouseRead, moment
 
@@ -89,7 +90,7 @@ def usable(saved: Mapping[str, Any] | None, max_age_hours: int, databases: list[
         if at is None:
             raise ValueError
     except (KeyError, TypeError, ValueError, AttributeError):
-        return None, f"its newest read isn't in a form Countersign knows: {EXPORT_AGAIN}"
+        return None, f"its newest read isn't in a form {PRODUCT} knows: {EXPORT_AGAIN}"
     if (now or dt.datetime.now(dt.timezone.utc)) - at > dt.timedelta(hours=max_age_hours):
         return None, f"its newest answers are from more than {max_age_hours} hours ago (max_age_hours): {EXPORT_AGAIN}"
     read.databases = list(databases)                 # what settings ask for now: one that wasn't read then is not known

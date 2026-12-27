@@ -1,6 +1,6 @@
 # How changed-only scans work
 
-This page is for the Power BI admin who sets up Countersign's scan of the Power BI Service. It explains, without
+This page is for the Power BI admin who sets up Counterscribe's scan of the Power BI Service. It explains, without
 code, what a changed-only scan does and why it works the way it does. The commands are at the end.
 
 ## In two sentences
@@ -16,11 +16,11 @@ A made-up tenant with three workspaces: A, B and C. Times are UTC.
 
 | Time | What happens |
 |---|---|
-| 09:00 | **Full scan.** Countersign reads A, B and C and saves the result. |
+| 09:00 | **Full scan.** Counterscribe reads A, B and C and saves the result. |
 | 09:20 | Someone renames a report in workspace B. |
-| 10:00 | **Changed-only scan.** Countersign asks Power BI: "Which workspaces changed since 08:30?" Power BI says: B. Countersign reads B only, takes the 09:00 copy, swaps in the new B, keeps A and C as they were, and saves the result as a new complete copy. |
-| 11:00 | **Changed-only scan.** Nothing changed since 09:30. Countersign signs in, asks two questions, reads nothing and saves a copy that says so. |
-| 09:00 the next day | A full scan is due again (24 hours have passed), so Countersign reads every workspace. |
+| 10:00 | **Changed-only scan.** Counterscribe asks Power BI: "Which workspaces changed since 08:30?" Power BI says: B. Counterscribe reads B only, takes the 09:00 copy, swaps in the new B, keeps A and C as they were, and saves the result as a new complete copy. |
+| 11:00 | **Changed-only scan.** Nothing changed since 09:30. Counterscribe signs in, asks two questions, reads nothing and saves a copy that says so. |
+| 09:00 the next day | A full scan is due again (24 hours have passed), so Counterscribe reads every workspace. |
 
 If workspace C had been deleted, the 10:00 scan would have dropped C from the copy. If a new workspace D had
 appeared, it would have been read even if Power BI didn't list it as changed.
@@ -39,14 +39,14 @@ on. When there isn't one, it does a full scan and says why.
 Microsoft says a change can take up to 30 minutes to show up as "modified". So a change made just before the last
 scan started might not have been in that scan, and might only show up now, stamped with an earlier time.
 
-Countersign therefore asks "what changed since **30 minutes before the last scan started**?" The cost is that a
+Counterscribe therefore asks "what changed since **30 minutes before the last scan started**?" The cost is that a
 workspace is sometimes read twice. The benefit is that a change is never missed. For the same reason, if the last scan
 started less than 30 minutes ago, a changed-only scan does nothing and tells you when to run it again.
 
 A full scan isn't affected by this delay: it reads every workspace as it is now. On the trial tenant on Dec 9, 2026,
 a full scan saw role and member changes within a minute or two.
 
-All of these times come from **Microsoft's clock** (the time Power BI reports when Countersign signs in), not your
+All of these times come from **Microsoft's clock** (the time Power BI reports when Counterscribe signs in), not your
 computer's. If your computer's clock is wrong, nothing goes wrong.
 
 ## The two "modified" questions
@@ -68,16 +68,16 @@ summary says why it was a full scan.
 
 ## When a workspace can't be read
 
-If Power BI is busy or a workspace fails to scan, Countersign keeps the **old copy** of that workspace and marks it
+If Power BI is busy or a workspace fails to scan, Counterscribe keeps the **old copy** of that workspace and marks it
 **stale**. The whole scan then counts as **incomplete**, and no check uses it until a later scan reads that workspace
 again (the next run tries it whether or not it changed). Old information is never shown as current.
 
 ## Power BI's call limits
 
-Power BI limits how often each question can be asked. Countersign stays 10% under each limit and waits rather than
+Power BI limits how often each question can be asked. Counterscribe stays 10% under each limit and waits rather than
 go over it.
 
-| Question | Power BI's limit | Countersign's budget | One hourly changed-only scan uses |
+| Question | Power BI's limit | Counterscribe's budget | One hourly changed-only scan uses |
 |---|---|---|---|
 | Which workspaces changed ("modified") | 30 an hour | 27 an hour | 2 |
 | Start a scan of up to 100 workspaces ("getInfo") | 500 an hour, 16 at once | 450 an hour, 16 at once | 1 per 100 changed workspaces, none if nothing changed |
@@ -92,12 +92,12 @@ Scans you ran in the last hour count against the same budget.
 - It never reads your data (rows), only metadata: workspaces, semantic models, tables, columns, measures, reports and
   who has access.
 - Nothing from a scan is ever sent to AI. People's names, emails and IDs are classified restricted.
-- It only reaches your tenant when you ask it to (`--live`); the checks Countersign runs on itself
+- It only reaches your tenant when you ask it to (`--live`); the checks Counterscribe runs on itself
   (`run_pipeline.ps1`, CI) never do.
 
 ## The commands
 
-Run these from the Countersign folder:
+Run these from the Counterscribe folder:
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\scan_service.py --live

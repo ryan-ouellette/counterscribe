@@ -1,4 +1,4 @@
-"""Which Power BI model files Countersign may open (Connectors C5): the allow-list, every refusal, links never
+"""Which Power BI model files Counterscribe may open (Connectors C5): the allow-list, every refusal, links never
 followed, .pbi/ never opened, and the guard against committing a data file. All offline, on a copy of the made-up model."""
 
 from __future__ import annotations

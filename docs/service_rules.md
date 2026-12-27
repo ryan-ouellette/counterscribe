@@ -1,6 +1,6 @@
 # Service rules
 
-This page is for a Power BI admin. It explains what Countersign checks in your Power BI Service: row-level security
+This page is for a Power BI admin. It explains what Counterscribe checks in your Power BI Service: row-level security
 (RLS) on semantic models, where data sources point, how workspaces are set up, how reports are labelled and
 endorsed, and from step C4b your tenant settings, connections, gateways, capacities, deployment pipelines and apps. It covers what each result means and what the checks can't see.
 
@@ -85,7 +85,7 @@ is a member puts them in the role through the group and isn't flagged; adding th
 
 ### R-077: every role filters something, safely
 
-Countersign reads each filter's text without running it.
+Counterscribe reads each filter's text without running it.
 
 - **Filters nothing**: no table filters, or every filter is blank or always true (`TRUE()`, `1=1` and the like).
   Everyone in the role sees every row.
@@ -109,7 +109,7 @@ role rather than guessing.
 ### R-078: nobody outside the owning team can skip RLS
 
 RLS limits only Viewers. Workspace Admins, Members and Contributors see every row, and so does anyone with Write
-permission on the model itself. So for each workspace that holds an RLS model, Countersign lists who holds those
+permission on the model itself. So for each workspace that holds an RLS model, Counterscribe lists who holds those
 rights, leaving out the workspace's owning groups.
 
 - Passes: only the group "Sales Team" is a Member of "Sales Analytics", and it owns that workspace.
@@ -123,7 +123,7 @@ the owning group. Guests and groups outside the owning team always fail.
 
 ## Data sources
 
-Countersign turns each data source in the scan into one key: its type, its server or host, and its database or path,
+Counterscribe turns each data source in the scan into one key: its type, its server or host, and its database or path,
 with spelling differences removed (case, a `tcp:` prefix, a port). Two models reading `tcp:SQL01.contoso.example,1433`
 and `sql01.contoso.example` read the same source. A finding shows the type, the server or host and the database, never
 a path or anything after a URL's host.
@@ -149,16 +149,16 @@ fails).
 ### R-080: certified models read only production sources
 
 For each model with an endorsement in `endorsements_checked` (`[Certified]` by default; you may add Promoted),
-Countersign follows its data sources and those of its upstream dataflows (one step).
+Counterscribe follows its data sources and those of its upstream dataflows (one step).
 
 - Passes: "Finance Model" reads one production source, and its dataflow "Customer Cleanup" reads one more.
 - Fails: "Budget Model": "reads 1 data source in test (certified models must use production sources)". A source that
   matches no environment, or is in personal storage, is never production.
 
-**Not checked** for the part Countersign can't follow: a model reading another semantic model (the lineage step, later),
+**Not checked** for the part Counterscribe can't follow: a model reading another semantic model (the lineage step, later),
 a data source the scan doesn't describe, a misconfigured one, or a dataflow outside the scan. A certified model with no
 listed sources is not checked by default (`no_sources: pass_with_note` for organizations that type data in). A
-missing endorsement means not endorsed (that is how the scanner reports it); an endorsement value Countersign doesn't
+missing endorsement means not endorsed (that is how the scanner reports it); an endorsement value Counterscribe doesn't
 know is not checked. `--rules` prints "Endorsed items seen in this scan": if your tenant has certified models and the
 count is 0, tell the owner.
 
@@ -229,7 +229,7 @@ report with no model is ignored.
 
 ### R-082 owner: the report's workspace has an owning team
 
-The scan's creator and modifier are people, and Countersign never shows them; a person leaving says nothing about
+The scan's creator and modifier are people, and Counterscribe never shows them; a person leaving says nothing about
 whether a report is owned. So a report has an owner when its workspace has an owning team. None: **not checked**. A
 named, accountable person comes later, as an attestation.
 
@@ -358,7 +358,7 @@ expected:
 
 ### Security groups: reserved
 
-Reviewing who is in a security group needs Microsoft Graph with admin consent, which Countersign doesn't use. The
+Reviewing who is in a security group needs Microsoft Graph with admin consent, which Counterscribe doesn't use. The
 `service.security_groups` line always shows **not built**, its switch must stay `false`, and it isn't counted in the
 roll-up, like R-082 visuals.
 
@@ -403,7 +403,7 @@ workspaces in the scan on a capacity the capacity list doesn't show.
 - **Failed**: a personal gateway (unless `gateways.setup.allow_personal: true`); an on-premises cluster with fewer
   member gateways than `min_members` (2).
 - **Passed**: an on-premises cluster with enough members; a virtual network gateway.
-- **Not checked**: Microsoft didn't give the member count, or a gateway type Countersign doesn't know.
+- **Not checked**: Microsoft didn't give the member count, or a gateway type Counterscribe doesn't know.
 
 ## Capacities, pipelines and apps
 
@@ -457,13 +457,13 @@ The tenant's result is failed if anything failed, else not checked if anything w
 - **Who is inside a group.** The scan lists a group, not its members, so a person in an owning group is fine and a
   group's membership isn't reviewed here. Review group membership in Entra ID.
 - **Object-level security.** Microsoft's scanner can't read models that use it.
-- **What a filter returns.** Countersign reads the filter's text; it doesn't run it against data.
+- **What a filter returns.** Counterscribe reads the filter's text; it doesn't run it against data.
 - **Roles Microsoft left out.** Shown as not checked (R-075 above).
 - **A report's visuals.** Not in the scan (R-082 visuals above).
 - **Connections and gateways not shared with the scanner.** Microsoft returns only those shared with its app.
 - **Who a capacity admin is.** The list is plain text; it is counted, never matched to a group.
 - **Who is in a tenant setting's security groups.** Only the number of groups is compared, never their members (that
-  needs Microsoft Graph, which Countersign doesn't use).
+  needs Microsoft Graph, which Counterscribe doesn't use).
 
 ## Settings
 

@@ -7,7 +7,7 @@
     Traced             passed        every branch ends at a file a record or a dbt seed names
     Declared source    passed        every branch ends well, and at least one at a source the organization declared
     Partly traced      failed        at least one branch ends well and at least one doesn't
-    Broken chain       failed        Countersign looked, and nothing builds or declares what it reached
+    Broken chain       failed        Counterscribe looked, and nothing builds or declares what it reached
     No source          passed        typed in or calculated, as a note (failed when model_checks.lineage.no_source is fail)
     Couldn't check     not checked   a query it can't read, no reader for that warehouse, a loop, too many steps
 
@@ -36,6 +36,7 @@ from .lineage_readers import MAX_BUILDERS, Built, Possible, build
 from .pbip_model import resolve_folder
 from .lineage_service import Scanned
 from .lineage_usage import Usage, work_out
+from .product import NAME as PRODUCT
 from .project import Project
 from .settings import load_setting
 
@@ -291,7 +292,7 @@ def _accepted_cards(row: Row) -> None:
         name = r.node.label
         how = {"table": f"its owner signs what fills {name} (the missing link, or how it's loaded), or a dbt model or a load record names it",
                "personal": "move the file to a shared location, and point the table there",
-               "model": "let Countersign read the other model"}.get(r.end.gap, f"its owner signs how {name} is loaded")
+               "model": f"let {PRODUCT} read the other model"}.get(r.end.gap, f"its owner signs how {name} is loaded")
         if r.end.state in (BROKEN_END, UNKNOWN_END):
             out.append(FOR_GOOD + how)
     row.in_settings = [c for c in row.todo if any(s in c for s in _IN_SETTINGS)]
@@ -438,7 +439,7 @@ def _named(model, wanted: str) -> bool:
 # A reason's beginning or a word inside it -> the fixed words that stand for it. Never any part of the reason itself.
 _REASON_WORDS = (("before the history", "a table older than the history"), ("2 days before", "a table that just changed"),
                  ("line of the history", "a history that names no table"), ("lines of the history", "a history that names no table"),
-                 ("uses a ", "a function or procedure"), ("a kind Countersign", "a kind of object nobody knows"),
+                 ("uses a ", "a function or procedure"), (f"a kind {PRODUCT}", "a kind of object nobody knows"),
                  ("own stage", "a table's own stage"), ("when it was made", "a table with no dates"), ("unknown function", "unknown function"), ("no reader for that warehouse", "no reader for the warehouse"),
                  ("couldn't find", "a view's source that can't be pinned down"), ("how it is run", "a view's source that can't be pinned "
                  "down"), ("names an object without", "a view's source that can't be pinned down"), ("records nothing this", "a view with "

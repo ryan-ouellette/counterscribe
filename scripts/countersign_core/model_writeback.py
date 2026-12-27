@@ -614,7 +614,7 @@ def _measure_link(project: Project, run: Any, target: Any, catalog: pbi_links.Ca
             want.left.append((code, f"its {named} in the model isn't from a signed link: sign the link, or take the {named} out "
                                     "with --include"))
 
-    # An ending under a measure that has, or had, a signed metric is the one Countersign writes. Any other is a person's.
+    # An ending under a measure that has, or had, a signed metric is the one Counterscribe writes. Any other is a person's.
     linked_before = any(e is not None and e.get("metric") for e in _definitions(project, before))
     if signed is None:                           # nobody signed it, or the signature was revoked
         if held is not None:

@@ -2,7 +2,7 @@
 
 A stand-in Power BI tenant for `adapters.service_scanner: fixture`. Every name, address and server here is
 made up (`contoso.example` is a reserved example domain). It is shaped like Microsoft's documented scanner
-responses (`GetModifiedWorkspaces` and `GetScanResult`), as Countersign reads those docs; it is not a recording
+responses (`GetModifiedWorkspaces` and `GetScanResult`), as Counterscribe reads those docs; it is not a recording
 of a real tenant. Checked against the trial tenant's real scan on 2026-12-09 (`scan_service.py --compare-fixture`:
 field paths, types and counts only) and corrected to its shape with made-up values (`docs/plans/service_scan_fixture.md`).
 Fields the real tenant didn't return but Microsoft documents (RLS roles, dashboards, dataflows, labels, endorsements,

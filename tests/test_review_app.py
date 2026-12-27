@@ -115,7 +115,7 @@ class StatusCore(TempProject):
         self.assertIn("does not cover agents that connect over MCP", status.safety.MCP_NOTE)
         self.assertIn("An empty list does not mean all AI is off", status.safety.MCP_NOTE)
         self.set_setting("adapters.ai_providers", [])
-        self.assertIn(": none. Countersign calls no AI model until an admin adds one",
+        self.assertIn(": none. Counterscribe calls no AI model until an admin adds one",
                       build_status(self.project, IDENTITY).safety.ai_providers_line)
         self.set_setting("adapters.ai_providers", ["azure_openai"])
         line = build_status(self.project, IDENTITY).safety.ai_providers_line
@@ -171,7 +171,7 @@ class StatusScreen(TempProject):
     def test_the_status_screen_renders_everything(self):
         at = self.run_app()
         text = self.text(at)
-        self.assertIn("Countersign status", text)
+        self.assertIn("Counterscribe status", text)
         self.assertIn("Signing as:", text)
         self.assertIn("3 of 3 models signed and passing the rubric; 5 of 5 metrics usable by the AI", text)
         self.assertRegex(text, rf"Last build: {FRIENDLY}")

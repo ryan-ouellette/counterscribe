@@ -1,4 +1,4 @@
-# Countersign checks, run on every push and pull request.
+# Counterscribe checks, run on every push and pull request.
 # No secrets, a read-only token, the AI gateway offline, and no FEC download. See docs/ci.md.
 name: checks
 

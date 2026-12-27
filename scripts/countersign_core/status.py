@@ -36,7 +36,7 @@ Sections, each of which carries a `problem` instead of failing when its source i
                 checked findings, the reserved check and the roll-up. Never a person, a description or an expression
     safety      the latest AI safety report and the AI exposure report, as written by the pipeline, and the
                 AI providers allowed in organization.yml (adapters.ai_providers). That list covers the models
-                Countersign calls itself, never agents that connect over MCP, and the screen says so
+                Counterscribe calls itself, never agents that connect over MCP, and the screen says so
 
 Every date and time is shown in one friendly local format, for example "Nov 27, 2026, 11:34 PM"
 (friendly_time), including the timestamps inside the exposure report.
@@ -91,6 +91,7 @@ from .governance import evaluate
 from .identity import Identity, IdentityError, acting, allowed_roles, identity_source, leftover_problems, role_allowed
 from .items import load_items
 from .ledger_store import ledger_store
+from .product import NAME as PRODUCT
 from .project import Project
 from .settings import SettingsError, load_setting
 from .signing import verify
@@ -162,10 +163,10 @@ class SafetySection:
         if self.ai_providers is None:
             return f"{where}: can't be read, so no AI provider can be used ({self.ai_providers_problem})"
         if not self.ai_providers:
-            return f"{where}: none. Countersign calls no AI model until an admin adds one"
+            return f"{where}: none. {PRODUCT} calls no AI model until an admin adds one"
         return f"{where}: {', '.join(self.ai_providers)}"
 
-    MCP_NOTE = ("This list covers only the AI models Countersign calls itself (draft_metric.py). It does not cover "
+    MCP_NOTE = (f"This list covers only the AI models {PRODUCT} calls itself (draft_metric.py). It does not cover "
                 "agents that connect over MCP (Claude Desktop, Copilot, ...): they can still read definitions and "
                 "submit drafts, under the mcp_agent ceiling in organization.yml. An empty list does not mean all AI is off.")
 

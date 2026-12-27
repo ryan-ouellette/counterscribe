@@ -205,7 +205,7 @@ class Making(ShellProject):
         code, out = self.make()
         self.assertEqual(code, 1, out)
         self.assertIn("Average net order value: created (no ID yet). Version 0.1.", out)
-        self.assertIn(f"PROBLEM: {PROBLEM}. Countersign never sets a status: in the catalog, set it to In Review by hand, then read the "
+        self.assertIn(f"PROBLEM: {PROBLEM}. Counterscribe never sets a status: in the catalog, set it to In Review by hand, then read the "
                       "catalog once while it's In Review.", out)
         self.assertEqual(self.fake.calls, ["version", "whoami", "permissions", "metricByName", "createMetric", "metricById"])
         made = self.fake.metrics[NEW_ID]
@@ -289,7 +289,7 @@ class Making(ShellProject):
         backup = cw.backups(self.project)[0]
         self.assertIn("1 new metric(s), which can't be undone", backup.line)
         code, out = self.apply("--undo", backup.backup_id, "--write", typed=1)
-        self.assertIn("Countersign never deletes a metric. To retire it, set it to Deprecated in the catalog, by hand", out)
+        self.assertIn("Counterscribe never deletes a metric. To retire it, set it to Deprecated in the catalog, by hand", out)
         self.assertIn(NEW_ID, self.fake.metrics)
         self.assertNotIn("DELETE", {r.method for r in self.fake.requests})
 

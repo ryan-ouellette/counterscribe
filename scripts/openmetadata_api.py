@@ -44,6 +44,7 @@ from typing import Any, Callable, Iterable, Mapping, Protocol
 from countersign_core import runtime
 from countersign_core.catalog_openmetadata import (API, METRIC_FIELDS, MODEL_FIELDS, SETUP_DOC, TERM_FIELDS,
                                                    PartFailed, ReadStopped, ResponsesSeen, load_vocabulary)
+from countersign_core.product import NAME as PRODUCT
 from countersign_core.scan_shape import VocabularyError
 from countersign_core.scan_store import TOKEN_SHAPED
 from countersign_core.service_scan import Clock
@@ -92,7 +93,7 @@ class NotAllowedCall(Exception):
 
 
 class Offline(ReadStopped):
-    """Offline mode or CI: Countersign won't reach OpenMetadata, and .env wasn't read."""
+    """Offline mode or CI: Counterscribe won't reach OpenMetadata, and .env wasn't read."""
 
 
 class TokenProblem(ReadStopped):
@@ -156,7 +157,7 @@ class UrllibTransport:
 
     def send(self, request: Request) -> Response:
         if runtime.offline():                        # a second guard: connect() already refused
-            raise Offline(f"Offline mode is on ({runtime.offline_reason()}): Countersign won't reach OpenMetadata.")
+            raise Offline(f"Offline mode is on ({runtime.offline_reason()}): {PRODUCT} won't reach OpenMetadata.")
         parts = urllib.parse.urlsplit(request.url)
         if parts.scheme != SCHEME or parts.hostname not in ALLOWED_HOSTS or parts.port != ALLOWED_PORT \
                 or request.method != "GET":
@@ -188,7 +189,7 @@ def param_problem(kind: str, value: str, continuation: str | None) -> str | None
         if continuation is None:
             return "can only be the after the previous page gave, and there was none"
         if not CONTINUATION_TEXT.match(value):
-            return "isn't a paging value Countersign accepts (at most 2048 URL-safe characters)"
+            return f"isn't a paging value {PRODUCT} accepts (at most 2048 URL-safe characters)"
         if value != continuation:
             return "isn't the one the previous page gave"
         return None
@@ -399,7 +400,7 @@ class OpenMetadataClient:
                 if throttle_tries >= THROTTLE_TRIES:
                     raise PartFailed(f"rate limited (429) {throttle_tries} times")
                 wait = _retry_after(response)
-                self._say(f"OpenMetadata asked Countersign to slow down (429); waiting {wait or 5} seconds.")
+                self._say(f"OpenMetadata asked {PRODUCT} to slow down (429); waiting {wait or 5} seconds.")
                 self.clock.sleep(wait if wait is not None else 5)
                 continue
             if status >= 500:
@@ -415,7 +416,7 @@ class OpenMetadataClient:
                 raise PartFailed("permission denied (403): the bot's role doesn't allow viewing this "
                                  f"({SETUP_DOC}, step 5)", status)
             if 300 <= status < 400:
-                raise PartFailed(f"OpenMetadata answered {status}, a redirect, which Countersign never follows", status)
+                raise PartFailed(f"OpenMetadata answered {status}, a redirect, which {PRODUCT} never follows", status)
             if status != 200:
                 raise PartFailed(f"OpenMetadata answered {status}", status)
             try:
@@ -434,7 +435,7 @@ class OpenMetadataClient:
 # ---------------------------------------------------------------- building the client
 
 def _offline_message() -> str:
-    return (f"Offline mode is on ({runtime.offline_reason()}): Countersign won't reach OpenMetadata, and .env was "
+    return (f"Offline mode is on ({runtime.offline_reason()}): {PRODUCT} won't reach OpenMetadata, and .env was "
             "not read.")
 
 

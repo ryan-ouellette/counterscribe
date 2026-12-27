@@ -1,12 +1,12 @@
 # AI exposure report
 
-Generated 2026-12-27T00:29:23 from `governance/ai_gateway_log.jsonl`.
+Generated 2026-12-27T02:15:06 from `governance/ai_gateway_log.jsonl`.
 Period covered: 2026-11-25T23:33:40 to 2026-12-22T23:00:54 (25 log entries).
-Latest leak tests (`scripts/check_ai_safety.py`): 223 of 223 passed at 2026-12-27T00:29:22.
+Latest leak tests (`scripts/check_ai_safety.py`): 223 of 223 passed at 2026-12-27T02:15:05.
 
 ## Who received content
 
-Model providers receive requests from Countersign; `mcp_agent` is any agent calling Countersign's MCP server. The ceiling is the current policy's limit for that audience.
+Model providers receive requests from Counterscribe; `mcp_agent` is any agent calling Counterscribe's MCP server. The ceiling is the current policy's limit for that audience.
 
 | Audience | Calls | Delivered | Blocked before sending | Answer discarded | Refused (provider not allowed) | Highest level delivered | Ceiling | Within ceiling |
 |---|---|---|---|---|---|---|---|---|
@@ -76,8 +76,8 @@ No sensitive-looking content was detected in any request, answer or draft.
 Adapter (`organization.yml`, `adapters.service_scanner`): fixture.
 Real tenant client (`scripts/powerbi_admin_api.py`): built; not in use. It never runs in CI or the pipeline.
 Latest saved scan: content fingerprint d5380792f34a (complete, full scan, a stand-in (the made-up fixture tenant)): 4 workspaces, 6 people and 2 values with a person inside text classified restricted, never sent to AI. Run IDs: `python scripts/scan_service.py --list`.
-Pieces from a Service scan delivered to AI: **0** (counted from the audit log). Nothing in Countersign sends scan content to AI yet.
-Service rule findings delivered to AI: **0** (counted from the audit log). Nothing in Countersign sends findings to AI.
+Pieces from a Service scan delivered to AI: **0** (counted from the audit log). Nothing in Counterscribe sends scan content to AI yet.
+Service rule findings delivered to AI: **0** (counted from the audit log). Nothing in Counterscribe sends findings to AI.
 
 ## Writes to Power BI models
 

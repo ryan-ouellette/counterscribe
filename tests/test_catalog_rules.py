@@ -132,7 +132,7 @@ class CatalogChecksTest(ScanProject):
         model_file.write_bytes(model_file.read_bytes().replace(b"ref table Metrics\n", b""))
         f = self.found(self.report(), R.METRIC_TABLE, "contoso-sales")
         self.assertEqual(f.status, rules.FAILED)
-        self.assertIn("no table with a METRIC_ID column. Countersign never adds one", f.reasons[0])
+        self.assertIn("no table with a METRIC_ID column. Counterscribe never adds one", f.reasons[0])
         self.assertFalse((self.project.root / MODEL_FIXTURE_REL / "definition" / "tables" / "Metrics.tmdl").exists())
 
     def test_the_metric_table_name_and_column_are_settings(self):
@@ -147,7 +147,7 @@ class CatalogChecksTest(ScanProject):
     def test_a_catalog_record_with_no_model_on_disk_is_checked_from_the_record_alone(self):
         f = self.found(self.report(), R.MODEL_SHELL, "contoso-finance")
         self.assertEqual((f.status, f.reasons), (rules.FAILED, [
-            "the catalog's record lists 2 metrics but no table with a METRIC_ID column. Countersign never adds one: "
+            "the catalog's record lists 2 metrics but no table with a METRIC_ID column. Counterscribe never adds one: "
             "the model's developer does (docs/catalog_checks.md)"]))
         self.assertIsNone(next((x for x in self.report().findings if x.rule_id == R.METRIC_TABLE
                                 and x.group == "model contoso-finance"), None))

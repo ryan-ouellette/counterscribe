@@ -41,6 +41,7 @@ from typing import Any, Callable, Mapping, Protocol, Sequence
 from countersign_core import runtime
 from countersign_core.catalog_openmetadata import (ALLOWED_ACCESS, API, METRIC_FIELDS, OPERATION, SETUP_DOC, VIEW,
                                                    PartFailed, ReadStopped, bot_check, version_check)
+from countersign_core.product import NAME as PRODUCT
 from countersign_core.service_scan import Clock
 from countersign_core.settings import (OPENMETADATA_HOSTS, OPENMETADATA_PORT, OPENMETADATA_SCHEME,
                                        openmetadata_url_problem)
@@ -57,7 +58,7 @@ SETUP_STEP = f"{SETUP_DOC}, step 12"
 JSON, JSON_PATCH = "application/json", "application/json-patch+json"
 
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
-NAME = re.compile(r"[a-z][a-z0-9_]{0,127}")            # the technical names Countersign gives a new metric
+NAME = re.compile(r"[a-z][a-z0-9_]{0,127}")            # the technical names Counterscribe gives a new metric
 PROPERTY = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
 MAX_TEXT = 10_000                                      # characters in one value
 
@@ -83,7 +84,7 @@ RIGHTS = ("Create", "EditDescription", "EditCustomFields")       # and viewing
 @dataclass(frozen=True)
 class Call:
     method: str
-    path: str                                    # {id} is a metric's UUID, {name} a name of Countersign's own form
+    path: str                                    # {id} is a metric's UUID, {name} a name of Counterscribe's own form
     query: tuple[tuple[str, str], ...] = ()      # exactly these, or none
     content_type: str | None = None
 
@@ -118,7 +119,7 @@ class WriteUnknown(Exception):
 
 def writable_paths(block: Mapping[str, Any]) -> dict[str, str]:
     """{attribute: JSON Patch path} from catalog.attribute_map, for the attributes in PATCH_ATTRIBUTES. Raises
-    ReadStopped when the settings point one at something Countersign never writes."""
+    ReadStopped when the settings point one at something Counterscribe never writes."""
     reserved = set(NEVER_PROPERTIES)
     for path in (block["metric_id"].get("attribute"), block.get("certified_attribute"),
                  (block.get("status") or {}).get("property"), (block.get("coverage") or {}).get("name"),
@@ -139,7 +140,7 @@ def writable_paths(block: Mapping[str, Any]) -> dict[str, str]:
             continue
         prefix, _, name = field.partition(".")
         if prefix != "extension" or not PROPERTY.fullmatch(name) or name.lower() in reserved:
-            raise ReadStopped(f"catalog.attribute_map.{attribute} names something Countersign never writes: only a custom "
+            raise ReadStopped(f"catalog.attribute_map.{attribute} names something {PRODUCT} never writes: only a custom "
                               "property of its own (extension.X), never an ID, a status, a person or what a model covers. "
                               "Nothing was sent.")
         found[attribute] = f"/extension/{name}"
@@ -198,7 +199,7 @@ def check_patch(changes: Any, paths: Mapping[str, str], undo: bool = False) -> N
         if set(change) != ({"op", "path"} if op == "remove" else {"op", "path", "value"}):
             raise no(f"a {op} with parts it may not have")
         if change["path"] not in allowed:
-            raise no("a path Countersign may not write")
+            raise no(f"a path {PRODUCT} may not write")
         if op == "remove" and not undo:
             raise no("remove is only for an undo")
         if op != "remove":
@@ -275,7 +276,7 @@ class UrllibWriteTransport:
 
     def send(self, request: Request) -> Response:
         if runtime.offline():                    # a second guard: connect() already refused
-            raise Offline(f"Offline mode is on ({runtime.offline_reason()}): Countersign won't reach OpenMetadata.")
+            raise Offline(f"Offline mode is on ({runtime.offline_reason()}): {PRODUCT} won't reach OpenMetadata.")
         parts = urllib.parse.urlsplit(request.url)
         if parts.scheme != SCHEME or parts.hostname not in ALLOWED_HOSTS or parts.port != ALLOWED_PORT \
                 or request.method not in ("GET", "POST", "PATCH"):
@@ -481,7 +482,7 @@ class WriteClient:
         try:
             bot_check(answer)
         except ReadStopped:                      # its words are about the read bot
-            raise ReadStopped(f"The token in {ENV_KEY} isn't a bot's, or it is an admin's. Countersign writes only with the "
+            raise ReadStopped(f"The token in {ENV_KEY} isn't a bot's, or it is an admin's. {PRODUCT} writes only with the "
                               f"writer bot's token ({SETUP_STEP}). Nothing was written.") from None
 
     def metric(self, metric_id: str) -> dict | None:
@@ -520,7 +521,7 @@ class WriteClient:
                    404: "the metric is gone (404)",
                    409: "OpenMetadata says it conflicts with something there (409), such as a name in use",
                    412: "the metric changed at the same moment (412)",
-                   429: "OpenMetadata asked Countersign to slow down (429)"}
+                   429: f"OpenMetadata asked {PRODUCT} to slow down (429)"}
             raise WriteRefused(why.get(status, f"OpenMetadata answered {status}"), status)
         raise WriteUnknown(f"OpenMetadata answered {status}: it may have been written")
 
@@ -541,7 +542,7 @@ def connect(project, block: Mapping[str, Any], *, transport: Transport | None = 
     """The write client, or a stop before any call. Tests pass a fake transport and a fake env; with the real transport,
     offline mode (CI always) refuses before .env is read."""
     if transport is None and runtime.offline():
-        raise Offline(f"Offline mode is on ({runtime.offline_reason()}): Countersign won't reach OpenMetadata, and .env was "
+        raise Offline(f"Offline mode is on ({runtime.offline_reason()}): {PRODUCT} won't reach OpenMetadata, and .env was "
                       "not read.")
     self_check()
     om = block["openmetadata"]

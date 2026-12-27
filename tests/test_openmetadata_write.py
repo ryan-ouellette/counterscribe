@@ -160,7 +160,7 @@ class BodyTest(unittest.TestCase):
                      "/extension/metricId", "/extension/models", "/displayName", "/name", "/metricType", "/unitOfMeasurement",
                      "/metricExpression", "/metricExpression/code", "/", "", "description", "/description/", None, 3):
             with self.subTest(path=path):
-                self.assertIn("a path Countersign may not write", self.patch_refused(add(path)))
+                self.assertIn("a path Counterscribe may not write", self.patch_refused(add(path)))
 
     def test_only_simple_operations_in_a_clear_order(self):
         test = {"op": "test", "path": "/description", "value": "Old."}
@@ -476,7 +476,7 @@ class CapabilityTest(unittest.TestCase):
     def test_no_adapter_says_countersign_may_set_a_status(self):
         for capabilities in (C.NO_CATALOG, C.FIXTURE_CAPABILITIES, C.OPENMETADATA_CAPABILITIES):
             self.assertFalse(capabilities.status_writable)
-            self.assertIn("Countersign never sets one", capabilities.cannot("status_writable", "demo"))
+            self.assertIn("Counterscribe never sets one", capabilities.cannot("status_writable", "demo"))
 
     def test_only_apply_catalog_loads_the_write_client(self):
         users = [p.name for p in (ROOT / "scripts").rglob("*.py") if "openmetadata_write_api" in p.read_text(encoding="utf-8")

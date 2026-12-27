@@ -953,7 +953,7 @@ class ProductionOnly(unittest.TestCase):
             with self.subTest(value=value):
                 f = find(evaluate(self.edit_model("Budget Model", endorsementDetails=value)), PROD, "Budget Model")
                 self.assertEqual((f.status, f.codes), (rules.NOT_CHECKED, ("unknown_endorsement",)))
-                self.assertEqual(f.result.not_checked, ("endorsement value isn't one Countersign knows",))
+                self.assertEqual(f.result.not_checked, ("endorsement value isn't one Counterscribe knows",))
 
     def test_endorsement_compared_ignoring_case(self):
         saved = self.edit_model("Sales Model", endorsementDetails={"endorsement": " CERTIFIED "})
@@ -1524,7 +1524,7 @@ class Command(ScanProject):
         import ai_exposure_report as report
         lines = report.service_scan_section([])
         self.assertIn("Service rule findings delivered to AI: **0** (counted from the audit log). Nothing in "
-                      "Countersign sends findings to AI.", lines)
+                      "Counterscribe sends findings to AI.", lines)
         lines = report.service_scan_section([{"sent_by_source_type": {"service_rules": 2}}])
         self.assertTrue(any("Service rule findings delivered to AI: **2**" in line for line in lines))
 

@@ -1,7 +1,7 @@
 # Deciding what to do about a lineage gap
 
 Lineage says where each Power BI table's data comes from ([lineage](lineage.md)). Some chains stop, and nothing in a warehouse, dbt or a load record can
-say why. A person can. There are three decisions, and each is signed like everything else in Countersign.
+say why. A person can. There are three decisions, and each is signed like everything else in Counterscribe.
 
 | Decision | What it says | Example |
 | --- | --- | --- |
@@ -35,7 +35,7 @@ What fills a table is taken in this order: what a system recorded, then an owner
 - A link leads on to the table it names. If that one is a gap too, the gap has only moved, until someone speaks for it as well.
 - **"Failed" always includes the accepted ones.** Tables built outside dbt are counted the same with or without a decision.
 - **What uses an accepted table** shows as "accepted risk until" the earliest last day. One failed table that nobody accepted keeps it at risk. When
-  Countersign can't tell which tables something uses, it is "possibly at risk" unless every failed table in the model is accepted.
+  Counterscribe can't tell which tables something uses, it is "possibly at risk" unless every failed table in the model is accepted.
 - A decision that doesn't count changes nothing, and is still listed with why. A link or explanation that can't be checked makes its gap "couldn't check".
 - **No decision changes who owns a table,** so signing one never gives anybody a say they didn't have.
 - If nobody looked the decisions up, the line reads "Decisions: not checked", never "none".
@@ -90,7 +90,7 @@ python scripts\sign.py sign --exception "Contoso Supply / Supplier Scorecard" --
 - A place that a system already records, or that couldn't be read just now. "Not checked" never becomes a decision.
 - A link to a table that isn't in the warehouse, to the table itself, or one that would go round in a loop.
 - An exception on a table that passes, that couldn't be checked, or whose model is Certified.
-- **Any text that names a person:** an email address, a listed signer, or a match with an identity pattern. The message never repeats it. Countersign can't
+- **Any text that names a person:** an email address, a listed signer, or a match with an identity pattern. The message never repeats it. Counterscribe can't
   recognize every name, so write a team or a role. Text is 10 to 300 characters on one line.
 - **A model that isn't public.** Signed text is kept in git. If any model that reaches a gap isn't public, nobody can decide about that gap yet.
 - Made-up data and made-up signers, except in tests.

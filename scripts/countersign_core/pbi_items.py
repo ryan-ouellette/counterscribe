@@ -1,5 +1,5 @@
 """Power BI tables, columns and measures as governed items (Connectors C6, commit 3): what a signature covers, each item's
-sign-off status, and the checks a saved draft must pass to be signed. Only a person's side of Countersign loads this.
+sign-off status, and the checks a saved draft must pass to be signed. Only a person's side of Counterscribe loads this.
 
 Item ID: the key the model reader gives it, for example pbi:fec:column:Candidates:party. A signature says "this description
 is approved for this item, as the item is now". Its signed definition (the snapshot, governance/signed/) holds:

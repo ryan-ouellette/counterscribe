@@ -150,7 +150,7 @@ class Gateway_(ProviderTest):
     def test_an_unknown_name_is_refused_even_with_a_stand_in_model(self):
         gw, rec = self.gateway()
         refused = self.refused(gw, rec, "Claude")
-        self.assertIn('"Claude" isn\'t a provider Countersign knows', str(refused))
+        self.assertIn('"Claude" isn\'t a provider Counterscribe knows', str(refused))
         self.assertIn("did you mean claude?", str(refused))
         refused = self.refused(gw, rec, KEY_LIKE)
         self.assertNotIn(KEY_LIKE, str(refused))

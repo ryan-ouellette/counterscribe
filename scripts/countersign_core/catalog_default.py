@@ -1,7 +1,7 @@
-"""Whether a metric's status is only what the catalog gave it when Countersign created it (Connectors C8d, commit 3;
-docs/plans/catalog_writes.md section 6). Countersign never presents such a status as a person's approval.
+"""Whether a metric's status is only what the catalog gave it when Counterscribe created it (Connectors C8d, commit 3;
+docs/plans/catalog_writes.md section 6). Counterscribe never presents such a status as a person's approval.
 
-    carry(project, record, previous)   when a read is saved: for each metric Countersign created, the status it was given and
+    carry(project, record, previous)   when a read is saved: for each metric Counterscribe created, the status it was given and
                                        whether a saved read has seen it in another one that isn't accepted. The certified count
                                        leaves out what nobody approved
     states(entries, catalog, read)     the same for a read as it is now, from the write log and what the read carried over
@@ -9,7 +9,7 @@ docs/plans/catalog_writes.md section 6). Countersign never presents such a statu
 
 A PROBLEM stays until a saved read, taken after the create, shows the metric in a status other than the one it was given and that
 doesn't count as accepted. Each read carries over what the one before saw, because old reads are pruned; if they are lost, the
-problem comes back. The read-back right after a create isn't a saved read, so it never clears anything. Countersign sees that a
+problem comes back. The read-back right after a create isn't a saved read, so it never clears anything. Counterscribe sees that a
 status changed, never who changed it.
 
 It reads the write log (governance/catalog_writes.jsonl), never the ledger, a catalog or AI, so any part may load it.
@@ -21,11 +21,12 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from . import catalog_write_log
+from .product import NAME as PRODUCT
 from .project import Project
 
 WORDS = "{status} by catalog default, nobody signed off"
-CLEARED_WORDS = "its status changed since Countersign created it; who approved it isn't recorded"
-UNKNOWN_WORDS = ("Countersign created it, and no read saw its status change to {status}: whether a person or the catalog approved it "
+CLEARED_WORDS = f"its status changed since {PRODUCT} created it; who approved it isn't recorded"
+UNKNOWN_WORDS = (f"{PRODUCT} created it, and no read saw its status change to {{status}}: whether a person or the catalog approved it "
                  "can't be told")
 UNAPPROVED_TEXT = "nobody has approved the new text in the catalog"
 NEXT = "in the catalog, set it to In Review by hand, then read the catalog once while it's In Review"
@@ -44,7 +45,7 @@ def _meaning(status: str | None, statuses: Mapping[str, str]) -> str | None:
 
 
 def states(entries: list[dict], record: Mapping[str, Any], earlier: Mapping[str, Any] | None = None) -> dict[str, Created]:
-    """Stable ID -> Created, for the metrics of one read that Countersign created. earlier: the read saved before it."""
+    """Stable ID -> Created, for the metrics of one read that Counterscribe created. earlier: the read saved before it."""
     from .catalog_store import _when
     metrics = {m["uid"]: m for m in (record.get("read") or {}).get("metrics") or []}
     statuses = (record.get("settings") or {}).get("statuses") or {}
@@ -81,7 +82,7 @@ def given_problem(status: str | None, statuses: Mapping[str, str]) -> str | None
 
 
 def carry(project: Project, record: dict, previous: Mapping[str, Any] | None) -> None:
-    """Add to a read about to be saved what is known of the metrics Countersign created, and leave a status nobody is known to
+    """Add to a read about to be saved what is known of the metrics Counterscribe created, and leave a status nobody is known to
     have chosen out of the certified count."""
     entries, problem = catalog_write_log.read_log(project)
     settings, counts = record.get("settings") or {}, record["counts"]
@@ -110,5 +111,5 @@ def summary_line(record: Mapping[str, Any]) -> str | None:
     n = (record.get("counts") or {}).get("metrics_not_approved") or 0
     if not n:
         return None
-    return (f"  PROBLEM: {n} metric{'' if n == 1 else 's'} Countersign created {'has' if n == 1 else 'have'} an accepted status "
+    return (f"  PROBLEM: {n} metric{'' if n == 1 else 's'} {PRODUCT} created {'has' if n == 1 else 'have'} an accepted status "
             "that no person is known to have set (scan_catalog.py --checks says which); not counted as certified")

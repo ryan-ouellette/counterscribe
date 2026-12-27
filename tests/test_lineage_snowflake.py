@@ -322,7 +322,7 @@ class History(Lineage):
         self.assertRow(self.one_of(views={"dbo.T": ["ELSE.dbo.X"]}), lg.COULDNT, rules.NOT_CHECKED, "isn't one this reader reads")
 
     def test_kinds_that_cant_be_followed(self):
-        for writes, words in (([("dbo.T", "dbo.f", "Function")], "it uses a function"), ([("dbo.T", "dbo.x", "Gadget")], "a kind Countersign")):
+        for writes, words in (([("dbo.T", "dbo.f", "Function")], "it uses a function"), ([("dbo.T", "dbo.x", "Gadget")], "a kind Counterscribe")):
             self.assertRow(self.one_of(["dbo.T"], writes=writes), lg.COULDNT, rules.NOT_CHECKED, words)
         for kind, words in (("EXTERNAL TABLE", "it's an external table"), ("EVENT TABLE", "it's an object of a kind")):
             self.assertRow(self.one_of(others=[("dbo.T", kind)]), lg.COULDNT, rules.NOT_CHECKED, words)

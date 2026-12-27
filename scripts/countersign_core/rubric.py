@@ -15,6 +15,7 @@ import yaml
 from . import rules
 from .dbt_state import changed_since
 from .fingerprint import fingerprint
+from .product import NAME as PRODUCT
 from .project import Project
 from .rules import Access, AccessReport, Result
 
@@ -133,7 +134,7 @@ def rubric_rule(section_name: str, path: str, spec: dict) -> rules.Rule:
         obj, ctx = subject
         if unknown:
             return rules.not_checked(f"{path}: the rubric check type {', '.join(unknown)} is unknown to this "
-                                     f"version of Countersign")
+                                     f"version of {PRODUCT}")
         if not applies(spec, obj):
             return rules.passed()
         return check_rule(path, spec, get_field(obj, path), ctx)

@@ -1,5 +1,5 @@
 """Catalog entries (Connectors C8d, commit 2; docs/catalog_writes.md): a person's side of "these fields of this catalog metric
-should hold these values". Only a person's side of Countersign loads this. It calls no catalog and no AI.
+should hold these values". Only a person's side of Counterscribe loads this. It calls no catalog and no AI.
 
     load(project)                  everything an entry is checked against, read once: the Power BI models, the newest saved
                                    read, the settings and the catalog write log
@@ -9,7 +9,7 @@ should hold these values". Only a person's side of Countersign loads this. It ca
     statuses(state)                every signed entry, and field by field whether the catalog holds the value:
         signed                     the catalog holds every signed value (spacing may differ)
         not in the catalog yet     signed, and not written, or written and undone since
-        changed in the catalog     Countersign wrote it, and the catalog holds something else now
+        changed in the catalog     Counterscribe wrote it, and the catalog holds something else now
         revoked; not checked       no fresh complete read, the metric is gone, a value is withheld, no snapshot
     facts(project)                 the same as plain data, for the catalog checks, which may not read the ledger
 
@@ -40,6 +40,7 @@ from .identity import Identity, acting
 from .items import Item, load_items
 from .ledger_store import ledger_store
 from .pbip_model import Measure
+from .product import NAME as PRODUCT
 from .project import Project
 from .rubric import load_rubric, rubric_version
 from .service_scan import identity_patterns_for
@@ -126,7 +127,7 @@ def latest_entries(project: Project) -> dict[str, dict]:
 
 
 def fields_countersign_fills(block: Mapping[str, Any]) -> list[str]:
-    """Every attribute Countersign may fill in, the names aside: what "1 of 8 fields" counts."""
+    """Every attribute Counterscribe may fill in, the names aside: what "1 of 8 fields" counts."""
     return [a for a, r in block["attribute_map"].items() if r["filled_by"] == "ai_drafts" and a not in ("name", "display_name")]
 
 
@@ -248,7 +249,7 @@ def prepare(state: State, wanted: str, attributes: list[str], origin: str) -> Pr
             text = source.text
             shown = metric.get("display_name") or metric.get("name")
             if source.label and shown and not same_words(source.label.casefold(), shown.casefold()):
-                notes.append(f"the dbt label is \"{source.label}\", the catalog says \"{shown}\". Countersign never changes a name")
+                notes.append(f"the dbt label is \"{source.label}\", the catalog says \"{shown}\". {PRODUCT} never changes a name")
             if same_words(current, text):
                 notes.append(f"{attribute}: the catalog already holds this text")
         fields[attribute] = {"from": origin, "value": text}
@@ -546,7 +547,7 @@ def _look_closer(state: State, metric: Mapping[str, Any], result: ToSign) -> Non
     elif meaning == "retired":
         result.attention.append(f"{word} in the catalog: retired")
     elif meaning == "accepted":
-        result.notes.append(f"{word} in the catalog. A change may make the catalog ask for approval again; Countersign never sets a "
+        result.notes.append(f"{word} in the catalog. A change may make the catalog ask for approval again; {PRODUCT} never sets a "
                             "status")
 
 
@@ -745,7 +746,7 @@ def _fact(s: EntryStatus) -> catalog_entry.Fact:
                                   note="; ".join(x for x in (f"holds the signed {', '.join(f.attribute for f in s.fields)}", note) if x))
     if s.status == NOT_CHECKED:
         return catalog_entry.Fact(s.metric, s.label, rules.NOT_CHECKED, s.reason, note)
-    parts = [(CHANGED_IN_CATALOG, "changed in the catalog since Countersign wrote it"), (NOT_IN_CATALOG, "signed, not in the catalog yet"),
+    parts = [(CHANGED_IN_CATALOG, f"changed in the catalog since {PRODUCT} wrote it"), (NOT_IN_CATALOG, "signed, not in the catalog yet"),
              (TAKEN_OUT, "signed, written and undone since")]
     why = "; ".join(f"{', '.join(s.named(state))}: {words}" for state, words in parts if s.named(state))
     return catalog_entry.Fact(s.metric, s.label, rules.FAILED, why, note)

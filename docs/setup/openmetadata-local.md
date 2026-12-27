@@ -1,13 +1,13 @@
 # Setup: your local OpenMetadata 2.1.2, read only (Connectors C8b)
 
-This sets up OpenMetadata on your own machine so Countersign can read it (`scan_catalog.py --read --live`). Steps 1 to 11
+This sets up OpenMetadata on your own machine so Counterscribe can read it (`scan_catalog.py --read --live`). Steps 1 to 11
 only read: nothing is written to the catalog, and nothing read goes to AI or the sign-off ledger. Step 12 is for later. Every step here is
 yours; Claude installs, downloads and starts nothing. Plan: `docs/plans/catalog_openmetadata.md`.
 
-Countersign reaches only `http://127.0.0.1:8585` or `http://localhost:8585`, with GET calls only, never in CI or with
+Counterscribe reaches only `http://127.0.0.1:8585` or `http://localhost:8585`, with GET calls only, never in CI or with
 offline mode on (`scripts/openmetadata_api.py`, `ALLOWED_CALLS`).
 
-**Never write in this repo** the default admin account's address, any password, or a token. The only token Countersign
+**Never write in this repo** the default admin account's address, any password, or a token. The only token Counterscribe
 uses is the bot's, in this repo's git-ignored `.env`.
 
 This was followed end to end once, on 2026-12-21, and rewritten from what went wrong. That run took about three hours;
@@ -21,9 +21,9 @@ with this version, allow about two. Times and sizes are estimates.
 | 4 | Passwords, first start | 30 min, about 10 GB of disk |
 | 5 | The read-only policy and role | 5 min |
 | 6 | The bot | 5 min |
-| 7 | The bot's token in Countersign's `.env` | 2 min |
+| 7 | The bot's token in Counterscribe's `.env` | 2 min |
 | 8 | The catalog's content | 40 min |
-| 9 | Point Countersign at it, locally | 2 min |
+| 9 | Point Counterscribe at it, locally | 2 min |
 | 10 | The three commands | 5 min |
 | 11 | Put things back, and stop it | 2 min |
 | 12 | The writer bot: **only for a real write (C8d)** | 10 min |
@@ -33,7 +33,7 @@ with this version, allow about two. Times and sizes are estimates.
 | File | Holds | Read by |
 |---|---|---|
 | `C:\OpenMetadata\2.1.2\.env`, beside the compose file | the two Airflow passwords (step 4) | Docker |
-| `C:\Development\Countersign\.env`, in this repo (git-ignored) | `OPENMETADATA_JWT`, the bot's token (step 7) | Countersign |
+| `C:\Development\Countersign\.env`, in this repo (git-ignored) | `OPENMETADATA_JWT`, the bot's token (step 7) | Counterscribe |
 
 ## 1. Docker Desktop
 
@@ -85,7 +85,7 @@ Get-FileHash C:\OpenMetadata\2.1.2\docker-compose.yml -Algorithm SHA256
 It should be `ab42476026e22bb1d40cd0fba3cacb5fa4f99a928e58f8c8e4eaa171ee4079ec` (capitals don't matter). If it isn't,
 don't run the file.
 
-Countersign is checked against 2.1.2 (`catalog.openmetadata.version`). Another 2.1 patch reads with a warning; another
+Counterscribe is checked against 2.1.2 (`catalog.openmetadata.version`). Another 2.1 patch reads with a warning; another
 minor or major release stops the read.
 
 ## 3. Ports to 127.0.0.1 only
@@ -108,7 +108,7 @@ Select-String -Path C:\OpenMetadata\2.1.2\docker-compose.yml -Pattern '^\s*-\s*"
 
 ## 4. Passwords, then the first start
 
-**The Airflow password.** Create `C:\OpenMetadata\2.1.2\.env`, **beside the compose file, not in Countersign's
+**The Airflow password.** Create `C:\OpenMetadata\2.1.2\.env`, **beside the compose file, not in Counterscribe's
 folder**, with one new password of yours on both lines:
 
 ```
@@ -198,7 +198,7 @@ and the bot gets the role.
 5c. If a read later warns that the bot "may do more than view" (it names the operations, such as `EditOwners`), the
 rights come from your install's default organization policy, which every user and bot inherits. On your local install
 only, open Settings, Policies, the organization's policy, and narrow the rule that allows those operations, or check the
-bot's team. The warning never stops a read: Countersign sends GET calls only, so it can't use those rights.
+bot's team. The warning never stops a read: Counterscribe sends GET calls only, so it can't use those rights.
 
 ## 6. The bot
 
@@ -215,18 +215,18 @@ The create form has **no authentication section**. Save, then open the bot's own
 | On the bot's page | What to set | Why |
 |---|---|---|
 | Roles | `Countersign Reader` only; never an admin role | a read stops if the token belongs to an admin |
-| Token | generate one, expiry **30 days** | the token Countersign reads with |
+| Token | generate one, expiry **30 days** | the token Counterscribe reads with |
 
 ## 7. The bot's token
 
-Copy the bot's token and add one line to **Countersign's** `.env`, `C:\Development\Countersign\.env` (not the one beside
+Copy the bot's token and add one line to **Counterscribe's** `.env`, `C:\Development\Countersign\.env` (not the one beside
 the compose file; see `.env.example`):
 
 ```
 OPENMETADATA_JWT=<the bot's token>
 ```
 
-Never paste it anywhere else. Countersign reads only that key, only from `.env`, never prints or saves it, and reads its
+Never paste it anywhere else. Counterscribe reads only that key, only from `.env`, never prints or saves it, and reads its
 expiry date: 7 days before it expires each read warns, and an expired token stops before any call. To renew it,
 regenerate it on the bot's page (step 6) and replace the line.
 
@@ -248,7 +248,7 @@ The examples are FEC's public names and made-up ones only.
 | `notes` | String | optional |
 | `models` | Enum, multi-select, values `fec` and `fec-archive` | which models a metric covers (R-060) |
 
-**Settings, Custom Properties, Dashboard Data Models, Add Property:** `modelKey`, String: Countersign's key for the model.
+**Settings, Custom Properties, Dashboard Data Models, Add Property:** `modelKey`, String: Counterscribe's key for the model.
 
 **The names are case-sensitive.** `datasource` is not `dataSource`. If you get one wrong, the read says so:
 
@@ -350,7 +350,7 @@ workflow 'MetricApprovalWorkflow' and changes only through it"). So:
 3. Set the three other statuses with `Set-MetricStatuses` (8.7).
 4. **Leave it suspended.** Resuming it approves the metrics again.
 
-A metric added while it is suspended is Approved at once too. When Countersign made that metric (step 12), its checks call this a problem until you
+A metric added while it is suspended is Approved at once too. When Counterscribe made that metric (step 12), its checks call this a problem until you
 set the metric to In Review and **read the catalog once while it's In Review** (`docs/catalog_writes.md`).
 
 This is for the local demo only. In a real catalog, leave the workflow alone: it is how people approve metrics.
@@ -371,7 +371,7 @@ ingest. The service's page has no "Add data model"; `Add-DataModels` (8.7) adds 
 ### 8.7 The two PowerShell functions
 
 These two jobs aren't in the UI, so you do them with your **admin** account's token. This is you writing to your own
-catalog by hand; Countersign writes nothing.
+catalog by hand; Counterscribe writes nothing.
 
 **First, turn off clipboard history.** Windows can keep a copy of everything you copy, and sync it to other devices, and
 clearing the clipboard may not clear that copy. In Windows Settings, System, Clipboard, turn off **Clipboard history** and
@@ -456,7 +456,7 @@ column, on purpose (R-061).
 **When both are done, revoke the admin token** (your profile, Access Token, Revoke), and close the PowerShell window. It
 never goes in this repo or in any `.env`.
 
-## 9. Point Countersign at it, locally
+## 9. Point Counterscribe at it, locally
 
 In `governance/organization.yml`, change one line, **save the file**, and don't commit it:
 
@@ -542,7 +542,7 @@ counts; never a value):
 | "refused the token (401)" | the token is wrong or revoked: copy it again (step 7) |
 | "belongs to a person, not a bot", or to an admin | the wrong token is in `.env` (step 6) |
 | the token expired | make a new one (step 6) and replace the line (step 7) |
-| another release | Countersign reads 2.1.x (step 2) |
+| another release | Counterscribe reads 2.1.x (step 2) |
 
 ## 11. Put things back, and stop it
 
@@ -571,7 +571,7 @@ until C8e is done.
 ## 12. The writer bot (C8d): only for a real write
 
 Only `scripts/apply_catalog.py --write` uses this bot (`docs/catalog_writes.md`). A dry run needs no token. Make the bot right
-before a real write, and take it away afterwards. The read bot stays as it is, view only: Countersign never writes with it, and
+before a real write, and take it away afterwards. The read bot stays as it is, view only: Counterscribe never writes with it, and
 refuses to start if both keys hold the same token.
 
 **Settings, Access Control, Policies, Add Policy:**
@@ -606,13 +606,13 @@ refuses to start if both keys hold the same token.
 | Roles | `Countersign Writer` only; never an admin role | an admin's token stops the write |
 | Token | the shortest expiry offered that covers the run, such as 7 days | this token can change the catalog |
 
-Put the token in Countersign's `.env`, on its own line. Turn off clipboard history first (8.7):
+Put the token in Counterscribe's `.env`, on its own line. Turn off clipboard history first (8.7):
 
 ```
 OPENMETADATA_WRITE_JWT=<the writer bot's token>
 ```
 
-**Before any write, Countersign checks the bot's rights and stops unless they are exactly these:** viewing everywhere, the three
+**Before any write, Counterscribe checks the bot's rights and stops unless they are exactly these:** viewing everywhere, the three
 above on metrics, and nothing more. It names whatever is missing or too much. Extra rights usually come from the default
 organization policy (5c).
 

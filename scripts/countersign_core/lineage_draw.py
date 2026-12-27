@@ -28,6 +28,7 @@ from .lineage_layout import BETWEEN, BOX, Placed, lay_out
 from .lineage_rules import IN_CATALOG
 from .lineage_usage import ACCEPTED, AT_RISK, NO_RISK, POSSIBLY, Usage
 from .lineage_view import DASHED, DOTTED, GAP, GAPS, STEPS, WAVY, Box, ModelView, Picture, Story, TableView, View, plural
+from .product import NAME as PRODUCT
 
 # The owner's palette (docs/plans/lineage.md, section 13, answer 7), then the shades picked to fit it
 PALETTE = {
@@ -823,7 +824,7 @@ def _coverage(m: ModelView, view: View) -> str:
             '<label>Search <input name="search" type="search" autocomplete="off"></label>'
             f'<span class="muted small" data-shown role="status">{len(m.tables)} shown</span></form><div class="scroll"><table><thead><tr>'
             "<th>Table</th><th>Status</th><th>Traced to</th><th>Query</th><th>Owner</th></tr></thead><tbody>" + "".join(rows)
-            + "</tbody></table></div>" + (f'<p class="muted small">Set in catalog: {esc(IN_CATALOG[0].lower() + IN_CATALOG[1:])}. Countersign keeps no '
+            + "</tbody></table></div>" + (f'<p class="muted small">Set in catalog: {esc(IN_CATALOG[0].lower() + IN_CATALOG[1:])}. {PRODUCT} keeps no '
                                           "name from a catalog.</p>" if IN_CATALOG in owners else "") + "</div><div>" + "".join(_side(t, i == 0) for i, t in enumerate(m.tables)) + "</div></div></section>")
 
 
@@ -947,12 +948,12 @@ def page(view: View, public: bool = False, banner: str = "") -> str:
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{policy}">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Countersign lineage</title>
+<title>{PRODUCT} lineage</title>
 <style>{PAGE_CSS}</style>
 </head>
 <body>
 <main>
-<p class="eyebrow">Countersign</p>
+<p class="eyebrow">{PRODUCT}</p>
 <h1>Where each Power BI table comes from</h1>
 <p class="muted">Worked out {_when(view.checked_at)} from files on disk. {esc(view.scan[:1].upper() + view.scan[1:])}. Every number is counted by code, never by AI.</p>
 {notes}{said}

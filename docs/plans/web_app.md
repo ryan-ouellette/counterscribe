@@ -1,7 +1,8 @@
 # The web app, first slice: owners decide about a lineage gap on a screen (R-099, R-046)
 
 Status: **approved on 2026-12-26 with the owner's four changes** (section 13). It replaces commit 3 of `docs/plans/lineage_decisions.md`, which
-described Streamlit screens.
+described Streamlit screens. The product was renamed from Countersign to Counterscribe after commit 1 and before commit 2
+(`counterscribe_rename.md`), so every new screen has the new name from the start.
 
 **In short:** a small FastAPI service and a React app, on this computer only. An owner opens a table that failed lineage, picks an action, confirms, signs
 and sees the result. The service calls the functions `sign.py` calls. The demo runs on a practice copy with made-up data, signed as a made-up person. **On the
@@ -114,7 +115,7 @@ Yes, it can be reused. Today `lineage_draw.py` works out the boxes, wrapped word
 
 The HTML view and the committed FEC picture use both steps. React uses the first and draws the boxes itself. So the layout stays in one place, a box is a real
 link that a keyboard can reach, and no HTML is ever pasted into a page. The colors and type come from `PALETTE` through a small generated style file, and a test
-fails if the two differ.
+fails if the two differ. The product's name and motto (`countersign_core/product.py`) come through the same step.
 
 **New colors from commit 2 on.** The owner's palette of 2026-12-26 replaces the teal slate, sage and clay one, once, in `PALETTE`, for the HTML view, the web app and the
 committed FEC picture:
@@ -135,7 +136,7 @@ committed FEC picture:
 The FEC picture is drawn again once in commit 2. A test proves that only its colors changed: with every color taken out, the old and new files are the same. After that its
 bytes are fixed again.
 
-**The mark** is `countersign-mark.svg`, copied into `web/` in commit 2. It is in the header, beside the word "Countersign", and is the tab icon. Its ink blue (`#2f7de1`) is
+**The mark** is copied into `web/` in commit 2 as `counterscribe-mark.svg`, with the label inside it changed to the new name. It is in the header, beside the word "Counterscribe", and is the tab icon. Its ink blue (`#2f7de1`) is
 used nowhere else, because "Declared source" is blue too.
 
 ## 3. Tools and packages
@@ -246,7 +247,7 @@ Every page has the same top: the banner on a practice copy, then the menu, then 
 
 ```
 [!] Practice copy. Made-up data. Nothing here reaches your real ledger.
-Countersign   Lineage:  Coverage | Map | Decisions (3)        Signing as: Contoso Owner, Business Owner
+Counterscribe   Lineage:  Coverage | Map | Decisions (3)        Signing as: Contoso Owner, Business Owner
 ```
 
 ### 6.1 Coverage
@@ -443,7 +444,7 @@ still uses no secrets. I expect **2 to 3 more minutes**, which is an estimate un
 | | What | You can see or check |
 | --- | --- | --- |
 | **1** | The practice copy and the three fixes. No new packages | `python scripts/practice_copy.py --with-examples` makes a practice copy and draws its HTML view, with the fixes |
-| **2** | The service, its guard, the packages, CI, the new colors and mark, faster settings, and the Coverage screen | Open the web app on a practice copy and look through Coverage |
+| **2** | (After the rename to Counterscribe.) The service, its guard, the packages, CI, the new colors and mark, faster settings, and the Coverage screen | Open the web app on a practice copy and look through Coverage |
 | **3** | Map, Table and Decisions, read only, with actions shown as allowed or not | Follow a failed table to its cause; see disabled actions and their reasons |
 | **4** | Forms, confirm and Sign | **The first full demo of R-099:** open, pick, confirm, sign, see the result |
 | **5** | Withdraw, sign again, the keyboard and screen reader pass, and the docs | The whole of R-099 |

@@ -35,6 +35,8 @@ from dataclasses import dataclass, replace
 from pathlib import PureWindowsPath
 from urllib.parse import urlsplit
 
+from .product import NAME as PRODUCT
+
 DATABASE = "database table"
 NATIVE_SQL = "native SQL"
 FILE = "file"
@@ -445,7 +447,7 @@ def source_of(m_text: str, queries: dict[str, str], params: dict[str, str], max_
         for c in file_calls:
             path = text_value(c.args[0], params) if c.args else None
             if path is None:
-                return Source(UNKNOWN, reason="the file path is built from parts Countersign can't work out")
+                return Source(UNKNOWN, reason=f"the file path is built from parts {PRODUCT} can't work out")
             paths.append(path)
             files.append(_file_name(path) or "(folder)")
         return Source(FILE, tuple(dict.fromkeys(files)), location="; ".join(paths), addresses=tuple(paths),
@@ -459,7 +461,7 @@ def source_of(m_text: str, queries: dict[str, str], params: dict[str, str], max_
             url = text_value(c.args[0], params) if c.args else None
             host = _host(url) if url else None
             if not host:
-                return Source(UNKNOWN, reason="the address is built from parts Countersign can't work out")
+                return Source(UNKNOWN, reason=f"the address is built from parts {PRODUCT} can't work out")
             hosts.append(host)
             urls.append(url)
         return Source(WEB, tuple(dict.fromkeys(hosts)), addresses=tuple(urls))
@@ -751,7 +753,7 @@ class _Reader:
                 found = [self._pick(o, record) if o.kind == _CONNECTION else o for o in found]
                 found += self.expression(inner, scope, stack)
             elif not (len(inner) == 1 and inner[0].text == "Data"):
-                found = [replace(o, reason="a step on the connection isn't one Countersign knows")
+                found = [replace(o, reason=f"a step on the connection isn't one {PRODUCT} knows")
                          if o.kind == _CONNECTION else o for o in found]
             j = end + 1
             if _is(toks, j, "?"):
@@ -809,13 +811,13 @@ class _Reader:
             path = self.text(args[0], scope) if args else None
             if path is None:
                 return [Origin(UNKNOWN, SOURCE_TYPES[name],
-                               reason="the file path is built from parts Countersign can't work out")] + inside(args)
+                               reason=f"the file path is built from parts {PRODUCT} can't work out")] + inside(args)
             return [Origin(FILE, SOURCE_TYPES[name], path=path, name=_file_name(path) or "(folder)")] + inside(args[1:])
         if name in WEB_FUNCTIONS:
             url = self.text(args[0], scope) if args else None
             if not url or not _host(url):
                 return [Origin(UNKNOWN, SOURCE_TYPES[name],
-                               reason="the address is built from parts Countersign can't work out")] + inside(args)
+                               reason=f"the address is built from parts {PRODUCT} can't work out")] + inside(args)
             return [Origin(WEB, SOURCE_TYPES[name], url=url)] + inside(args[1:])
         if name == "#table":
             return [Origin(ENTERED)] + inside(args)
@@ -836,7 +838,7 @@ class _Reader:
         database = self.text(second, scope) if second else None
         reason = None
         if (plain and plain[0] and server is None) or (second and database is None):
-            reason = "the server or database is built from parts Countersign can't work out"
+            reason = f"the server or database is built from parts {PRODUCT} can't work out"
         conn = Origin(_CONNECTION, kind, server, database, dialect=DATABASE_FUNCTIONS[name], reason=reason)
         if name == "Odbc.Query":
             return self._sql(conn, self.text(args[1], scope) if len(args) > 1 else None)
@@ -875,9 +877,9 @@ class _Reader:
         if conn.reason:
             return conn
         if not record:
-            return replace(conn, reason="a step on the connection isn't one Countersign knows")
+            return replace(conn, reason=f"a step on the connection isn't one {PRODUCT} knows")
         if any(v is None for k, v in record.items() if k in ("Schema", "Item", "Name", "Id", "Kind")):
-            return replace(conn, reason="the table's name is built from parts Countersign can't work out")
+            return replace(conn, reason=f"the table's name is built from parts {PRODUCT} can't work out")
         kind = (record.get("Kind") or record.get("ItemKind") or "").lower()
         name = record.get("Name") or record.get("Id")
         if record.get("Item"):
@@ -894,7 +896,7 @@ class _Reader:
             return replace(conn, kind=DATABASE, name=name)
         if name and not kind and conn.database is None:
             return replace(conn, database=name)
-        return replace(conn, reason="a step on the connection isn't one Countersign knows")
+        return replace(conn, reason=f"a step on the connection isn't one {PRODUCT} knows")
 
 
 def _finished(o: Origin) -> Origin:

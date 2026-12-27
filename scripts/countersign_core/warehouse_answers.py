@@ -3,13 +3,14 @@
     rows_of(statement, answer)   each row, with only the columns the statement asks for. Anything else is ignored, whatever it holds
     whole(...)                   every row of one part, and whether it is all there: present, partial (cut off) or missing, with why
 
-From an error only its number is kept, never its message. A value in a form Countersign doesn't know is never guessed at.
+From an error only its number is kept, never its message. A value in a form Counterscribe doesn't know is never guessed at.
 """
 
 from __future__ import annotations
 
 from typing import Any, Iterator, Mapping
 
+from .product import NAME as PRODUCT
 from .warehouse import MISSING, PARTIAL, PRESENT, Part
 from .warehouse_sql import Statement
 
@@ -29,7 +30,7 @@ def rows_of(statement: Statement, answer: Any) -> Iterator[dict[str, Any]]:
     wanted = statement.columns
     if not isinstance(columns, list) or not isinstance(rows, list) or not set(wanted) <= {c for c in columns if isinstance(c, str)} \
             or not all(isinstance(r, list) and len(r) == len(columns) for r in rows):
-        raise Unreadable("an answer in a form Countersign doesn't know")
+        raise Unreadable(f"an answer in a form {PRODUCT} doesn't know")
     places = [(c, columns.index(c)) for c in wanted]
     for row in rows:
         yield {c: row[i] for c, i in places}
@@ -37,7 +38,7 @@ def rows_of(statement: Statement, answer: Any) -> Iterator[dict[str, Any]]:
 
 def text(value: Any) -> str:
     if not isinstance(value, str) or not value:
-        raise Unreadable("an answer in a form Countersign doesn't know")
+        raise Unreadable(f"an answer in a form {PRODUCT} doesn't know")
     return value
 
 
@@ -49,7 +50,7 @@ def yes(value: Any) -> bool:
     """A flag. One that is neither yes nor no can't be read, so it is never taken for a no."""
     if value in (0, 1):
         return bool(value)
-    raise Unreadable("an answer in a form Countersign doesn't know")
+    raise Unreadable(f"an answer in a form {PRODUCT} doesn't know")
 
 
 def whole(statements: Mapping[str, Statement], part: str, answer: Any, max_rows: int) -> tuple[list[dict[str, Any]], Part]:

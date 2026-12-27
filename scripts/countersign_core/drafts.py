@@ -24,7 +24,7 @@ from .project import Project
 from .sensitivity import sensitivity_of
 
 FACT_MODEL = "fct_independent_expenditures"
-GOVERNANCE_FIELDS = ("owner", "drafted_by", "drafted_model")   # Countersign sets these, never the AI
+GOVERNANCE_FIELDS = ("owner", "drafted_by", "drafted_model")   # Counterscribe sets these, never the AI
 # Signature fields: the old in-file signature, and the signer role. Only the sign-off ledger records these,
 # so a draft never carries them: a submitted draft that has one fails its check, and stamping removes it.
 SIGNATURE_FIELDS = ("certified", "certified_by", "certified_on", "signer_role")
@@ -200,7 +200,7 @@ def check_metric(metric: dict, layer: dict) -> tuple[list[str], list[str]]:
 
 def stamp_governance(metric: dict, layer: dict, drafted_by: str, model: str,
                      evidence: dict[str, dict] | None = None) -> dict:
-    """Countersign, not the AI, decides the governance fields and copies in the cited text."""
+    """Counterscribe, not the AI, decides the governance fields and copies in the cited text."""
     meta = metric.setdefault("config", {}).setdefault("meta", {})
     if evidence is not None:
         stamped_items = []

@@ -1,12 +1,12 @@
 """Read what a warehouse says about its own objects (lineage step L2, R-051): what exists, what each view reads, what wrote or loaded
 each table (Snowflake), and which procedures could change one (SQL Server). Names, kinds and counts only: never a query's text, a view's or procedure's code, an error message or a row
 (R-100). It reads made-up, recorded answers, and files that a warehouse's own admin exported. There is no code here, or anywhere in
-Countersign, that connects to a warehouse: a live read is a later step, which only the owner will run.
+Counterscribe, that connects to a warehouse: a live read is a later step, which only the owner will run.
 
 Usage (from the project root):
     python scripts/scan_warehouse.py --read            read each warehouse in lineage.warehouses whose read.from is recorded, save the
                                                        read in the git-ignored scans/warehouse/, and print counts only
-    python scripts/scan_warehouse.py --export-sql      what a warehouse's admin can run by hand instead, so that Countersign needs no login:
+    python scripts/scan_warehouse.py --export-sql      what a warehouse's admin can run by hand instead, so that Counterscribe needs no login:
                                                        a note for the admin, how to save the results, and the SQL. Connects to nothing
     python scripts/scan_warehouse.py --import --where NAME
                                                        check the files the admin sent, in the git-ignored scans/warehouse_files/NAME/,
@@ -14,7 +14,7 @@ Usage (from the project root):
                                                        Needs read.from: saved. One bad file, and nothing is saved
     python scripts/scan_warehouse.py --dry-run         the exact statements a live read would send, the host and the limits.
                                                        Connects to nothing, and .env isn't opened
-    python scripts/scan_warehouse.py --setup-sql       what the warehouse's admin runs once, so that Countersign's account can see
+    python scripts/scan_warehouse.py --setup-sql       what the warehouse's admin runs once, so that Counterscribe's account can see
                                                        names and never rows
     python scripts/scan_warehouse.py --counts          tables built by dbt, by other recorded SQL, from files and from shares, and those
                                                        with nothing recorded, for each warehouse. Numbers, dates and fixed words only,
@@ -36,6 +36,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from countersign_core import (lineage_outside, lineage_readers, lineage_rules, runtime, scan_store, warehouse, warehouse_files,  # noqa: E402
                               warehouse_sql, warehouse_store)
+from countersign_core.product import NAME as PRODUCT
 from countersign_core.project import Project  # noqa: E402
 from countersign_core.service_scan import identity_patterns_for  # noqa: E402
 from countersign_core.settings import SettingsError, load_setting  # noqa: E402
@@ -133,7 +134,7 @@ def import_files(project: Project, entry: dict, listed: list[dict], keep: int) -
     _, old = warehouse_store.usable(record, entry["read"]["max_age_hours"], found.databases)
     if old:
         print(f"  Lineage won't use it: {old}")
-    print(f"  You can delete the files in {project.rel(folder)} now. Countersign never deletes them")
+    print(f"  You can delete the files in {project.rel(folder)} now. {PRODUCT} never deletes them")
     return 0
 
 

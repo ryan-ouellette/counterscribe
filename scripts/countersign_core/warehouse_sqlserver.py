@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from .product import NAME as PRODUCT
 from .warehouse import (FUNCTION, MISSING, PARTIAL, PRESENT, PROCEDURE, SYNONYM, TABLE, VIEW, Name, Part, Source, WarehouseRead,
                         split_name)
 from .warehouse_answers import Unreadable, maybe as _maybe, rows_of, text as _text, whole, yes as _yes
@@ -46,7 +47,7 @@ def _database(out: WarehouseRead, database: str, answers: Mapping[str, Any], max
     try:
         listed = {Name(database, _text(r["schema_name"]), _text(r["object_name"])): KINDS[_text(r["object_type"]).strip()] for r in rows}
     except (Unreadable, KeyError):
-        listed, parts[OBJECTS] = {}, Part(MISSING, "an answer in a form Countersign doesn't know")
+        listed, parts[OBJECTS] = {}, Part(MISSING, f"an answer in a form {PRODUCT} doesn't know")
     out.objects.update(listed)
 
     rows, parts[DEPENDENCIES] = whole(SQLSERVER, DEPENDENCIES, answers.get(DEPENDENCIES), max_rows)

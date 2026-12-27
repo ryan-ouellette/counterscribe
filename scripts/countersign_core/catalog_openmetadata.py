@@ -34,6 +34,7 @@ from typing import Any, Callable, Iterable, Mapping, Protocol
 from . import scan_shape
 from .catalog import (MISSING, OPENMETADATA_CAPABILITIES, PARTIAL, CatalogConfig, CatalogError, CatalogRead,
                       parse_openmetadata)
+from .product import NAME as PRODUCT
 
 ADAPTER = "openmetadata"
 SETUP_DOC = "docs/setup/openmetadata-local.md"
@@ -88,10 +89,10 @@ def version_check(answer: Any, pinned: str) -> tuple[str, str | None]:
     want = RELEASE.fullmatch(pinned)
     if match is None or want is None:
         raise ReadStopped("OpenMetadata's version answer doesn't say which release it is, so the read stopped before "
-                          f"any data call. Countersign reads {pinned}; see {SETUP_DOC}.")
+                          f"any data call. {PRODUCT} reads {pinned}; see {SETUP_DOC}.")
     release = ".".join(match.groups())
     if match.groups()[:2] != want.groups()[:2]:
-        raise ReadStopped(f"This OpenMetadata is {release}; Countersign reads {want.group(1)}.{want.group(2)}.x "
+        raise ReadStopped(f"This OpenMetadata is {release}; {PRODUCT} reads {want.group(1)}.{want.group(2)}.x "
                           f"(checked against {pinned}). The read stopped before any data call. See {SETUP_DOC}.")
     if release != pinned:
         return release, (f"read with {release}; the reader was checked against {pinned}: run "
@@ -105,9 +106,9 @@ def bot_check(answer: Any) -> dict:
     is_admin = answer.get("isAdmin") if isinstance(answer, Mapping) else None
     if not isinstance(is_bot, bool) or not isinstance(is_admin, bool):
         raise ReadStopped("OpenMetadata's answer doesn't say whether this token is a bot's, so nothing else was read. "
-                          f"Countersign reads only with the read-only bot's token ({SETUP_DOC}, steps 5 to 7).")
+                          f"{PRODUCT} reads only with the read-only bot's token ({SETUP_DOC}, steps 5 to 7).")
     if not is_bot or is_admin:
-        raise ReadStopped("This token belongs to a person, not a bot (or to an admin). Countersign reads only with the "
+        raise ReadStopped(f"This token belongs to a person, not a bot (or to an admin). {PRODUCT} reads only with the "
                           f"read-only bot's token ({SETUP_DOC}, steps 5 to 7). Nothing else was read.")
     return {"is_bot": True, "is_admin": False}
 
@@ -211,7 +212,7 @@ def read(fetcher: Fetcher, config: CatalogConfig, block: Mapping[str, Any], cata
         warnings.append(f"the bot's rights couldn't be worked out ({rights['why']})")
     elif not rights["view_only"]:
         warnings.append("the bot may do more than view: " + _rights_words(rights)
-                        + f". Countersign sends GET only, so it can't use them; see {SETUP_DOC}, step 5c")
+                        + f". {PRODUCT} sends GET only, so it can't use them; see {SETUP_DOC}, step 5c")
 
     wanted = properties_used(block)
     properties: dict[str, dict] = {}

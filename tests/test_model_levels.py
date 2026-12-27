@@ -1,4 +1,4 @@
-"""A Power BI model's level for AI drafting (Connectors C6, commit 1): the folder entries in organization.yml, Countersign's
+"""A Power BI model's level for AI drafting (Connectors C6, commit 1): the folder entries in organization.yml, Counterscribe's
 suggestion from lineage, the rule for a level below it, who may receive the model's metadata, and the Status lines.
 All offline: no model is called."""
 
@@ -118,7 +118,7 @@ class Suggestion(unittest.TestCase):
     def test_no_manifest_is_not_checked_when_a_table_could_link(self):
         s = ml.suggest(self.fec, None, "no manifest yet", "confidential")
         self.assertIsNone(s.level)
-        self.assertEqual(s.problem, "Countersign's suggestion needs the dbt manifest: no manifest yet")
+        self.assertEqual(s.problem, "Counterscribe's suggestion needs the dbt manifest: no manifest yet")
 
     # ---- every source of a table counts, not only the first (L1)
     SQL = 'Sql.Database("sql.contoso.example", "SalesDW")'
@@ -214,7 +214,7 @@ class Levels(unittest.TestCase):
 
     def test_below_the_suggestion_needs_a_reason(self):
         lv = self.level(self.CONF, sensitivity="internal")
-        self.assertEqual(lv.problem, "the model's level internal is below Countersign's suggestion confidential (basis): "
+        self.assertEqual(lv.problem, "the model's level internal is below Counterscribe's suggestion confidential (basis): "
                                      "add lowered_because to the model's entry in organization.yml, or raise the level")
         lv = self.level(self.CONF, sensitivity="internal", lowered_because=REASON)
         self.assertIsNone(lv.problem)

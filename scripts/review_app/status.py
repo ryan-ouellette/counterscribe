@@ -14,6 +14,7 @@ from __future__ import annotations
 import streamlit as st
 
 from countersign_core import ledger, rules
+from countersign_core.product import NAME as PRODUCT
 from countersign_core.status import build_status, generated_at
 
 
@@ -78,7 +79,7 @@ def _ledger(status) -> None:
     st.markdown("**Catalog entries**")
     for line in [*status.catalog_entries, status.last_catalog_write]:
         (st.warning if "ot checked: " in line or "not checked" in line else st.write)(line)
-    st.caption("What a person signed for the catalog's own fields. Only \"signed and in the catalog\" counts, and Countersign never sets a "
+    st.caption(f"What a person signed for the catalog's own fields. Only \"signed and in the catalog\" counts, and {PRODUCT} never sets a "
                "status there.")
 
 
@@ -271,7 +272,7 @@ def _safety(status) -> None:
 
 
 def render() -> None:
-    st.title("Countersign status")
+    st.title(f"{PRODUCT} status")
     st.button("Refresh", help="Read everything again. Changes nothing.")   # any click reruns the page
     status = build_status()
     st.caption(f"Signing as: {status.who.label}")

@@ -1,10 +1,10 @@
-# Countersign
+# Counterscribe
 
-**If it isn't signed, it doesn't count.**
+**Data worth signing.**
 
-Countersign governs the metadata around a semantic layer: the definitions, descriptions, synonyms, lineage and
+Counterscribe governs the metadata around a semantic layer: the definitions, descriptions, synonyms, lineage and
 sign-offs that tell people and AI what a number means. AI drafts that metadata, a named person signs it, and only
-signed metadata counts. Countersign never touches the data itself.
+signed metadata counts. Counterscribe never touches the data itself.
 
 This repository is the reference implementation, built on public FEC campaign finance data (independent
 expenditures, 2024 cycle) with dbt, MetricFlow and DuckDB.
@@ -38,7 +38,7 @@ flowchart LR
 - **One AI gateway.** Every exchange with a model goes through `scripts/ai_gateway.py`, which calls only the
   providers the organization allows, withholds content above each audience's sensitivity ceiling, blocks
   sensitive-looking text and logs what was shared. A safety check fails the build if anything else reaches a model.
-- **Metadata only.** Countersign reads and writes definitions, never data rows. Numbers always come from queries,
+- **Metadata only.** Counterscribe reads and writes definitions, never data rows. Numbers always come from queries,
   never from AI.
 - **The AI never signs.** No AI-facing tool can apply, certify, sign or revoke. Only people listed in
   `governance/signers.yml` can sign.
@@ -57,7 +57,7 @@ flowchart LR
   2026).
 - **By a person.** AI drafts, but nothing counts until a named person has reviewed and signed it.
 
-**A mistake caught along the way.** Countersign is built with Claude Code, and I direct and check its work. When I moved
+**A mistake caught along the way.** Counterscribe is built with Claude Code, and I direct and check its work. When I moved
 the catalog checks from a made-up test catalog to a real OpenMetadata install, the first run was still pointed at the
 made-up one, because the setting hadn't been switched. Two safeguards showed it: every run names its source on the first
 line, and the live read refused to start. I switched the setting and ran it again, and the setup guide now says to check
@@ -108,7 +108,7 @@ A working personal project in active development, not yet in production.
 - MCP server: AI agents can read governed definitions and submit drafts, but can never sign.
 - Read-only Power BI scans of row-level security, connections, workspaces, reports and tenant settings, tested on a live
   trial tenant ([service rules](docs/service_rules.md)).
-- Power BI descriptions end to end: AI drafts, a person signs, and Countersign writes them to the model files with a
+- Power BI descriptions end to end: AI drafts, a person signs, and Counterscribe writes them to the model files with a
   preview and backup. All 47 in the demo model are signed ([model drafting](docs/model_drafting.md)).
 - Lineage from each Power BI table back to its source, through dbt and load records, with every gap named, and
   what uses each model: measures, report pages, reports, dashboards and apps, with what a broken table puts at risk
@@ -117,9 +117,9 @@ A working personal project in active development, not yet in production.
 
   ![The FEC demo model, from the original source to what uses each table](docs/lineage/fec_lineage.svg)
 - Catalog checks that compare a data catalog with the Power BI models ([catalog checks](docs/catalog_checks.md)).
-- Metric links: a person signs which catalog metric a Power BI measure is, and Countersign writes that link into the
+- Metric links: a person signs which catalog metric a Power BI measure is, and Counterscribe writes that link into the
   model ([metric links](docs/metric_links.md)).
-- Catalog writes: only signed values, with a preview and backup. Countersign can also create a new catalog metric from a
+- Catalog writes: only signed values, with a preview and backup. Counterscribe can also create a new catalog metric from a
   Power BI measure ([catalog writes](docs/catalog_writes.md)). The catalog features are tested on a local OpenMetadata
   install.
 

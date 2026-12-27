@@ -165,7 +165,7 @@
       "subject": "fec",
       "status": "failed",
       "reasons": [
-        "5 business-metric measures, no table with a METRIC_ID column. Countersign never adds one: the model's developer does (docs/catalog_checks.md)"
+        "5 business-metric measures, no table with a METRIC_ID column. Counterscribe never adds one: the model's developer does (docs/catalog_checks.md)"
       ],
       "notes": []
     },
@@ -466,7 +466,7 @@
       "subject": "contoso-finance",
       "status": "failed",
       "reasons": [
-        "the catalog's record lists 2 metrics but no table with a METRIC_ID column. Countersign never adds one: the model's developer does (docs/catalog_checks.md)"
+        "the catalog's record lists 2 metrics but no table with a METRIC_ID column. Counterscribe never adds one: the model's developer does (docs/catalog_checks.md)"
       ],
       "notes": []
     },
@@ -486,7 +486,7 @@
       "subject": "fec-archive",
       "status": "failed",
       "reasons": [
-        "the catalog's record lists 1 metric but no table with a METRIC_ID column. Countersign never adds one: the model's developer does (docs/catalog_checks.md)"
+        "the catalog's record lists 1 metric but no table with a METRIC_ID column. Counterscribe never adds one: the model's developer does (docs/catalog_checks.md)"
       ],
       "notes": []
     },

@@ -1,4 +1,4 @@
-r"""Countersign as an MCP server: AI agents reach the semantic layer only through these tools.
+r"""Counterscribe as an MCP server: AI agents reach the semantic layer only through these tools.
 
 Any MCP client (Claude Desktop, VS Code with Copilot, and others) can connect. The agent can read
 governed definitions and draft new metrics, but it can never apply or certify anything: a person
@@ -9,7 +9,7 @@ Every answer passes through the AI gateway (scripts/ai_gateway.py) on its way ou
 the audit log.
 Submitted drafts are scanned on the way in, too.
 
-An agent isn't a model provider Countersign calls: adapters.ai_providers in governance/organization.yml
+An agent isn't a model provider Counterscribe calls: adapters.ai_providers in governance/organization.yml
 doesn't apply here (it covers draft_metric.py's own model calls). The mcp_agent ceiling does. This server never
 calls Gateway.send().
 
@@ -54,7 +54,7 @@ GOVERNED_TOOLS: set[str] = set()
 server = MCPServer(
     name="countersign",
     instructions=(
-        "Countersign governs a semantic layer: metric definitions that a named person has reviewed and signed. "
+        f"{core.PRODUCT} governs a semantic layer: metric definitions that a named person has reviewed and signed. "
         "Use list_metrics and get_metric to learn what is defined and whether it is certified. Only certified "
         "metrics may be used to answer questions, and numbers always come from queries, never from you. "
         "To propose a new metric, call get_draft_context, write the draft in the format it shows, citing only "
@@ -67,7 +67,7 @@ server = MCPServer(
 
 # ---------------------------------------------------------------- the only way to add a tool
 
-def _status(text: str, sensitivity: str = "public", label: str = "Countersign") -> Item:
+def _status(text: str, sensitivity: str = "public", label: str = core.PRODUCT) -> Item:
     return Item("status", text, "countersign", sensitivity, label)
 
 
@@ -77,9 +77,9 @@ def _render(released: list[Item], withheld: list[dict]) -> str:
         counts: dict[str, int] = {}
         for w in withheld:
             counts[w["reason"]] = counts.get(w["reason"], 0) + 1
-        text += "\n## Withheld by Countersign's AI gateway\n" + "\n".join(
+        text += f"\n## Withheld by {core.PRODUCT}'s AI gateway\n" + "\n".join(
             f"- {n} item{'s' if n != 1 else ''}: {reason}" for reason, n in counts.items())
-        text += "\n(The full list is in Countersign's audit log on the owner's machine.)\n"
+        text += f"\n(The full list is in {core.PRODUCT}'s audit log on the owner's machine.)\n"
     return text
 
 
@@ -98,15 +98,15 @@ def governed_tool(name: str, description: str, read_only: bool = True):
                 gateway = Gateway()
             except SettingsError as e:                # a bad policy: nothing is released, the owner sees why
                 print(e, file=sys.stderr)
-                return "Countersign's settings have a problem; the owner can see it in the server log."
+                return f"{core.PRODUCT}'s settings have a problem; the owner can see it in the server log."
             try:
                 with contextlib.redirect_stdout(sys.stderr):  # stdout carries the MCP protocol
                     items = fn(**kwargs)
             except DraftError as e:
-                items = [_status(f"Countersign could not do that: {e}")]
+                items = [_status(f"{core.PRODUCT} could not do that: {e}")]
             except Exception as e:  # noqa: BLE001
                 traceback.print_exc(file=sys.stderr)
-                items = [_status(f"Countersign hit an error ({e.__class__.__name__}). "
+                items = [_status(f"{core.PRODUCT} hit an error ({e.__class__.__name__}). "
                                  "The owner can see the details in the server log.")]
             released, withheld = gateway.release(AUDIENCE, items, purpose=f"mcp:{name}")
             return _render(released, withheld)
@@ -215,7 +215,7 @@ def get_draft_context(request: str, context: str = "") -> list[Item]:
 
 
 @governed_tool("submit_metric_draft", "Submit a drafted metric (YAML, as described by get_draft_context) with the "
-               "same request and context. Countersign checks it, sets the governance fields itself, and saves it "
+               f"same request and context. {core.PRODUCT} checks it, sets the governance fields itself, and saves it "
                "uncertified for a person to review. Nothing is applied or certified.", read_only=False)
 def submit_metric_draft(yaml_text: str, request: str, context: str = "") -> list[Item]:
     gateway, layer, evidence, items = _draft_inputs(request, context)
@@ -237,7 +237,7 @@ def submit_metric_draft(yaml_text: str, request: str, context: str = "") -> list
                  + ". It cannot be applied or certified through this connection.")
     return [_status("\n".join(lines), level, "Result"),
             Item("definition", metric_to_yaml(result["metric"]), f"draft:{result['metric']['name']}",
-                 level, "Draft as saved (with the governance fields Countersign set)")]
+                 level, f"Draft as saved (with the governance fields {core.PRODUCT} set)")]
 
 
 if __name__ == "__main__":

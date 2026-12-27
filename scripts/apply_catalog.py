@@ -1,5 +1,5 @@
 """Write signed catalog entries into the catalog, make signed new metrics, or undo a write (Connectors C8d). A person's tool: it loads
-no AI and can't sign, and only a person runs a real write. Only signed fields change; Countersign never sets a status and never deletes a
+no AI and can't sign, and only a person runs a real write. Only signed fields change; Counterscribe never sets a status and never deletes a
 metric. When the catalog calls a new metric approved by itself, that is a problem to settle by hand, never an approval.
 
 Usage (from the project root, with the virtual environment active):
@@ -32,6 +32,7 @@ from countersign_core import catalog_default, catalog_openmetadata_write as shap
 from countersign_core.catalog import config_for
 from countersign_core.catalog_store import _when
 from countersign_core.ledger import LedgerError
+from countersign_core.product import NAME as PRODUCT
 from countersign_core.project import Project
 from countersign_core.settings import SettingsError, load_setting
 
@@ -134,7 +135,7 @@ def show(plan: cw.Plan, write: bool, now: dt.datetime) -> None:
         print(f"\n{changed + '; ' + new if plan.creates and plan.metrics else new if plan.creates else changed}."
               + ("" if plan.undo else f" Already right: {counted(plan.already, 'field')}.") + f" Left out: {len(plan.left_out)}{words}."
               + (f" {plan.over_limit} more not in this run (--limit)." if plan.over_limit else ""))
-        print("Status: Countersign never sets one. Workflow approval is up to the catalog.")
+        print(f"Status: {PRODUCT} never sets one. Workflow approval is up to the catalog.")
         if plan.creates:
             print("The catalog chooses a new metric's status. If it calls it approved, nobody signed that off.")
     for p in plan.problems:
@@ -187,7 +188,7 @@ def _show_made(plan: cw.Plan, d: cw.Done) -> None:
         line += f" Status: {d.statuses[1]}, given by the catalog."
     print(line + (f" ({d.why})" if d.why else ""))
     if d.problem:
-        print(f"PROBLEM: {d.problem}. Countersign never sets a status: {catalog_default.NEXT}.")
+        print(f"PROBLEM: {d.problem}. {PRODUCT} never sets a status: {catalog_default.NEXT}.")
 
 
 def show_result(plan: cw.Plan, result: cw.Outcome) -> None:
@@ -212,7 +213,7 @@ def show_result(plan: cw.Plan, result: cw.Outcome) -> None:
         return
     waiting = [d.change.label.split(" ")[0] for d in changed if d.result == cw.WRITTEN and not d.made and d.change.saved.get("meaning") != "accepted"]
     if waiting:
-        print(f"Submit for approval in the catalog by hand: {', '.join(waiting)}. Countersign never sets a status.")
+        print(f"Submit for approval in the catalog by hand: {', '.join(waiting)}. {PRODUCT} never sets a status.")
     print_endings(plan.project)
     print("Read the catalog again: python scripts\\scan_catalog.py --read --live")
     if any(d.made for d in changed):

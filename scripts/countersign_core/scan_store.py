@@ -41,6 +41,7 @@ import time
 from pathlib import Path
 from typing import Iterable
 
+from .product import NAME as PRODUCT
 from .project import Project
 
 SCANS_DIR = Path("scans") / "service"
@@ -192,7 +193,7 @@ def run_lock(project: Project, where: Path = SCANS_DIR, what: str = "scan"):
             path.unlink(missing_ok=True)                  # left over from a crash
     else:
         raise ScanStoreError(f"couldn't take {project.rel(path)}; try again")
-    os.write(handle, f"a Countersign {what} is running\n".encode("utf-8"))
+    os.write(handle, f"a {PRODUCT} {what} is running\n".encode("utf-8"))
     os.close(handle)
     try:
         yield

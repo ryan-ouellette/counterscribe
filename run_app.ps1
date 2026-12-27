@@ -1,5 +1,5 @@
 <#
-  Starts the Countersign review app on this machine only.
+  Starts the Counterscribe review app on this machine only.
 
       powershell -ExecutionPolicy Bypass -File .\run_app.ps1
 
@@ -18,5 +18,5 @@ $env:PYTHONUTF8 = "1"
 $streamlit = Join-Path $PSScriptRoot ".venv\Scripts\streamlit.exe"
 if (-not (Test-Path $streamlit)) { throw "Streamlit is not installed in .venv. Run setup.ps1 first." }
 
-Write-Host "Countersign review app: open http://127.0.0.1:8501 (Ctrl+C to stop)" -ForegroundColor Cyan
+Write-Host "Counterscribe review app: open http://127.0.0.1:8501 (Ctrl+C to stop)" -ForegroundColor Cyan
 & $streamlit run scripts\review_app\app.py --server.address 127.0.0.1 --server.port 8501 --browser.gatherUsageStats false --server.headless true --client.toolbarMode minimal

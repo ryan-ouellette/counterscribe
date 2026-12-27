@@ -3,7 +3,7 @@
 A Power BI model has measures. A governance catalog has metrics. A **metric link** says "this measure is that catalog metric",
 and it counts only once the model's owner has signed it. This page explains how, for the person who signs.
 
-Countersign never changes a formula to make a link, never asks AI which metric a measure is, and never signs anything itself.
+Counterscribe never changes a formula to make a link, never asks AI which metric a measure is, and never signs anything itself.
 
 ## The two choices
 
@@ -14,7 +14,7 @@ Every measure is one of two things (R-057):
 | **Business metric** | the measure is a metric in the catalog. You name which one | `Candidates Targeted` is MET-0003 |
 | **Supporting measure** | the measure only helps other measures. It has no metric | `_Rows`, a hidden row count |
 
-Until you sign a choice, Countersign goes by a convention: a hidden measure, or one in a folder such as `Helpers`, is a supporting
+Until you sign a choice, Counterscribe goes by a convention: a hidden measure, or one in a folder such as `Helpers`, is a supporting
 measure, and every other one is a business metric. A signed choice always wins over the convention.
 
 ## Before the first link
@@ -47,7 +47,7 @@ The screen shows the measure's formula and description beside the metric's defin
 python scripts\sign.py sign --batch --kind link --model fec --signer <your signer ID>
 ```
 
-Countersign offers a metric only when its name is the same words as the measure's (capitals, spaces and underscores don't matter) and
+Counterscribe offers a metric only when its name is the same words as the measure's (capitals, spaces and underscores don't matter) and
 the catalog lists it for that model. No match, or two, means no offer: sign that measure on its own. Supporting measures by the
 convention are offered as supporting. You type `reviewed`, then the number of links.
 
@@ -86,7 +86,7 @@ python scripts\sign.py status --kind link
 | `LINK CHANGED IN MODEL` | the model now names something else than what you signed | find out who changed it. Sign again if they were right |
 | `LINK NOT SIGNED` | a note in the model that nobody signed | sign it, or take the note out |
 | `LINK REVOKED` | you withdrew it | nothing |
-| `LINK NOT CHECKED` | Countersign can't tell, and says why | do what the reason says |
+| `LINK NOT CHECKED` | Counterscribe can't tell, and says why | do what the reason says |
 
 Only `LINK SIGNED` counts. The last lines count the business measures that have no signed link.
 
@@ -95,7 +95,7 @@ no signed description. The catalog checks (`docs/catalog_checks.md`) look at the
 
 ## The metric ending
 
-Once a link is signed, Countersign can put one more line under the measure's signed description, so a report builder sees which metric
+Once a link is signed, Counterscribe can put one more line under the measure's signed description, so a report builder sees which metric
 it is:
 
 ```
@@ -104,7 +104,7 @@ Candidates that at least one group spent money to support or oppose.
 Metric: Candidates targeted (MET-0003)
 ```
 
-The last line is the **metric ending**. **You never sign it, and you never type it.** Countersign builds it from the signed link and
+The last line is the **metric ending**. **You never sign it, and you never type it.** Counterscribe builds it from the signed link and
 the metric's current name and ID in the catalog. You sign only the text above it. No AI is ever sent an ending.
 
 Because of that, a change of name in the catalog voids no signature. The ending is only out of date until the next write.
@@ -120,7 +120,7 @@ Because of that, a change of name in the catalog voids no signature. The ending 
 
 A description that ends like a metric ending is refused when you sign or draft it. Leave that line out.
 
-`catalog.ending` in `governance/organization.yml` is the wording: `"Metric: {name} ({id})"`. If you change it, endings Countersign
+`catalog.ending` in `governance/organization.yml` is the wording: `"Metric: {name} ({id})"`. If you change it, endings Counterscribe
 wrote before are out of date until the next write, and no signature is voided. An old-style ending someone typed by hand counts
 as part of their description.
 

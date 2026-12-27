@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Callable, Iterable
 
 from . import service_scan as scan
+from .product import NAME as PRODUCT
 
 OVERLAP = dt.timedelta(minutes=30)        # Microsoft: changes take up to 30 minutes to take effect
 TOO_OLD = scan.SINCE_OLDEST - dt.timedelta(hours=1)   # keep off Microsoft's 30-day edge
@@ -201,7 +202,7 @@ def run_changed(scanner, base: dict | None, options: dict[str, bool], filters: d
     server_now = getattr(scanner, "server_now", None)
     now = server_now() if server_now else None
     if now is None:
-        decision = Decision(FULL, "Microsoft's sign-in answer had no readable Date, so Countersign can't ask which "
+        decision = Decision(FULL, f"Microsoft's sign-in answer had no readable Date, so {PRODUCT} can't ask which "
                                   "workspaces changed without guessing the time; this is a full scan.")
     else:
         decision = decide(base, opts, full_every_hours, now)
@@ -276,7 +277,7 @@ def run_changed(scanner, base: dict | None, options: dict[str, bool], filters: d
         if missing:
             bits.append(f"{_plural(len(missing), 'workspace')} not scanned")
         parts["workspaces"] = {"status": scan.PARTIAL, "reason": "; ".join(bits) + "; the scan is incomplete"}
-    needs_full = (f"the scan result has a part Countersign can't merge yet ({', '.join(unmerged)})" if unmerged else None)
+    needs_full = (f"the scan result has a part {PRODUCT} can't merge yet ({', '.join(unmerged)})" if unmerged else None)
     if needs_full:
         parts["workspaces"] = {"status": scan.PARTIAL, "reason": needs_full + "; the scan is incomplete"}
 

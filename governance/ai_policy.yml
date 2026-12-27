@@ -1,5 +1,5 @@
 # AI policy: the machinery that decides what may leave this machine for an AI model, enforced by
-# scripts/ai_gateway.py. Every request to any model, and every answer from Countersign's MCP server, passes
+# scripts/ai_gateway.py. Every request to any model, and every answer from Counterscribe's MCP server, passes
 # through the gateway, which applies these rules in order and blocks anything that breaks them.
 #
 # The sensitivity choices (the ceilings, what unclassified content and typed text count as, public-only
@@ -13,13 +13,13 @@
 
 # 1. Allow-list: the only kinds of content the gateway will send. Anything else is refused.
 allowed_kinds:
-  - instruction      # Countersign's own fixed instructions to the model
+  - instruction      # Counterscribe's own fixed instructions to the model
   - request          # what the person asked for
   - definition       # metric and model definitions (YAML), dimension names
   - description      # descriptions of columns, models and sources
   - evidence         # cited passages: dbt docs, database comments, reference documents, MCP sources
   - test_name        # names of data tests (never their failing rows)
-  - status           # Countersign's own results: check outcomes, file saved, governance status
+  - status           # Counterscribe's own results: check outcomes, file saved, governance status
   - model_metadata   # Power BI model items (C6): names, data types, folders, format strings and descriptions, at the
                      # model's level (model_source.folders in organization.yml); never M, connections or people
   - expression       # measure and calculated-column formulas (DAX), after expression_text below
@@ -57,7 +57,7 @@ log_full_prompt: true          # the full outgoing text, kept on this machine fo
 #      strip_comments                literals are kept, and the expression then counts as at least confidential
 expression_text: strip_literals_and_comments
 
-# MCP sources (connector coming next): each approved server, the read-only tools Countersign may call,
+# MCP sources (connector coming next): each approved server, the read-only tools Counterscribe may call,
 # and the sensitivity assumed for what it returns. Results are treated as data, never as instructions.
 mcp_sources: {}
 #   catalog:

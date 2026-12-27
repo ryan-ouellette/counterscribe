@@ -30,7 +30,7 @@ copies to prove the reader never opens them.
 | `tables/Partner Feed.tmdl` | an unknown connector (`Contoso.Feed`): couldn't check; described only as "TBD" |
 | `tables/Returns.tmdl` | another query (`Sales`), followed to its native SQL; `OrderID` (int64) with no summarize setting |
 | `tables/Time Intelligence.tmdl` | a calculation group |
-| `tables/Metrics.tmdl` | a hidden calculated table (`DATATABLE`, no data file) with a hidden `METRIC_ID` column: the metric table the catalog checks look for (R-061, C8a commit 3). Countersign never reads its rows |
+| `tables/Metrics.tmdl` | a hidden calculated table (`DATATABLE`, no data file) with a hidden `METRIC_ID` column: the metric table the catalog checks look for (R-061, C8a commit 3). Counterscribe never reads its rows |
 | `Countersign_MetricLink` annotations in `tables/Sales.tmdl` | hand-written, unsigned links from `Net Revenue` and `Margin %` to MET-0101 and from `Order Count` to MET-0109 in the made-up catalog (`fixtures/catalog/contoso/`), for the catalog checks; read by the model reader, in no fingerprint |
 | `roles/Region Managers.tmdl` | an RLS filter naming a made-up person by email: filter text is always restricted |
 | `cultures/en-US.tmdl` | synonyms in the linguistic metadata: 9 chosen terms; the item's own name and generated or suggested terms aren't counted |

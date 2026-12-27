@@ -12,7 +12,7 @@ existed can be judged later, as of its own time.
     service.pipeline.users      each deployment pipeline has users, and (by default) every user is a group
     service.pipeline.stages     each assigned stage's workspace is in the scan of the same tenant
     service.app.users           each app's users are groups (guests always fail); its workspace is in the scan
-    service.security_groups     reserved: always not checked (needs Microsoft Graph, which Countersign doesn't use)
+    service.security_groups     reserved: always not checked (needs Microsoft Graph, which Counterscribe doesn't use)
 
 Connections and gateways are only those shared with the scanner: Microsoft returns nothing else, and nothing here
 counts what it can't see as passed. The stage and app rules look workspaces up in a scan of the same tenant (tenant_key):
@@ -38,6 +38,7 @@ from . import scan_changed
 from . import scan_store
 from . import source_key
 from . import tenant_capture
+from .product import NAME as PRODUCT
 from .project import Project
 from .rules import Result
 from .service_scan import IdentityPatterns
@@ -60,7 +61,7 @@ UNDER = {"connections": "(connections)", "gateways": "(gateways)", "capacities":
          "pipelines": "(pipelines)", "app_users": "(apps)"}
 KIND = {"connections": "connection", "gateways": "gateway", "capacities": "capacity", "pipelines": "pipeline",
         "app_users": "app"}
-SECURITY_GROUPS_REASON = ("needs directory access (Microsoft Graph with admin consent, which Countersign doesn't use): "
+SECURITY_GROUPS_REASON = (f"needs directory access (Microsoft Graph with admin consent, which {PRODUCT} doesn't use): "
                           "reserved, not built")
 NAME_HIDDEN = "(name not shown: a person is inside it)"
 NO_NAME = "(no name)"
@@ -295,7 +296,7 @@ def judge_gateway(g: Mapping, book: CaptureBook) -> Judged:
     if kind in VIRTUAL_TYPES:
         return rules.passed(), [], [], []
     if kind != CLUSTER_TYPE:
-        return rules.not_checked(f"gateway type {_word(g.get('type'))} isn't one Countersign judges"), \
+        return rules.not_checked(f"gateway type {_word(g.get('type'))} isn't one {PRODUCT} judges"), \
             ["unknown_type"], [], []
     members = g.get("numberOfMemberGateways")
     if isinstance(members, bool) or not isinstance(members, int):
@@ -312,7 +313,7 @@ def judge_capacity_state(c: Mapping, _book: CaptureBook) -> Judged:
         return rules.passed(), [], [], []
     if state.lower() in FAILING_STATES:
         return rules.failed(f"state {state}"), ["state_" + state.lower()], [], []
-    return rules.not_checked(f"state {_word(c.get('state'))} isn't one Countersign judges"), ["state_not_judged"], [], []
+    return rules.not_checked(f"state {_word(c.get('state'))} isn't one {PRODUCT} judges"), ["state_not_judged"], [], []
 
 
 def judge_capacity_admins(c: Mapping, book: CaptureBook) -> Judged:

@@ -1,10 +1,10 @@
 # Set up a Power BI trial tenant for the Service scan
 
-A checklist for connecting Countersign's read-only Power BI Service scan (`adapters.service_scanner:
+A checklist for connecting Counterscribe's read-only Power BI Service scan (`adapters.service_scanner:
 powerbi_admin_api`) to a trial tenant. Follow it on the day the trial starts. Names here are examples; use your own.
 Microsoft's pages were checked on 2026-12-04; if a screen looks different, the linked page is the authority.
 
-Countersign only reads metadata through Microsoft's admin scanner APIs. It never reads data rows, never writes to
+Counterscribe only reads metadata through Microsoft's admin scanner APIs. It never reads data rows, never writes to
 Power BI, needs no capacity and no workspace role, and sends nothing from a scan to AI.
 
 ## 1. Before you start
@@ -49,7 +49,7 @@ POWERBI_CLIENT_ID=<Application (client) ID>
 POWERBI_CLIENT_SECRET=<the secret value>
 ```
 
-Countersign reads these three keys from `.env` only, never from environment variables, and never prints them. If
+Counterscribe reads these three keys from `.env` only, never from environment variables, and never prints them. If
 one is missing or empty, the scan stops before any call and names the key.
 
 ## 7. Turn on the tenant settings
@@ -61,7 +61,7 @@ administrator):
   → Apply.
 - **Enhance admin APIs responses with detailed metadata**: Enabled (tables, columns, measures).
 - **Enhance admin APIs responses with DAX and mashup expressions**: Enabled (needs the previous one).
-- Leave **Service principals can access admin APIs used for updates** off. Countersign never writes.
+- Leave **Service principals can access admin APIs used for updates** off. Counterscribe never writes.
 
 For the tenant capture (9g, Connectors C4b) there is one more, under **Developer settings**: **Service principals can
 call Fabric public APIs**. Microsoft turns it on by default for new tenants. If it is already on for the whole
@@ -77,7 +77,7 @@ about 20 minutes (one data point, not a promise).
 
 Refresh or republish each test semantic model once, and open a report on any DirectQuery model. Otherwise they come
 back without tables. Real-time datasets, models with object-level security, Analysis Services live connections and
-Excel full-fidelity datasets aren't supported and come back with a `schemaRetrievalError`; Countersign records
+Excel full-fidelity datasets aren't supported and come back with a `schemaRetrievalError`; Counterscribe records
 Microsoft's reason. [Run metadata scanning](https://learn.microsoft.com/en-us/fabric/governance/metadata-scanning-run)
 
 - Put test content in the shared workspace, never My workspace: the scan skips personal workspaces. Microsoft's
@@ -122,7 +122,7 @@ The pipeline (`run_pipeline.ps1`) never scans a real tenant: with this adapter i
 ## 9b. Check a scan for people inside text
 
 A file uploaded in the browser lives in the uploader's OneDrive, so their username sits inside the data source's
-URL and the table's query (`/personal/<user>/`). Countersign restricts any value like that as a whole (Connectors
+URL and the table's query (`/personal/<user>/`). Counterscribe restricts any value like that as a whole (Connectors
 C1c). To see what it finds in a saved scan without printing anything from it:
 
 ```powershell
@@ -167,7 +167,7 @@ whether it is in both, only the real scan or only the fixture, its type and how 
 distinct keys. Then it compares Microsoft's answers with the recorded responses: a scan from before C2 kept call counts
 only; live runs from C2 on also record status codes, header names and body field types (never a value).
 
-Paste the output into a Countersign session; the fixture is then corrected with made-up values in the real shape. If a
+Paste the output into a Counterscribe session; the fixture is then corrected with made-up values in the real shape. If a
 line shows `(unlisted key)`, you can look the field up in your own scan file and say its name: it is Microsoft's field
 name, not tenant data. Don't paste anything from the scan file itself.
 
@@ -218,7 +218,7 @@ Do these before about Jan 3 (the trial ends about Jan 5, the secret about Jan 7)
 6. **Test 3, an access change.** Create an **empty test security group** in the trial tenant (never the scanner's own
    group, never a person) and give it Viewer access to one shared workspace. Wait 30 minutes, run `--changed --live`,
    and note whether it says 0 or 1 changed. Then remove the group's access and delete the group.
-7. Run the structure check (section 9c) and paste its output into a Countersign session:
+7. Run the structure check (section 9c) and paste its output into a Counterscribe session:
 
    ```powershell
    .\.venv\Scripts\python.exe scripts\scan_service.py --compare-fixture
@@ -232,7 +232,7 @@ Paste only the summary lines (kind, changes, counts, calls). They hold no names,
 ## 9e. Service rules (RLS)
 
 The four row-level security rules (`docs/service_rules.md`) run on the newest saved scan. Every command below prints
-counts, statuses, rule IDs and workspace and model names only. Run them yourself; Countersign never runs them on a
+counts, statuses, rule IDs and workspace and model names only. Run them yourself; Counterscribe never runs them on a
 real tenant, and the pipeline skips them when the adapter is `powerbi_admin_api`.
 
 **a) As the tenant is (2 models, no roles, no labels).**
@@ -295,7 +295,7 @@ owning-team lines; `git status` should show `organization.yml` unchanged.
 
 The data source, workspace and report rules (`docs/service_rules.md`) run on the same saved scan as the RLS rules,
 with no new Microsoft call. Every command below prints counts, statuses, rule IDs and workspace, model, report and data
-source names (servers and hosts only, never a path). Run them yourself; Countersign never runs them on a real tenant.
+source names (servers and hosts only, never a path). Run them yourself; Counterscribe never runs them on a real tenant.
 
 **a) As the tenant is.**
 

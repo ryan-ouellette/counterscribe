@@ -2,12 +2,12 @@
 
 Pure functions from the same changes the OpenMetadata writer gets (catalog_writes.MetricChange and NewMetric) to a method, a path and a
 body. **Nothing sends them.** No Collibra address, client or token exists in this repo, and only the tests load this module.
-The shapes are Collibra's REST 2.0 as Countersign understands it, checked against made-up answers, not against a Collibra.
+The shapes are Collibra's REST 2.0 as Counterscribe understands it, checked against made-up answers, not against a Collibra.
 
     changed_fields(change, ids, pages)    a field that was empty: POST an attribute; one that had a value: PATCH that attribute
     new_metric(new, ids)                  POST an asset, with no status
     new_metric_fields(asset, new, ids)    then its fields, once Collibra answered with the asset's ID
-    submit(asset, ids)                    start the approval workflow. Countersign never approves anything
+    submit(asset, ids)                    start the approval workflow. Counterscribe never approves anything
     not_built(kind)                       owners, statuses and lineage are named, and refused
 """
 
@@ -60,7 +60,7 @@ def changed_fields(change: Any, ids: Ids, pages: Iterable[Mapping[str, Any]]) ->
     pages, calls = list(pages), []
     for c in change.changes:
         if c.attribute in NAMES:
-            raise CannotSend(f"{c.attribute}: Countersign never renames a metric")
+            raise CannotSend(f"{c.attribute}: a write never renames a metric")
         if not c.after:
             raise CannotSend(f"{c.attribute} would be emptied")
         type_id, held = _type_of(c.field, ids), _held(pages, change.metric, c.field)

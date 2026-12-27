@@ -334,7 +334,7 @@ class PolicyTest(unittest.TestCase):
         self.assertIn("Nothing was sent.", str(stopped.exception.code))
         with mock.patch("sys.stderr"):
             answer = mcp_server.list_metrics()
-        self.assertEqual(answer, "Countersign's settings have a problem; the owner can see it in the server log.")
+        self.assertEqual(answer, "Counterscribe's settings have a problem; the owner can see it in the server log.")
 
 
 if __name__ == "__main__":

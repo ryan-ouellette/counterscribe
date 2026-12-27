@@ -1,6 +1,6 @@
 # Power BI model checks
 
-Countersign checks the metadata of a Power BI semantic model saved as a PBIP project (the TMDL text format): the
+Counterscribe checks the metadata of a Power BI semantic model saved as a PBIP project (the TMDL text format): the
 descriptions, the summarize setting of ID and year columns, and where each table's data comes from. It reads the model
 files on disk. It never opens the model's data (the `.pbi/` folder), never calls Power BI or any other service, never
 changes the model, and sends nothing to AI. Results never go to the sign-off ledger. This page explains each check for
@@ -12,7 +12,7 @@ a Power BI developer or admin.
 
 Which models are checked comes only from `governance/organization.yml` (`adapters.model_source: pbip_folder` and
 `model_source.folders`). Each result is **passed**, **failed**, **not checked** or **nothing to check**. Not checked
-means Countersign couldn't tell, and it never counts as passed. Nothing to check means the item has nothing for the
+means Counterscribe couldn't tell, and it never counts as passed. Nothing to check means the item has nothing for the
 check to look at (a hidden column needs no description; a text ID column can't be summed) and is left out of the
 counts. Results are saved in the git-ignored `scans/model/` when they change (`model_source.keep_runs` files are kept)
 and shown on the review app's Status screen.
@@ -25,14 +25,14 @@ Descriptions that fail can be drafted by an AI, for a person to review: a separa
 leave the machine (`docs/model_drafting.md`). Once signed, they can be written into the model files with `scripts/apply_model.py` (the same page).
 Running the checks never sends or writes anything.
 
-A measure's description is judged without its metric ending, the last line Countersign adds from a signed metric link
+A measure's description is judged without its metric ending, the last line Counterscribe adds from a signed metric link
 (`docs/metric_links.md`), so the ending can't help a short description pass.
 
 ## The checks
 
 | Check | Requirement | What it looks at |
 |---|---|---|
-| `model.read` | R-047 | every allow-listed file was read and understood. A file Countersign can't read (a line it can't place, a file too big, a link) makes this not checked, with the file and line |
+| `model.read` | R-047 | every allow-listed file was read and understood. A file Counterscribe can't read (a line it can't place, a file too big, a link) makes this not checked, with the file and line |
 | `model.table.description` | R-047 | each visible table has a description of at least 30 characters (`rubric.yml`, `power_bi_tables`) that says something |
 | `model.column.description` | R-047 | each visible column, at least 20 characters (`power_bi_columns`) |
 | `model.measure.description` | R-047, R-057 | each measure. A business metric needs 60 characters, like a dbt metric: what is counted and what is excluded (`power_bi_measures`). A supporting measure needs only `supporting_min_length` |
@@ -73,7 +73,7 @@ which is why this check reads the model files.
 
 ### Each table's own source
 
-Countersign reads each table's partition (the M query, or DAX for a calculated table) and works out where its data
+Counterscribe reads each table's partition (the M query, or DAX for a calculated table) and works out where its data
 comes from, following references to other queries up to `lineage.max_reference_depth` levels:
 
 | Source | Result |

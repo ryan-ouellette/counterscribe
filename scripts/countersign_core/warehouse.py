@@ -25,11 +25,13 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping
 
+from .product import NAME as PRODUCT
 from .warehouse_sql import BUILDERS, DATABASES, DEPENDENCIES, LOADS, OBJECTS, SYNONYMS, WRITES
 
 PRESENT, PARTIAL, MISSING = "present", "partial", "missing"
 TABLE, VIEW, FUNCTION, PROCEDURE, SYNONYM = "table", "view", "function", "procedure", "synonym"
-DYNAMIC, EXTERNAL, OTHER = "dynamic table", "external table", "object of a kind Countersign doesn't know"
+DYNAMIC, EXTERNAL, OTHER = "dynamic table", "external table", f"object of a kind {PRODUCT} doesn't know"
+_BEFORE_RENAME = "a kind Countersign doesn't know"      # in reads saved before the product was renamed
 BUILT_FROM = (VIEW, FUNCTION, SYNONYM, DYNAMIC)      # kinds whose sources the warehouse records
 COUNTED = (TABLE, VIEW, DYNAMIC, EXTERNAL)                              # what "how many tables" means
 READER_NAMES = {"sqlserver": "SQL Server", "snowflake": "Snowflake"}
@@ -212,7 +214,7 @@ class WarehouseRead:
         return f"exported by an admin on {when}" if self.how == EXPORTED else f"made up, as of {when}"
 
     def caution(self) -> str:
-        return ("The files passed Countersign's checks. Countersign didn't run the SQL itself, and can't tell whether a file was "
+        return (f"The files passed {PRODUCT}'s checks. {PRODUCT} didn't run the SQL itself, and can't tell whether a file was "
                 "edited") if self.how == EXPORTED else ""
 
     def window_line(self) -> str:
@@ -237,15 +239,15 @@ class WarehouseRead:
                 "the warehouse doesn't say what kind of database it is in"
         if self.unplaced:
             return f"{self.unplaced} line{'' if self.unplaced == 1 else 's'} of the history name{'s' if self.unplaced == 1 else ''} no " \
-                   "table Countersign can read, and one could be this table's"
+                   f"table {PRODUCT} can read, and one could be this table's"
         if w is None or created is None or altered is None:
             return "the warehouse doesn't say when it was made or changed"
         if (created if written else altered) > w[1] + HISTORY_LAG - LOAD_LAG:
             return "it changed in the 2 days before the read, and a load can take that long to show"
         if not written and altered < w[0]:
-            return f"it was last changed before the history Countersign read ({self.window_line()})"
+            return f"it was last changed before the history {PRODUCT} read ({self.window_line()})"
         if not written and created < w[0]:
-            return f"it was made before the history Countersign read, which shows nothing that filled it ({self.window_line()})"
+            return f"it was made before the history {PRODUCT} read, which shows nothing that filled it ({self.window_line()})"
         return None
 
     # ---- possible builders
@@ -328,7 +330,9 @@ class WarehouseRead:
     def from_dict(cls, data: Mapping[str, Any]) -> "WarehouseRead":
         """Raises KeyError, TypeError or ValueError when it isn't in the form as_dict() writes."""
         def source(s: Mapping[str, Any]) -> Source:
-            return Source(s.get("database"), s.get("schema"), s["name"], s.get("server"), s.get("problem"), bool(s.get("personal")))
+            return Source(s.get("database"), s.get("schema"), s["name"], s.get("server"), now(s.get("problem")), bool(s.get("personal")))
+        def now(text: str | None) -> str | None:
+            return text and text.replace(_BEFORE_RENAME, f"a kind {PRODUCT} doesn't know")
         if data["reader"] not in PARTS or data["how"] not in (MADE_UP, EXPORTED):
             raise ValueError
         history = {} if data["reader"] != "snowflake" else {
@@ -339,7 +343,7 @@ class WarehouseRead:
             "unplaced": int(data["unplaced"]), "history_days": int(data["history_days"])}
         return cls(data["reader"], list(data["databases"]), str(data["read_at"]),
                    {d: {p: Part(x["state"], x.get("why")) for p, x in parts.items()} for d, parts in data["parts"].items()},
-                   {Name(d, s, n): k for d, s, n, k in data["objects"]},
+                   {Name(d, s, n): now(k) for d, s, n, k in data["objects"]},
                    {Name(*r["object"]): [source(s) for s in r["sources"]] for r in data["reads"]},
                    {Name(*b["table"]): [Name(*p) for p in b["procedures"]] for b in data["builders"]},
                    {d: (int(v[0]), int(v[1])) for d, v in data["procedures"].items()}, how=data["how"], newest=str(data["newest"]),

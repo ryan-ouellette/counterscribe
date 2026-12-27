@@ -22,6 +22,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Callable, Iterable
 
+from .product import NAME as PRODUCT
+
 PASSED = "passed"
 FAILED = "failed"
 NOT_CHECKED = "not checked"
@@ -157,7 +159,7 @@ class AccessReport:
         if access in self.missing:
             return self.missing[access]
         if access in NOT_BUILT_YET:
-            return f"needs {access.value}, which Countersign can't read yet"
+            return f"needs {access.value}, which {PRODUCT} can't read yet"
         return WHAT_TO_DO.get(access, f"needs {access.value}")
 
     def lacking(self, needs: Iterable[Access]) -> list[str]:

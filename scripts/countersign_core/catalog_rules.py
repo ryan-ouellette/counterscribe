@@ -23,7 +23,7 @@ Model checks, one line per model, measure or covered metric:
     catalog.coverage.one_metric_two_measures (R-060 4)  a metric is linked from one measure only
 Metric checks, one line per catalog metric:
     catalog.metric.status (R-052)                   its status is in catalog.statuses (a status not in it: not checked). A metric
-                                                    Countersign created that the catalog called approved by itself fails until a
+                                                    Counterscribe created that the catalog called approved by itself fails until a
                                                     saved read saw its status change (catalog_default.py)
     catalog.metric.required_attributes (R-059)      every required attribute is filled in (required_for_ratios: when its
                                                     calculation type is a ratio), from in progress on; candidates and
@@ -52,6 +52,7 @@ from typing import Any, Iterable, Mapping
 from . import catalog, catalog_default, catalog_entry, catalog_store, catalog_write_log, formula_fit, metric_link, rules
 from .catalog import missing_property_for
 from .catalog_openmetadata import case_words, coverage_gap
+from .product import NAME as PRODUCT
 from .project import Project
 from .rubric import check_rule, load_rubric
 from .settings import load_setting
@@ -232,7 +233,7 @@ def _model_findings(model, book, block: Mapping[str, Any], read: Mapping[str, An
             named = f" named {table_spec['name']}" if table_spec.get("name") else ""
             out.append(Finding(METRIC_TABLE, group, model.key, rules.FAILED,
                                [f"{len(business)} business-metric measures, no table{named} with a "
-                                f"{table_spec['id_column']} column. Countersign never adds one: the model's developer "
+                                f"{table_spec['id_column']} column. {PRODUCT} never adds one: the model's developer "
                                 "does (docs/catalog_checks.md)"]))
 
     shown = lambda m: f"{model.shown(m.table)}[{model.shown(m.name)}]"            # noqa: E731
@@ -451,7 +452,7 @@ def _model_shell(record: Mapping[str, Any], key: str, group: str, block: Mapping
     named = f" named {spec['name']}" if spec.get("name") else ""
     return Finding(MODEL_SHELL, group, key, rules.FAILED,
                    [f"the catalog's record lists {covered} metric{'' if covered == 1 else 's'} but no table{named} with "
-                    f"a {spec['id_column']} column. Countersign never adds one: the model's developer does "
+                    f"a {spec['id_column']} column. {PRODUCT} never adds one: the model's developer does "
                     "(docs/catalog_checks.md)"])
 
 
@@ -549,7 +550,7 @@ def _status_finding(metric: Mapping[str, Any], subject: str, unmapped: str | Non
         return Finding(STATUS, "metrics", subject, rules.NOT_CHECKED, [unmapped])
     status, meaning = metric.get("status"), metric.get("meaning")
     if log_problem and meaning == catalog_default.ACCEPTED:
-        return Finding(STATUS, "metrics", subject, rules.NOT_CHECKED, [f"whether Countersign created it can't be told: {log_problem}"])
+        return Finding(STATUS, "metrics", subject, rules.NOT_CHECKED, [f"whether {PRODUCT} created it can't be told: {log_problem}"])
     found = catalog_default.verdict(created, metric, block["statuses"])
     words = [catalog_default.words(found, status)] if found else []
     if found in (catalog_default.PROBLEM, catalog_default.NOT_KNOWN):

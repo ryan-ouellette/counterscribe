@@ -164,7 +164,7 @@ class NotChecked(ModelCopy):
     def test_model_bim_instead_of_tmdl(self):
         shutil.rmtree(self.folder / "definition")
         self.write("model.bim", "{}")
-        self.assertIn("model.bim (TMSL), which Countersign doesn't read", self.read().problem)
+        self.assertIn("model.bim (TMSL), which Counterscribe doesn't read", self.read().problem)
 
     def test_no_pbism(self):
         (self.folder / "definition.pbism").unlink()

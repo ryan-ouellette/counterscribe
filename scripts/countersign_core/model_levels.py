@@ -6,10 +6,10 @@ A model gets its level from its entry in model_source.folders (governance/organi
     - folder: "powerbi/FEC.SemanticModel"
       sensitivity: public                           the level of the model's own metadata (names, types, folders,
                                                     format strings, descriptions, stripped DAX)
-      lowered_because: "..."                        needed only when the level is below Countersign's suggestion
+      lowered_because: "..."                        needed only when the level is below Counterscribe's suggestion
       owner: <signer ID>
 
-Countersign suggests a level from lineage (principle 3, R-004): the highest level among the dbt models the model's
+Counterscribe suggests a level from lineage (principle 3, R-004): the highest level among the dbt models the model's
 visible tables trace to (C5's link by name, the same sensitivity_of lookup the metric drafter uses). Every source of a
 table counts, not only the first (L1): a table that merges or appends queries takes the highest level of them all. A
 source that traces to no dbt model, or to an unclassified one, makes the suggestion at least unclassified_as, because
@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from . import settings as org
 from .dbt_state import dbt_access
 from .pbip_model import CALC_GROUP, CALCULATED_TABLE, Model, ReadPlan, Table
+from .product import NAME as PRODUCT
 from .project import Project
 from .rules import Access
 from .sensitivity import sensitivity_of
@@ -107,15 +108,15 @@ def _names(table: Table) -> list[str]:
 
 def suggest(model: Model, dbt_nodes: dict[str, dict] | None, dbt_problem: str | None,
             unclassified_as: str) -> Suggestion:
-    """Countersign's suggested level for a model's metadata, from the dbt models its tables trace to."""
+    """Counterscribe's suggested level for a model's metadata, from the dbt models its tables trace to."""
     if model.problem:
         return Suggestion(None, "the model couldn't be read", f"the model couldn't be read: {model.problem}")
     tables = [t for t in model.tables if not t.hidden and t.kind not in DERIVED_TABLE_KINDS]
     if not tables:
         return Suggestion(unclassified_as, "no visible table with its own source, so nothing says what the data is")
     if dbt_nodes is None and any(_names(t) and not t.source_restricted for t in tables):
-        return Suggestion(None, "its tables trace to sources Countersign can't look up",
-                          f"Countersign's suggestion needs the dbt manifest: {dbt_problem}")
+        return Suggestion(None, f"its tables trace to sources {PRODUCT} can't look up",
+                          f"{PRODUCT}'s suggestion needs the dbt manifest: {dbt_problem}")
     level, linked, untraced, partly, unclassified, levels_seen = LEVELS[0], set(), 0, 0, 0, set()
     for t in tables:
         nodes = {} if t.source_restricted or not dbt_nodes else {
@@ -160,10 +161,10 @@ def model_level(entry: dict, suggestion: Suggestion, unclassified_as: str) -> Mo
     if suggestion.level is None:
         if base["lowered_because"]:
             return ModelLevel(**base)
-        return ModelLevel(**base, problem=f"the model's level {level} can't be compared with Countersign's suggestion: "
+        return ModelLevel(**base, problem=f"the model's level {level} can't be compared with {PRODUCT}'s suggestion: "
                                           f"{suggestion.problem}")
     if LEVELS.index(level) < LEVELS.index(suggestion.level) and not base["lowered_because"]:
-        return ModelLevel(**base, problem=f"the model's level {level} is below Countersign's suggestion "
+        return ModelLevel(**base, problem=f"the model's level {level} is below {PRODUCT}'s suggestion "
                                           f"{suggestion.level} ({suggestion.basis}): add lowered_because to the "
                                           f"model's entry in organization.yml, or raise the level")
     return ModelLevel(**base)

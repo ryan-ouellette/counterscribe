@@ -177,8 +177,8 @@ class Refused(Files):
     def test_the_wrong_question(self):
         def ask(text):
             return lambda lines: [line.__setitem__(0, text) for line in lines[1:]]
-        self.refused("SQL Countersign prints now", self.changed(ws.OBJECTS, ask("objects:000000000000")))
-        self.refused("SQL Countersign prints now", self.files({**SQL, "read": {**SQL["read"], "max_rows": 5000}}))
+        self.refused("SQL Counterscribe prints now", self.changed(ws.OBJECTS, ask("objects:000000000000")))
+        self.refused("SQL Counterscribe prints now", self.files({**SQL, "read": {**SQL["read"], "max_rows": 5000}}))
         other = {**SQL, "name": "other-dw"}
         self.refused("another warehouse in settings", self.files(other), others=[other])
         self.refused("isn't in settings", {(p, "Else"): v for (p, _), v in self.files(answers={"Else": self.answers["DW"]}).items()})

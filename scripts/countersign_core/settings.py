@@ -6,7 +6,7 @@ raises SettingsError listing every problem at once; nothing falls back to a defa
 Two kinds of setting:
     toggles and adapters   claim behaviour, so they must hold their default or a built value. A known but
                            unbuilt choice (power_bi, azure_openai, ...) is refused as "not built yet", so the
-                           file never claims a protection Countersign doesn't give (decision N3).
+                           file never claims a protection Counterscribe doesn't give (decision N3).
     recorded only          conventions, retention and notices: validated, may be changed, used by nothing yet.
 
 Read by: scripts/check_settings.py, the safety checks, from step 4 the identity core (identity.py), which
@@ -41,6 +41,7 @@ import yaml
 
 from .ledger import ROLES
 from .metric_ending import template_problem
+from .product import NAME as PRODUCT
 from .project import Project
 
 SETTINGS_VERSION = 1
@@ -62,7 +63,7 @@ LATER = {
     "service_scanner": (),
     "model_source": ("repo_api", "powerbi_modeling_mcp"),
 }
-# Known ways in that Countersign must not use, with the reason (Connectors C5, docs/plans/model_pbip.md section 3).
+# Known ways in that Counterscribe must not use, with the reason (Connectors C5, docs/plans/model_pbip.md section 3).
 NOT_ALLOWED = {
     "model_source": {
         "fabric_definition": "not allowed: Fabric's Get Semantic Model Definition call needs read and write "
@@ -105,7 +106,7 @@ HIGHEST_CEILING = "confidential"           # restricted content never goes to AI
 UNCLASSIFIED_FLOOR = "confidential"        # content with no level counts as at least this (R-004)
 ALWAYS_PUBLIC_ONLY = ("gemini",)           # free tiers that may train on prompts: public content only, always
 SAMPLE_VALUE_LEVELS = ("public",)          # sample values may only ever go out for these levels
-MCP_AUDIENCES = ("mcp_agent",)             # any agent that calls Countersign's MCP server (R-094 comes later)
+MCP_AUDIENCES = ("mcp_agent",)             # any agent that calls Counterscribe's MCP server (R-094 comes later)
 SENSITIVITY_KEYS = ("max_sensitivity_sent", "unclassified_as", "user_input_as", "sample_values_allowed_for",
                     "public_only_providers", "audience_ceilings")
 _WORD = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,31}")
@@ -224,7 +225,7 @@ def _version(key: str, value: Any, _: Project) -> list[str]:
     if not _is_int(value):
         return [f"{key}: must be a whole number, found {_kind(value)}"]
     if value != SETTINGS_VERSION:
-        return [f"{key}: is {value}, but this version of Countersign reads settings_version {SETTINGS_VERSION}"]
+        return [f"{key}: is {value}, but this version of {PRODUCT} reads settings_version {SETTINGS_VERSION}"]
     return []
 
 
@@ -239,7 +240,7 @@ def _file(expected: Callable[[Project], Path]) -> Check:
             return [f"{key}: {value} does not exist"]
         wanted = project.rel(expected(project))
         if rel.as_posix() != wanted:
-            return [f"{key}: Countersign reads {wanted}; other paths aren't supported yet"]
+            return [f"{key}: {PRODUCT} reads {wanted}; other paths aren't supported yet"]
         return []
     return check
 
@@ -588,7 +589,7 @@ def _coverage_from(key: str, value: Any, project: Project | None) -> list[str]:
 
 
 def openmetadata_url_problem(value: Any) -> str | None:
-    """Why a base URL isn't one Countersign may reach, or None: http, localhost or 127.0.0.1, port 8585, nothing
+    """Why a base URL isn't one Counterscribe may reach, or None: http, localhost or 127.0.0.1, port 8585, nothing
     after the port. Never repeats the value (it may be anything)."""
     import urllib.parse
     if not isinstance(value, str) or not value.strip() or len(value) > 100:
@@ -601,7 +602,7 @@ def openmetadata_url_problem(value: Any) -> str | None:
     if parts.scheme != OPENMETADATA_SCHEME:
         return "must start with http:// (only this machine is allowed, so there is no https branch)"
     if parts.hostname not in OPENMETADATA_HOSTS or parts.username or parts.password:
-        return f"must name {' or '.join(OPENMETADATA_HOSTS)}: Countersign reads only an OpenMetadata on this machine"
+        return f"must name {' or '.join(OPENMETADATA_HOSTS)}: {PRODUCT} reads only an OpenMetadata on this machine"
     if port != OPENMETADATA_PORT:
         return f"must give port {OPENMETADATA_PORT}"
     if parts.path not in ("", "/") or parts.query or parts.fragment:
@@ -689,7 +690,7 @@ _SIGNER_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 
 def _model_entry_problems(where: str, entry: dict) -> list[str]:
     """The keys of a folder entry written as a map: its level for AI drafting (C6), the reason for a level below
-    Countersign's suggestion, and the model's owner. Whether the level is below the suggestion needs the model and the
+    Counterscribe's suggestion, and the model's owner. Whether the level is below the suggestion needs the model and the
     dbt manifest, so it is worked out where the level is used (countersign_core/model_levels.py), never here."""
     problems = []
     for k in entry:
@@ -709,7 +710,7 @@ def _model_entry_problems(where: str, entry: dict) -> list[str]:
             problems.append(f"{where}.lowered_because: only goes with a sensitivity level")
         elif not isinstance(reason, str) or len(reason.strip()) < 10:
             problems.append(f"{where}.lowered_because: must be a sentence saying why the level is below "
-                            f"Countersign's suggestion (at least 10 characters)")
+                            f"{PRODUCT}'s suggestion (at least 10 characters)")
         elif len(reason) > MAX_REASON_CHARS:
             problems.append(f"{where}.lowered_because: at most {MAX_REASON_CHARS} characters")
     if "owner" in entry and (not isinstance(entry["owner"], str) or not _SIGNER_ID.fullmatch(entry["owner"])):
@@ -732,7 +733,7 @@ def _model_folders(key: str, value: Any, _: Project | None) -> list[str]:
     reason), so a clone missing on one machine doesn't make the whole file invalid.
 
     An entry is a folder, or (from C6) a map with folder:, and optionally sensitivity: (the level of the model's
-    metadata for AI drafting), lowered_because: (needed when that level is below Countersign's suggestion) and
+    metadata for AI drafting), lowered_because: (needed when that level is below Counterscribe's suggestion) and
     owner: (the signer ID who signs the model's items)."""
     if not isinstance(value, list):
         return [f"{key}: must be a list of *{MODEL_FOLDER_SUFFIX} folders ([] for none), found {_kind(value)}"]
@@ -1606,7 +1607,7 @@ SHAPE: dict = {
         "declared_sources": Leaf(_declared_sources, "built; sources with no record behind them, each with an owning team"),
         "labels": Leaf(_source_labels, "built; your words for kinds of source; the first match wins"),
         "owners": Leaf(_lineage_owners, "built; the team or role to ask about a model or table; the first match wins"),
-        "consumers": Leaf(_consumers, "built; what uses a model that Countersign can't see, each with an owning team"),
+        "consumers": Leaf(_consumers, f"built; what uses a model that {PRODUCT} can't see, each with an owning team"),
         "decisions": {
             "enabled": Leaf(_flag, "built; an owner's signed decision about a lineage gap (R-099)"),
             "roles": {
@@ -1808,7 +1809,7 @@ SHAPE: dict = {
         },
         "security_groups": {
             "enabled": Leaf(_toggle_off("service.security_groups"), "not built: must stay false (needs Microsoft "
-                                                                    "Graph, which Countersign doesn't use)"),
+                                                                    f"Graph, which {PRODUCT} doesn't use)"),
         },
     },
     "toggles": {
@@ -1823,7 +1824,7 @@ SHAPE: dict = {
     "catalog": {
         "sensitivity": Leaf(_any_level, "built; the level of what the catalog holds (names, definitions); people are "
                                         "always restricted"),
-        "id": Leaf(_catalog_id, "built (C8c); this catalog's short name in Countersign. Signed metric links hold a hash of it, "
+        "id": Leaf(_catalog_id, f"built (C8c); this catalog's short name in {PRODUCT}. Signed metric links hold a hash of it, "
                                 "never the catalog's address, so changing it voids them. null: links can't be signed"),
         "fixture_shape": Leaf(_one_of(CATALOG_SHAPES), "built; which recorded shape the fixture catalog answers in"),
         "keep_runs": Leaf(_keep_runs, "built; saved catalog reads kept in scans/catalog/ per adapter and catalog"),
@@ -1833,7 +1834,7 @@ SHAPE: dict = {
             "attribute": Leaf(_optional_catalog_word, "built; the attribute holding the ID, when from is attribute"),
             "pattern": Leaf(_optional_regex, "built; an ID that doesn't match counts as no ID yet"),
         },
-        "ending": Leaf(_ending_template, "built (C8c); the last line Countersign writes under a linked measure's signed description. "
+        "ending": Leaf(_ending_template, f"built (C8c); the last line {PRODUCT} writes under a linked measure's signed description. "
                                          "Changing it makes every ending out of date, and voids no signature"),
         "status": {
             "from": Leaf(_one_of(STATUS_FROM), "built (C8b); native (the catalog's own status) or property"),
@@ -1995,7 +1996,7 @@ def load_setting(project: Project | None, dotted: str) -> Any:
     rule: Any = SHAPE
     value: Any = data
     for part in dotted.split("."):
-        rule = rule[part]                      # KeyError: not a setting Countersign knows (a coding error)
+        rule = rule[part]                      # KeyError: not a setting Counterscribe knows (a coding error)
         if not isinstance(value, dict) or part not in value:
             raise SettingsError(where, [f"{dotted}: missing"])
         value = value[part]

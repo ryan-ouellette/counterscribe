@@ -164,7 +164,7 @@
    "lineage": "Couldn't check",
    "status": "not checked",
    "reasons": [
-    "reached MART.OLD_PROMOTIONS in Stores cloud; it was last changed before the history Countersign read (history from 2026-09-21 to 2026-12-20 06:00 UTC)"
+    "reached MART.OLD_PROMOTIONS in Stores cloud; it was last changed before the history Counterscribe read (history from 2026-09-21 to 2026-12-20 06:00 UTC)"
    ],
    "notes": [],
    "sources": [

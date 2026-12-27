@@ -61,7 +61,7 @@ write to it. So `scripts/export_marts.py` copies the three dbt marts to Parquet 
 
 Desktop saves every query's text in the model's files, and a Power Query parameter's current value is saved too (in
 `definition/expressions.tmdl`). A path like `C:\Users\<your name>\...` would end up in git. The data folder here is
-`C:\Development\Countersign\data\powerbi`, which names no one. Countersign checks every value against its identity
+`C:\Development\Countersign\data\powerbi`, which names no one. Counterscribe checks every value against its identity
 patterns anyway: a user folder in any value is classified restricted, and a safety check (commit 3) fails if the
 committed FEC model has one.
 
@@ -155,5 +155,5 @@ The same command writes signed metric links and the metric endings (`docs/metric
 - [ ] `scan_model.py --checks --where FEC` gives the same counts as before.
 - [ ] `git diff --stat powerbi` lists only `Independent Expenditures.tmdl`.
 
-Desktop may change the spacing inside the link's note. That is fine: Countersign compares its values. If a status says a link or an
+Desktop may change the spacing inside the link's note. That is fine: Counterscribe compares its values. If a status says a link or an
 ending changed, stop there.

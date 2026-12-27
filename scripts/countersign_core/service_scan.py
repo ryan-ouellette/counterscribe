@@ -89,7 +89,7 @@ RESTRICTED = "restricted"
 LINEAGE_KEYS = ("upstreamDataflows", "upstreamDatasets", "upstreamDatamarts", "datasourceUsages",
                 "misconfiguredDatasourceUsages")
 ITEM_LISTS = ("datasets", "reports", "dashboards", "dataflows", "datamarts")
-# The top-level parts of a scan result Countersign knows (C2). Anything else Microsoft returns is kept in the saved scan
+# The top-level parts of a scan result Counterscribe knows (C2). Anything else Microsoft returns is kept in the saved scan
 # but restricted as a whole, for every audience: what it holds hasn't been looked at, so it may hold people.
 KNOWN_PARTS = ("workspaces", "datasourceInstances", "misconfiguredDatasourceInstances")
 
@@ -322,7 +322,7 @@ def _merge(into: dict, result: dict) -> None:
         have = into.setdefault(key, [])
         seen = {d.get("datasourceId") for d in have}
         have.extend(d for d in result[key] if d.get("datasourceId") not in seen)
-    # A top-level part Countersign doesn't know yet is kept, never dropped, so a changed-only run can see it can't
+    # A top-level part Counterscribe doesn't know yet is kept, never dropped, so a changed-only run can see it can't
     # merge it (scan_changed.merge: the snapshot is incomplete and the next run is full). Lists of each batch add up.
     for key, value in result.items():
         if key in ("workspaces", "datasourceInstances", "misconfiguredDatasourceInstances"):

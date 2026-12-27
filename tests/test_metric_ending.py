@@ -1,4 +1,4 @@
-"""The metric ending (Connectors C8c, commit 2): the split, what each part of Countersign does with the ending, its statuses, and
+"""The metric ending (Connectors C8c, commit 2): the split, what each part of Counterscribe does with the ending, its statuses, and
 apply_model.py writing, replacing, taking out and undoing endings and link annotations. Every write happens in a throwaway copy
 of the project with a made-up signer and the made-up catalog; nothing under powerbi/ or governance/ is ever written."""
 
@@ -159,7 +159,7 @@ class EndingProject(LinkProject, WriteProject):
         return next(m for m in model_at(self.folder).measures if m.key == key)
 
     def measure_as_configured(self, key=REVENUE):
-        """As every part of Countersign reads it, with the project's settings and write log."""
+        """As every part of Counterscribe reads it, with the project's settings and write log."""
         return pi.load(self.project).items[key][1].item
 
     def ready(self, write=True):

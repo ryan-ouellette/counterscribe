@@ -38,6 +38,7 @@ from . import m_source, rules
 from .dbt_state import dbt_access
 from .metric_link import SUPPORTING
 from .pbip_model import NUMERIC_TYPES, Column, Measure, Model, Table, models_from_settings, read_model
+from .product import NAME as PRODUCT
 from .project import Project
 from .rubric import check_rule, load_rubric
 from .rules import Access, AccessReport
@@ -332,7 +333,7 @@ def check_model(model: Model, book: Book, dbt_names: dict[str, str] | None, dbt_
                     f"{_a(kind)} set to {SUMMARIZE_SHOWN[setting.lower()]}: set Summarize by to Don't summarize"]))
             else:
                 out.append(Finding(ID_COLUMNS, subject, rules.NOT_CHECKED,
-                                   [f"{_a(kind)} with a summarize setting Countersign doesn't know"]))
+                                   [f"{_a(kind)} with a summarize setting {PRODUCT} doesn't know"]))
 
     # each table's own source
     lineage = book.checks["lineage"]

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Countersign pre-commit hook (Connectors C5): never commit a Power BI data file.
+# Counterscribe pre-commit hook (Connectors C5): never commit a Power BI data file.
 # Turned on by setup.ps1 (git config --local core.hooksPath .githooks), like the pre-push hook.
 #
 # A PBIP project's .pbi/ folder holds a copy of the model's DATA (cache.abf) and per-user settings

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Countersign pre-push hook: layer 4 of the commit identity guard (step 2b of docs/plans/enterprise.md).
+# Counterscribe pre-push hook: layer 4 of the commit identity guard (step 2b of docs/plans/enterprise.md).
 # Turned on by setup.ps1 (git config --local core.hooksPath .githooks). Before every push it checks the
 # history of each commit being pushed with scripts/check_commit_identity.py --history, and stops the push
 # if any commit, or any annotated tag, carries an email not listed in governance/signers.yml.

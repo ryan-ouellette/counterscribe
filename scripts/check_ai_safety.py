@@ -2826,7 +2826,7 @@ def _():
             "for public, internal and confidential")
 
 
-@check("connectors", "a top-level part Countersign doesn't know is kept but restricted for every audience, and never "
+@check("connectors", "a top-level part Counterscribe doesn't know is kept but restricted for every audience, and never "
                      "printed")
 def _():
     import contextlib
@@ -4483,13 +4483,13 @@ def _():
            "level restricted builds nothing"
 
 
-@check("model drafting", "a level below Countersign's suggestion without lowered_because is not checked, never sent")
+@check("model drafting", "a level below Counterscribe's suggestion without lowered_because is not checked, never sent")
 def _():
     model, items, patterns, ml, mp = _contoso_items()
     from countersign_core.ai_policy import STRIP_LITERALS
     entry = {"folder": "fixtures/x", "sensitivity": "public"}
     level = ml.model_level(entry, ml.Suggestion("confidential", "basis"), "confidential")
-    assert level.problem and "below Countersign's suggestion" in level.problem, "a lowered level was accepted"
+    assert level.problem and "below Counterscribe's suggestion" in level.problem, "a lowered level was accepted"
     unknown = ml.model_level(entry, ml.Suggestion(None, "basis", "needs the dbt manifest"), "confidential")
     assert unknown.problem, "a level was accepted when the suggestion couldn't be worked out"
     for lv in (level, unknown):
@@ -5642,7 +5642,7 @@ def _():
             "exits 1, and its missing part is never compared with the read before")
 
 
-@check("catalog", "whether a definition's words match a formula (R-060 check 3) is never decided by Countersign: its line "
+@check("catalog", "whether a definition's words match a formula (R-060 check 3) is never decided by Counterscribe: its line "
                   "is always not built and out of the roll-up, and check 3 names no formula")
 def _():
     from countersign_core import catalog_rules
@@ -6456,7 +6456,7 @@ def _():
             continue
         raise AssertionError(f"a setting could make {field} writable")
     for capabilities in (catalog.NO_CATALOG, catalog.FIXTURE_CAPABILITIES, catalog.OPENMETADATA_CAPABILITIES):
-        assert not capabilities.status_writable, "an adapter says Countersign may set a status"
+        assert not capabilities.status_writable, "an adapter says Counterscribe may set a status"
     return f"{tries} attempts refused before anything was sent; only the description and four custom properties can be patched"
 
 
@@ -6934,7 +6934,7 @@ def _():
     return f"{len(calls)} payloads hold no status, person or host; {len(refused)} attempts refused; no script names the module"
 
 
-@check("catalog", "a status Countersign's own create caused is never shown as a person's approval: a problem in the write report and the checks, "
+@check("catalog", "a status Counterscribe's own create caused is never shown as a person's approval: a problem in the write report and the checks, "
                   "not certified, until a read sees it changed")
 @_made_up_accepted
 def _():

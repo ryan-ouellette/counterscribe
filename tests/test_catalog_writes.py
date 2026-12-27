@@ -71,7 +71,7 @@ class DryRun(WriteProject):
         code, out = self.apply()
         self.assertEqual(code, 0, out)
         for said in ("DRY RUN, nothing is sent", f"- {old}", f"+ {GOOD_TEXT}", "- (empty)", "2 metrics, 2 fields.",
-                     "Countersign never sets one", "To write: python scripts/apply_catalog.py --write"):
+                     "Counterscribe never sets one", "To write: python scripts/apply_catalog.py --write"):
             self.assertIn(said, out)
         self.assertEqual((self.fake.requests, self.lines(), cw.backups(self.project)), ([], [], []))
 

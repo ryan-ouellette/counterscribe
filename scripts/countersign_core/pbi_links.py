@@ -1,5 +1,5 @@
 """Signed links between Power BI measures and catalog metrics (Connectors C8c; docs/plans/catalog_links.md): what sign.py signs,
-each link's status, and what the catalog checks need to know about signatures. Only a person's side of Countersign loads this.
+each link's status, and what the catalog checks need to know about signatures. Only a person's side of Counterscribe loads this.
 
 Item ID: pbilink:<model>:<lineageTag>, so renaming a measure voids nothing. Two choices (R-057): "this measure is that catalog
 metric", or "this is a supporting measure". What a signature covers is in metric_link.py.

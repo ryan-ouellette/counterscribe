@@ -27,6 +27,7 @@ from .lineage_service import SCAN_TABLE
 from .lineage_usage import MODEL_ONLY, NO_PAGE, NO_VISUALS, ON_DISK, Use, Usage
 from .lineage_outside import Counted, count
 from .lineage_readers import MAX_BUILDERS, PBI_TABLE, Possible
+from .product import NAME as PRODUCT
 
 TABLES = (PBI_TABLE, SCAN_TABLE)
 QUERY = "query on another model"
@@ -574,7 +575,7 @@ def _asked_of(maker: _Maker, row: Row, way: list[Box], unseen: str | None) -> li
         reason = end.reason if end else way[0].full or way[0].sub
         return [("Could it be followed?", "Not checked" if way[0].look == "unknown" else "No", reason), accepted]
     signed = next((f for f in row.decisions if f.kind in ld.GAP_KINDS and ld.about(f.item) == key), None)
-    return [("Does a system record what loads it?", "Not checked", f"a {'web address' if gap == 'web' else 'file'} has no load history Countersign can read"),
+    return [("Does a system record what loads it?", "Not checked", f"a {'web address' if gap == 'web' else 'file'} has no load history {PRODUCT} can read"),
             ("Is it declared in settings?", "No", "nothing under lineage.declared_sources matches it"),
             ("Has an owner explained it?", *(("Not checked", unseen) if unseen else
                                              ("No", f"what was signed doesn't count now: {signed.state}") if signed else

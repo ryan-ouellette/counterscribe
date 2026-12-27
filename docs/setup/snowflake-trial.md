@@ -1,7 +1,7 @@
 # Try the Snowflake SQL on a trial account
 
 A checklist for proving, on a real Snowflake account, the SQL that `scan_warehouse.py --export-sql` prints: does every
-statement run, give the expected columns and import cleanly? Countersign connects to nothing here. You run the SQL in
+statement run, give the expected columns and import cleanly? Counterscribe connects to nothing here. You run the SQL in
 Snowflake's own web page, download the answers and import the files yourself.
 
 Everything in the account is made up. Snowflake's public pages were checked on 2026-12-26; if a screen looks different,
@@ -16,7 +16,7 @@ the linked page is the authority. **(To confirm)** marks what those pages don't 
 | Day 3, more than 48 hours after the setup | second import: the final counts | 8 |
 | After that | clean up | 9 |
 
-The second import is needed because Snowflake can take 2 days to show a small load. Until then Countersign won't say that
+The second import is needed because Snowflake can take 2 days to show a small load. Until then Counterscribe won't say that
 nothing filled a table.
 
 ## 1. Sign up
@@ -86,7 +86,7 @@ In your local `governance/organization.yml`, add this at the end of the `lineage
 > **Never stage or commit this block.** It describes your own trial account, and `organization.yml` is a tracked file, so
 > `git add .` or `git commit -a` would take it. Stage files by name, and take the block out when you finish (step 9).
 
-`address`, `recorded`, `secret`, `warehouse` and `role` stay in as `null`: Countersign requires every key. Then check it:
+`address`, `recorded`, `secret`, `warehouse` and `role` stay in as `null`: Counterscribe requires every key. Then check it:
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\check_settings.py
@@ -131,11 +131,11 @@ its part is "not checked".
 ```
 
 `--import` should say "2 tables loaded from 2 stages": the named one and your own. More than 2 means Snowflake wrote one of them in
-a form Countersign doesn't know: tell Claude.
+a form Counterscribe doesn't know: tell Claude.
 
 If the import refuses a file, it says which one, by its place in the list of names, and why. Nothing is saved then.
 
-Delete the CSV files after a good import. Countersign never does, and a second set beside the first would be refused.
+Delete the CSV files after a good import. Counterscribe never does, and a second set beside the first would be refused.
 
 ## 7. Tell Claude what happened
 
@@ -145,7 +145,7 @@ Snowflake's error code. Leave out your account and user name.
 
 ## 8. More than 48 hours after the setup: import again
 
-Repeat steps 5 and 6 with new files. The same printed SQL works if neither the settings nor Countersign has
+Repeat steps 5 and 6 with new files. The same printed SQL works if neither the settings nor Counterscribe has
 changed. If you printed it before 2026-12-27, print it again: the `loads` statement changed. This is the run to compare
 with the tables below.
 
@@ -224,4 +224,4 @@ Each is marked "(to confirm)" in `docs/plans/lineage_warehouse.md`, section 3, o
 (`through: views`) with a role that has no other grant. An export always reads Snowflake's own views.
 
 If the two tables stay "not checked" on day 3, the likeliest reason is a line in the account's history that names no table
-Countersign can read. It then calls nothing broken, on purpose. Tell Claude.
+Counterscribe can read. It then calls nothing broken, on purpose. Tell Claude.

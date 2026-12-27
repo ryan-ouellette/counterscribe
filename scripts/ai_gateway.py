@@ -1,4 +1,4 @@
-"""The AI gateway: the only way anything in Countersign reaches an AI model.
+"""The AI gateway: the only way anything in Counterscribe reaches an AI model.
 
 Every request is assembled from labelled pieces of content (Item), and the gateway applies one policy before
 anything leaves this machine. countersign_core/ai_policy.py builds it from two files: the mechanics in
@@ -11,7 +11,7 @@ confidential, gemini always public, the lowest ceiling that applies wins, sample
     0. Providers        only providers listed in adapters.ai_providers in governance/organization.yml may be
                         called (R-030). Read from this repository's file on every call; refused calls are
                         logged as blocked_provider. An empty list means no provider may be called. It covers
-                        the models Countersign calls itself, not agents that call Countersign over MCP
+                        the models Counterscribe calls itself, not agents that call Counterscribe over MCP
     1. Allow-list       only approved kinds of content (definitions, descriptions, evidence...)
     2. Classification   nothing above the audience's ceiling; unclassified counts as at least confidential
     3. Detectors        patterns such as SSNs, emails, phone and card numbers block the request
@@ -108,6 +108,7 @@ from countersign_core import runtime  # noqa: E402
 from countersign_core import settings as org_settings  # noqa: E402  (plain YAML, no network)
 from countersign_core.project import Project  # noqa: E402
 from countersign_core.ai_policy import load_policy  # noqa: E402  (plain YAML, no network)
+from countersign_core.product import NAME as PRODUCT  # noqa: E402
 
 LEVELS = list(org_settings.LEVELS)
 SettingsError = org_settings.SettingsError        # re-exported: the MCP server imports nothing else from the core
@@ -182,7 +183,7 @@ class Gateway:
         if provider not in PROVIDERS:
             close = [c for c in difflib.get_close_matches(str(provider).lower(), list(PROVIDERS), n=1)]
             hint = f" (did you mean {close[0]}?)" if close and _NAME_SHAPE.fullmatch(str(provider).lower()) else ""
-            reason, message = "unknown", (f"{_shown(provider)} isn't a provider Countersign knows. "
+            reason, message = "unknown", (f"{_shown(provider)} isn't a provider {PRODUCT} knows. "
                                           f"Built: {', '.join(sorted(PROVIDERS))}{hint}.")
         else:
             try:
@@ -379,9 +380,9 @@ class Gateway:
         print(f"  {e} Trying again in {wait} seconds ({attempt} of {len(RETRY_WAITS)}).", file=sys.stderr, flush=True)
         self.sleep(wait)
 
-    # ---- the other way out: answers to an agent that called Countersign (the MCP server)
+    # ---- the other way out: answers to an agent that called Counterscribe (the MCP server)
     def release(self, audience: str, items: list[Item], purpose: str) -> tuple[list[Item], list[dict]]:
-        """Filter content Countersign is about to hand to an agent.
+        """Filter content Counterscribe is about to hand to an agent.
 
         Same allow-list, sensitivity ceiling and detectors as send(). The difference: one bad item does not
         sink the whole answer. An item with sensitive-looking content is withheld (never redacted) and
@@ -417,7 +418,7 @@ class Gateway:
         return released, withheld
 
     def check_inbound(self, text: str, source: str, purpose: str, audience: str = "mcp_agent") -> list[dict]:
-        """Scan content an agent sends in (for example a submitted draft) before Countersign stores it."""
+        """Scan content an agent sends in (for example a submitted draft) before Counterscribe stores it."""
         findings = [{**f, "found_in": source} for f in self.detect(text)]
         self._log({
             "at": dt.datetime.now().isoformat(timespec="seconds"), "purpose": purpose, "provider": audience,

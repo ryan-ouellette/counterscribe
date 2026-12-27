@@ -1,4 +1,4 @@
-"""Where Countersign's files live. Tests point a Project at a temporary copy of the repo.
+"""Where Counterscribe's files live. Tests point a Project at a temporary copy of the repo.
 
 Project() uses the repository this file is in, unless the COUNTERSIGN_ROOT environment variable names
 another folder: the review app's screen tests set it to point the app at a temporary copy.

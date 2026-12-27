@@ -1,4 +1,4 @@
-"""Every SQL statement Countersign may ever send to a warehouse (lineage step L2), as fixed text with its exact columns.
+"""Every SQL statement Counterscribe may ever send to a warehouse (lineage step L2), as fixed text with its exact columns.
 
     SQLSERVER          the four reads of a SQL Server database's catalog: names, kinds and flags only
     SQLSERVER_GRANTS   what its admin runs first, in each database, printed by scan_warehouse.py --setup-sql
@@ -11,7 +11,7 @@
                                       wrapper that makes a result file say what it is, when it was true and how many rows it should have
     export_script(entry)              what scan_warehouse.py --export-sql prints: a note for the admin, how to save the files, the SQL
 
-Countersign sends none of these: a live client is a later step. Hard rule (R-100): no statement asks for the text of a query, a view or a
+Counterscribe sends none of these: a live client is a later step. Hard rule (R-100): no statement asks for the text of a query, a view or a
 procedure, for an error message, for a person's name or for a row of a table. So every statement lists its columns by name, reads
 catalog views only, and stops at a row limit. The limit asked for is one more than the setting, so that a cut-off answer is
 noticed. A safety check parses each statement and compares it with these rules.
@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from .fingerprint import sha256_text
+from .product import NAME as PRODUCT
 
 OBJECTS, DEPENDENCIES, SYNONYMS, BUILDERS = "objects", "dependencies", "synonyms", "possible_builders"
 DATABASES, WRITES, LOADS = "databases", "writes", "loads"
@@ -156,9 +157,9 @@ def _straight(text: str) -> str:
 
 SNOWFLAKE_ACCOUNT: dict[str, Statement] = {p: Statement(p, _straight(s.text), s.columns, s.each) for p, s in SNOWFLAKE.items()}
 
-SNOWFLAKE_GRANTS = """\
+SNOWFLAKE_GRANTS = f"""\
 -- Run once, as an admin who may read SNOWFLAKE.ACCOUNT_USAGE. The views hold names, kinds and times only: never a query's text,
--- a user's name or a row of a table. Countersign's role can read these views and nothing else.
+-- a user's name or a row of a table. {PRODUCT}'s role can read these views and nothing else.
 CREATE DATABASE COUNTERSIGN;
 CREATE SCHEMA COUNTERSIGN.LINEAGE;
 """ + "\n".join(f"CREATE SECURE VIEW {SNOWFLAKE_PLACE}.{name} AS\n{body};" for name, body in SNOWFLAKE_VIEWS.items()) + """
@@ -182,12 +183,12 @@ def statements_for(reader: str, through: str | None = None) -> dict[str, Stateme
     return SNOWFLAKE_ACCOUNT if reader == "snowflake" and through == "account_usage" else STATEMENTS[reader]
 
 
-SQLSERVER_GRANTS = """\
--- Run in each database Countersign may read. First make a login for Countersign only, never a person's, and keep its password
+SQLSERVER_GRANTS = f"""\
+-- Run in each database {PRODUCT} may read. First make a login for {PRODUCT} only, never a person's, and keep its password
 -- out of this script.
 CREATE USER countersign_reader FOR LOGIN countersign_reader;
 -- To see objects and what views read. Said plainly: it also lets the account open the code of views and procedures.
--- Countersign never asks for that code.
+-- {PRODUCT} never asks for that code.
 GRANT VIEW DEFINITION TO countersign_reader;
 -- By default only db_owner may read this catalog view. It opens no table's rows.
 GRANT SELECT ON sys.sql_expression_dependencies TO countersign_reader;

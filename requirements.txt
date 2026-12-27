@@ -10,7 +10,7 @@ pyyaml==6.0.4
 # scripts/countersign_core/m_source.py). Parses text only; no network. Also installed by metricflow (sqlglot>=20).
 sqlglot==30.34.0
 
-# MCP: Countersign's own MCP server (scripts/mcp_server.py), and the test client in the safety checks.
+# MCP: Counterscribe's own MCP server (scripts/mcp_server.py), and the test client in the safety checks.
 mcp==2.3.0
 
 # Streamlit: the local review app (scripts/review_app/). It runs a web server bound to 127.0.0.1 only,
