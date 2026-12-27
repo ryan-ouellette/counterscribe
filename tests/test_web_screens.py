@@ -118,6 +118,7 @@ class Screens(unittest.TestCase):
     def test_every_status_has_an_icon_and_its_words(self):
         page = self.page()
         self.pick(page, "Contoso Stores")
+        expect(page.get_by_role("rowheader")).to_have_count(8)
         for status in page.locator(".status").all():
             self.assertTrue(status.inner_text().strip(" 0123456789\n"))
             self.assertTrue(status.locator("svg path").get_attribute("d"))
@@ -191,8 +192,8 @@ class Screens(unittest.TestCase):
                 self.pick(page, "Contoso Stores")
                 expect(page.locator(".motto")).to_be_hidden()
                 expect(page.locator(".name")).to_be_visible()
-                self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth"), size["width"])
                 expect(page.get_by_role("rowheader")).to_have_count(8)
+                self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth"), size["width"])
                 self.accessible(page)
 
     def test_the_keyboard_reaches_everything_in_order(self):
@@ -281,7 +282,7 @@ class Screens(unittest.TestCase):
 
     def test_a_screen_replaced_while_its_answer_is_read_is_no_error(self):
         page = self.page(script=HOLD)
-        page.get_by_role("link", name="Map", exact=True).click()
+        self.go(page, "Map")
         picker = page.locator(".filters select")
         expect(picker).to_be_visible()
         first, second = (o.get_attribute("value") for o in picker.locator("option").all()[1:3])
@@ -309,7 +310,7 @@ class Screens(unittest.TestCase):
 
     def test_a_good_answer_clears_an_older_error_on_the_other_screens(self):
         page = self.page(script=HOLD + "AbortController.prototype.abort = () => {};")
-        page.get_by_role("link", name="Map", exact=True).click()
+        self.go(page, "Map")
         picker = page.locator(".filters select")
         expect(picker).to_be_visible()
         first, second = (o.get_attribute("value") for o in picker.locator("option").all()[1:3])
@@ -329,6 +330,7 @@ class Screens(unittest.TestCase):
             with self.subTest(how):
                 page = self.page(script=HOLD + "window.more = true;")                # every first page says there is more
                 self.pick(page, "Contoso Stores")
+                expect(page.get_by_role("rowheader")).to_have_count(8)                       # its own rows, not the last model's
                 self.holding(page, "start=8")
                 page.get_by_role("button", name="Show more").click()
                 self.held(page, 1)
@@ -340,6 +342,7 @@ class Screens(unittest.TestCase):
     def test_show_more_adds_the_rest(self):
         page = self.page(script=HOLD + "window.more = true;")
         self.pick(page, "Contoso Stores")
+        expect(page.get_by_role("rowheader")).to_have_count(8)
         page.get_by_role("button", name="Show more").click()
         expect(page.get_by_role("button", name="Show more")).to_have_count(0)
         expect(page.get_by_role("rowheader")).to_have_count(8)
@@ -452,7 +455,9 @@ class Screens(unittest.TestCase):
                 with self.subTest(width=size["width"], screen=name or "Table"):
                     if name:
                         self.go(page, name)
-                    if name != "Decisions":
+                    if name == "Decisions":
+                        expect(page.get_by_role("heading", level=2)).to_have_count(2)
+                    else:
                         expect(page.get_by_role("button", name="List")).to_have_attribute("aria-pressed", "true")
                     self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth"), size["width"])
                     self.accessible(page)
