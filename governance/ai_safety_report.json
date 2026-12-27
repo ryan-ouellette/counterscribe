@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-27T02:15:05",
+  "checked_at": "2026-12-27T13:06:18",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 223,
+  "passed": 227,
   "failed": 0,
   "not_checked": 0,
-  "total": 223,
+  "total": 227,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "96 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "98 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -186,7 +186,7 @@
       "check": "the CI workflow has a read-only token and uses no secrets",
       "status": "passed",
       "passed": true,
-      "detail": "contents: read only, no secrets, 2 actions pinned to commit IDs, checkout keeps no credentials"
+      "detail": "contents: read only, no secrets, 3 actions pinned to commit IDs, checkout keeps no credentials"
     },
     {
       "group": "ci",
@@ -235,7 +235,7 @@
       "check": "only the identity source works out who is signing",
       "status": "passed",
       "passed": true,
-      "detail": "only identity.py reads git user.name and user.email; 13 entry points and AI-side scripts never construct, import or pass an identity or an identity source"
+      "detail": "only identity.py reads git user.name and user.email; 17 entry points and AI-side scripts never construct, import or pass an identity or an identity source"
     },
     {
       "group": "identity",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "580 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "606 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -1348,7 +1348,7 @@
       "check": "the lineage code has no network import, opens no data file and loads nothing from the AI side",
       "status": "passed",
       "passed": true,
-      "detail": "14 modules: records only through read_record (JSON files inside the project), and the store's own files"
+      "detail": "15 modules: records only through read_record (JSON files inside the project), and the store's own files"
     },
     {
       "group": "lineage",
@@ -1362,7 +1362,7 @@
       "check": "a second organization works from settings alone, and no organization's names are in the code",
       "status": "passed",
       "passed": true,
-      "detail": "4 tables, 4 statuses from its own settings; 50 warehouse, source and team names looked for in 125 scripts"
+      "detail": "4 tables, 4 statuses from its own settings; 50 warehouse, source and team names looked for in 131 scripts"
     },
     {
       "group": "lineage",
@@ -1530,7 +1530,7 @@
       "check": "nothing on the AI side and no lineage module can load the code that signs a decision or reads one",
       "status": "passed",
       "passed": true,
-      "detail": "14 lineage modules and 5 AI-side scripts; only scan_lineage.py looks them up, in one function, and hands them on as plain values"
+      "detail": "15 lineage modules and 5 AI-side scripts; only scan_lineage.py looks them up, in one function, and hands them on as plain values"
     },
     {
       "group": "lineage",
@@ -1566,6 +1566,34 @@
       "status": "passed",
       "passed": true,
       "detail": "one made and deleted: signed as the made-up signer only; refused for a real signer, for another process and in the real project"
+    },
+    {
+      "group": "web app",
+      "check": "the web app listens on this machine only, and refuses other hosts and other sites",
+      "status": "passed",
+      "passed": true,
+      "detail": "one fixed address, 127.0.0.1:8510; 10 kinds of request refused before the app sees them, and no refusal repeats what was sent"
+    },
+    {
+      "group": "web app",
+      "check": "only the web app's folder loads a web framework, and it loads nothing from the AI side",
+      "status": "passed",
+      "passed": true,
+      "detail": "98 core modules load no web framework; the web app's service loads none of the AI side (ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server)"
+    },
+    {
+      "group": "web app",
+      "check": "the web app's pages load nothing from outside this machine",
+      "status": "passed",
+      "passed": true,
+      "detail": "4 built files, made from this source, name no address but their own; the browser is told to load nothing else"
+    },
+    {
+      "group": "web app",
+      "check": "browser packages are pinned to exact versions and run no install scripts",
+      "status": "passed",
+      "passed": true,
+      "detail": "72 packages in the lockfile, each one exact version with its checksum; every install is npm ci --ignore-scripts"
     }
   ]
 }
