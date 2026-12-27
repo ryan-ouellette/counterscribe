@@ -404,16 +404,20 @@ def _bulk_roles(key: str, value: Any, project: Project) -> list[str]:
     return [] if value == [] else _allowed_roles(key, value, project)      # nobody: what the template starts with
 
 
+def _not_allowed(key: str, roles: list, allowed: list) -> list[str]:
+    """Roles a switched-on feature lists that may not sign at all, with the two ways to fix it."""
+    return [f"{key}: take out {r}, or add it to signing.allowed_roles" for r in roles if r in ROLES and r not in allowed]
+
+
 def _signing_block(key: str, value: dict, _: Project) -> list[str]:
-    """A role that may sign in bulk must be one that may sign at all."""
+    """With bulk sign-off on, a role that may sign in bulk must be one that may sign at all. Off, its roles stop nobody."""
     bulk, allowed = value.get("bulk"), value.get("allowed_roles")
     roles = bulk.get("roles") if isinstance(bulk, dict) else None
-    if not isinstance(roles, list) or not isinstance(allowed, list):
+    if not isinstance(roles, list) or not isinstance(allowed, list) or bulk.get("enabled") is not True:
         return []
-    nobody = [f"{key}.bulk.enabled: bulk sign-off is on, but {key}.bulk.roles is empty, so nobody could use it"] \
-        if bulk.get("enabled") is True and not roles else []
-    return nobody + [f"{key}.bulk.roles: {r} isn't in {key}.allowed_roles, so it can't sign in bulk either"
-            for r in roles if r in ROLES and r not in allowed]
+    if not roles:
+        return [f"{key}.bulk.enabled: bulk sign-off is on, but {key}.bulk.roles is empty, so nobody could use it"]
+    return _not_allowed(f"{key}.bulk.roles", roles, allowed)
 
 
 def _source_systems(key: str, value: Any, _: Project) -> list[str]:
@@ -1447,11 +1451,11 @@ def _decision_teams(key: str, value: Any, project: Project | None) -> list[str]:
 
 
 def _decision_role_problems(data: Any) -> list[str]:
-    """Across two blocks: a role that may decide about lineage must be one that may sign at all."""
+    """Across two blocks: with decisions on, a role that may decide about lineage must be one that may sign at all."""
     try:
-        allowed, roles = data["signing"]["allowed_roles"], data["lineage"]["decisions"]["roles"]
-        return [f"lineage.decisions.roles.{name}: {r} isn't in signing.allowed_roles, so it can't decide either"
-                for name, listed in roles.items() for r in listed if r in ROLES and r not in allowed]
+        allowed, block = data["signing"]["allowed_roles"], data["lineage"]["decisions"]
+        return [p for name, listed in block["roles"].items() for p in _not_allowed(f"lineage.decisions.roles.{name}", listed, allowed)] \
+            if block["enabled"] is True else []
     except (KeyError, TypeError, AttributeError):
         return []                                            # each key's own rule says what is wrong
 

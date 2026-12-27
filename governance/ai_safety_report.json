@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-26T18:45:03",
+  "checked_at": "2026-12-26T21:29:57",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 218,
+  "passed": 222,
   "failed": 0,
   "not_checked": 0,
-  "total": 218,
+  "total": 222,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "93 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "94 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "570 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "573 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -1348,7 +1348,7 @@
       "check": "the lineage code has no network import, opens no data file and loads nothing from the AI side",
       "status": "passed",
       "passed": true,
-      "detail": "13 modules: records only through read_record (JSON files inside the project), and the store's own files"
+      "detail": "14 modules: records only through read_record (JSON files inside the project), and the store's own files"
     },
     {
       "group": "lineage",
@@ -1362,7 +1362,7 @@
       "check": "a second organization works from settings alone, and no organization's names are in the code",
       "status": "passed",
       "passed": true,
-      "detail": "4 tables, 4 statuses from its own settings; 50 warehouse, source and team names looked for in 121 scripts"
+      "detail": "4 tables, 4 statuses from its own settings; 50 warehouse, source and team names looked for in 122 scripts"
     },
     {
       "group": "lineage",
@@ -1530,7 +1530,35 @@
       "check": "nothing on the AI side and no lineage module can load the code that signs a decision or reads one",
       "status": "passed",
       "passed": true,
-      "detail": "13 lineage modules and 5 AI-side scripts; only scan_lineage.py --decisions reads them, to show"
+      "detail": "14 lineage modules and 5 AI-side scripts; only scan_lineage.py looks them up, in one function, and hands them on as plain values"
+    },
+    {
+      "group": "lineage",
+      "check": "an owner's word never gives Traced, and a recorded builder always wins",
+      "status": "passed",
+      "passed": true,
+      "detail": "2 tables declared by an owner, none Traced; with a recorded builder the same table is Traced by the record and the link needs review"
+    },
+    {
+      "group": "lineage",
+      "check": "an exception never changes a status or adds to passed, and ends the day after its last day",
+      "status": "passed",
+      "passed": true,
+      "detail": "26 tables: every status and count as before; accepted through 23:59 on the last day and not a minute longer"
+    },
+    {
+      "group": "lineage",
+      "check": "a decision that needs review, or can't be checked, counts for nothing and is always listed",
+      "status": "passed",
+      "passed": true,
+      "detail": "a source that is gone, an altered definition, a broken ledger, switched off, an unread warehouse: nothing counts, and each is listed or says why"
+    },
+    {
+      "group": "lineage",
+      "check": "an accepted risk is never counted as no known risk, and one unaccepted failure keeps an item at risk",
+      "status": "passed",
+      "passed": true,
+      "detail": "2 items accepted until a date, none of them no known risk; a second, unaccepted table keeps an item at risk"
     }
   ]
 }

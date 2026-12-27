@@ -7,7 +7,7 @@ import unittest
 
 from tests.support import FACT_YML, IDENTITY, INT_SQL, SIGNER, TempProject, needs_dbt_state
 
-from countersign_core import ledger
+from countersign_core import ledger, settings_edit
 from countersign_core.identity import GitIdentity
 from countersign_core.signing import commit, item_statuses, model_is_signed, plan_sign, revoke, verify
 
@@ -38,6 +38,15 @@ class Signing(TempProject):
         self.assertIn("not_null_fct_independent_expenditures_amount", e["tests_passed"])
         self.assertEqual(self.status(METRIC), ledger.SIGNED)
         self.assertEqual(ledger.verify_chain(self.store), [])
+
+    def test_one_signing_role_is_enough_when_decisions_and_bulk_sign_off_are_off(self):
+        """Their lists of roles, left as the template has them, don't stop an organization that uses neither."""
+        roles = ["Business Analyst", "Business Owner", "Product Owner"]
+        for key, value in (("signing.bulk.enabled", False), ("signing.bulk.roles", roles), ("lineage.decisions.enabled", False),
+                           *((f"lineage.decisions.roles.{kind}", roles) for kind in ("link", "load", "exception")),
+                           ("signing.allowed_roles", ["Business Owner"])):
+            settings_edit.set_value(self.project.settings, key, value)
+        self.assertEqual([e["item"] for e in self.sign(METRIC)], [METRIC])
 
     def test_signing_a_model_signs_its_dimensions_and_entities_separately(self):
         written = self.sign(FACT)

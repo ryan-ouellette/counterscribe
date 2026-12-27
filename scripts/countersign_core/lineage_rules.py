@@ -11,6 +11,10 @@
     No source          passed        typed in or calculated, as a note (failed when model_checks.lineage.no_source is fail)
     Couldn't check     not checked   a query it can't read, no reader for that warehouse, a loop, too many steps
 
+What an owner signed about a gap (R-099) is used when it still counts (lineage_decided.py): a link or an explanation makes a table
+Declared source at best, marked "declared by an owner"; an exception changes no status and no count, and marks a failed table
+"accepted until" its last day.
+
 A table that comes from a personal location fails whatever its status, unless model_checks.lineage.personal_storage is note.
 Not checked never counts as passed. Rows name tables, warehouses by their label, files by name and roles or teams: never a
 person, a path, a server or a formula. The to-do cards are text: nothing here signs, accepts or changes anything.
@@ -23,10 +27,11 @@ from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from typing import Any
 
-from . import catalog_store, lineage_service, metric_link, rules
+from . import catalog_store, lineage_decision as ld, lineage_service, metric_link, rules
 from .fingerprint import fingerprint
 from .lineage_graph import (BROKEN, BROKEN_END, COULDNT, DECLARED, NO_SOURCE, PARTLY, STATUSES, TRACED, TYPED, UNKNOWN_END,
                             Reached, Trace, status_of, trace)
+from .lineage_decided import DECLARABLE, Decided, this_day
 from .lineage_readers import MAX_BUILDERS, Built, Possible, build
 from .pbip_model import resolve_folder
 from .lineage_service import Scanned
@@ -61,19 +66,32 @@ class Row:
     ends: tuple = ()                    # how its branches end (End), for the counts
     builders: list[str] = field(default_factory=list)     # what could fill a table nothing builds: notes, never evidence
     remarks: list[str] = field(default_factory=list)      # what the warehouse says beside the branches (dbt and the warehouse differ)
+    by_owner: bool = False              # it passes, and a step on the way rests on an owner's signed decision
+    accepted_until: str = ""            # it failed, and its owner signed an exception that counts until this day
+    decisions: list[ld.Fact] = field(default_factory=list)          # every signed decision about it or a place behind it
 
     @property
     def subject(self) -> str:
         return f"{self.model} / {self.table}"
 
     def as_dict(self) -> dict[str, Any]:
-        return {"rule": RULE, "subject": self.subject, "lineage": self.lineage, "status": self.status,
-                "reasons": self.reasons, "notes": self.notes, "sources": self.sources, "owner": self.owner,
-                "native": self.native, "personal": self.personal, "possible_builders": self.builders, "remarks": self.remarks}
+        out = {"rule": RULE, "subject": self.subject, "lineage": self.lineage, "status": self.status,
+               "reasons": self.reasons, "notes": self.notes, "sources": self.sources, "owner": self.owner,
+               "native": self.native, "personal": self.personal, "possible_builders": self.builders, "remarks": self.remarks}
+        for name, value in (("by_owner", self.by_owner), ("accepted_until", self.accepted_until),
+                            ("decisions", [{"item": f.item, "state": f.state} for f in self.decisions])):
+            if value:                   # only when somebody signed something, so a graph without decisions says what it always did
+                out[name] = value
+        return out
+
+    @property
+    def mark(self) -> str:
+        """What a signed decision adds to the status, in a few words."""
+        return "by an owner" if self.by_owner else f"accepted until {ld.day_words(self.accepted_until)}" if self.accepted_until else ""
 
     def line(self) -> str:
         shown = {rules.PASSED: "OK", rules.FAILED: "FAIL", rules.NOT_CHECKED: "NOT CHECKED"}[self.status]
-        return f"[{shown}] {RULE}  {self.subject}: {self.lineage.lower()}: " + "; ".join(self.reasons or self.notes)
+        return f"[{shown}] {RULE}  {self.subject}: {self.lineage.lower()}" + (f" ({self.mark})" if self.mark else "") + ": " + "; ".join(self.reasons or self.notes)
 
 
 @dataclass
@@ -88,6 +106,7 @@ class LineageReport:
     scanned: Scanned | None = None
     scan_rows: list[Row] = field(default_factory=list)            # the scanned models' tables, counted apart
     usage: dict[str, Usage] = field(default_factory=dict)         # pbi:<model> or svc:model:<ID> -> what uses it
+    decisions: ld.Facts = ld.Facts(ld.NOT_LOOKED_UP.problem)      # every signed decision, and whether it counts today
 
     @staticmethod
     def counts(rows: list[Row]) -> dict[str, int]:
@@ -115,9 +134,16 @@ class LineageReport:
                            "seen": {k: vars(u.seen) for k, u in sorted(self.usage.items())}}}
 
     def rollup_line(self, scan: bool = False) -> str:
-        c = self.counts(self.scan_rows if scan else self.rows)
-        return (f"{REQUIREMENT}{', scanned models' if scan else ''}: {c['passed']} passed, {c['failed']} failed, "
+        rows = self.scan_rows if scan else self.rows
+        c, (said, accepted) = self.counts(rows), decided_words(rows)
+        return (f"{REQUIREMENT}{', scanned models' if scan else ''}: {c['passed']} passed{said}, {c['failed']} failed{accepted}, "
                 f"{c['not checked']} not checked. Not checked never counts as passing.")
+
+
+def decided_words(rows: list[Row]) -> tuple[str, str]:
+    """What follows the passed and the failed count when an owner decided something: both are part of the count beside them."""
+    said, until = sum(r.by_owner for r in rows), sorted(r.accepted_until for r in rows if r.accepted_until)
+    return f" ({said} declared by an owner)" if said else "", f" ({len(until)} accepted until {ld.day_words(until[0])}{' at the earliest' if len(set(until)) > 1 else ''})" if until else ""
 
 
 # ---------------------------------------------------------------- owners
@@ -186,7 +212,8 @@ def owner_of(key: str, traced: Trace, owners: list[dict], model: ModelOwners) ->
 
 # ---------------------------------------------------------------- what to do about a gap (text only)
 
-EXCEPTION = "Accept as an exception: not built yet. Signing exceptions comes in a later step"
+EXCEPTION = "Or decide: its owner can sign an exception until a date"
+OR_SAY = ", or sign what fills the gap (a link or an explanation)"
 
 
 def cards(ends: tuple[Reached, ...], owner: str, possible: dict[str, Possible]) -> list[str]:
@@ -225,10 +252,28 @@ def cards(ends: tuple[Reached, ...], owner: str, possible: dict[str, Possible]) 
         elif gap == "model":
             out.append("Add the other model's folder to model_source.folders or lineage.extra_folders, so it can be followed")
     if any(r.end.state == BROKEN_END for r in ends):
-        out.append(EXCEPTION)
+        out.append(EXCEPTION + (OR_SAY if any(r.end.gap in DECLARABLE for r in ends) else "") + ". See docs/lineage_decisions.md")
     if out and owner == NO_OWNER:
         out.append("Set an owner: add a line under lineage.owners, so someone is asked")
     return list(dict.fromkeys(out))
+
+
+def _decision_cards(row: Row) -> list[str]:
+    """What a signed decision that needs a look asks for."""
+    out = []
+    for f in row.decisions:
+        what = f"the {ld.WORDS[f.kind]} signed on {f.signed_on}"
+        if f.state == ld.NEEDS_REVIEW:
+            out.append(f"Look again at {what}: {'; '.join(f.reasons)}. It counts for nothing until someone signs again or withdraws it")
+        elif f.state == ld.ENDED:
+            out.append(f"{what[0].upper()}{what[1:]} has ended: {'; '.join(f.reasons)}. Fix the gap, or its owner signs a new one")
+        elif f.state == ld.NOT_NEEDED:
+            out.append(f"Withdraw {what}: {'; '.join(f.reasons)}")
+        elif f.state == ld.CANT_CHECK:
+            out.append(f"{what[0].upper()}{what[1:]} can't be checked now: {'; '.join(f.reasons)}. It counts for nothing until it can")
+        elif f.confirm:
+            out.append(f"{what[0].upper()}{what[1:]}: {ld.CONFIRM}. Signing the same words again says so")
+    return out
 
 
 # ---------------------------------------------------------------- the rows
@@ -243,19 +288,19 @@ def _result(lineage: str, personal: bool, checks: dict) -> str:
 
 
 def _row(built: Built, model: str, model_key: str, table: str, key: str, block: dict, checks: dict,
-         owners: ModelOwners) -> Row:
+         owners: ModelOwners, decided: Decided) -> Row:
     traced = trace(built.graph, key, block["max_hops"])
     ends = [r.end for r in traced.ends]
-    lineage = status_of(ends, checks["no_source"] == "note")
+    lineage = status_of(ends, checks["no_source"] == "note", bool(traced.spoken))
     node = built.graph.nodes[key]
     status = _result(lineage, traced.personal, checks)
     bad = [e.reason for e in ends if e.state in (BROKEN_END, UNKNOWN_END)]
-    good = [e.reason for e in ends if e.state not in (BROKEN_END, UNKNOWN_END)]
+    good = [decided.said[k] for k in traced.spoken] + [e.reason for e in ends if e.state not in (BROKEN_END, UNKNOWN_END)]
     if lineage in (PARTLY, NO_SOURCE) and status == rules.FAILED:
         bad += [e.reason for e in ends if e.state == TYPED]
     if status == rules.FAILED and not bad:
         bad = ["a personal location isn't a governed source"]
-    owner = owner_of(key, traced, block["owners"], owners)
+    owner = owner_of(key, decided.before.get(key, traced), block["owners"], owners)       # no decision changes whose table it is
     behind = _behind(built, key)
     above = {n.source for n in behind if n.source}
     row = Row(model, model_key, table, key, lineage, status, list(dict.fromkeys(bad)),
@@ -266,6 +311,7 @@ def _row(built: Built, model: str, model_key: str, table: str, key: str, block: 
     row.remarks = [line for n in behind for line in built.builder.remarks.get(n.key, ())]
     row.todo = cards(traced.ends, owner, possible)
     row.ends = tuple(ends)
+    row.by_owner = lineage == DECLARED and bool(traced.spoken)
     if owner == NO_OWNER and lineage != NO_SOURCE and not row.todo:
         row.todo = ["Set an owner: add a line under lineage.owners, so someone is asked"]
     return row
@@ -283,24 +329,29 @@ def _behind(built: Built, key: str) -> list:
 
 
 def run(project: Project, now: dt.datetime | None = None, where: str | None = None, scan_run: str | None = None,
-        links: metric_link.Facts = metric_link.NOT_LOOKED_UP) -> LineageReport:
+        links: metric_link.Facts = metric_link.NOT_LOOKED_UP, decisions: ld.Signatures = ld.NOT_LOOKED_UP) -> LineageReport:
     """Build the graph and judge every table. where: only that model's rows (the graph is always whole). scan_run: a named scan,
-    judged as of its own time. links: which metric links are signed (pbi_links.facts), looked up by the caller, because nothing
-    here reads the ledger. Raises SettingsError on a broken setting, ScanStoreError when a named scan can't be read."""
+    judged as of its own time. links: which metric links are signed (pbi_links.facts). decisions: what owners signed about gaps
+    (lineage_signing.signatures). Both are looked up by the caller, because nothing here reads the ledger. Raises SettingsError on a broken setting, ScanStoreError when a named scan can't be read."""
     now = now or dt.datetime.now(dt.timezone.utc)
     at = now.isoformat(timespec="seconds")
     block, checks = load_setting(project, "lineage"), load_setting(project, "model_checks.lineage")
     built = build(project, now)
+    none_counts = ld.Facts(decisions.problem or (built.problem or "lineage couldn't be worked out") if decisions.found or decisions.problem else None,
+                           decisions.ignored or len(decisions.found))
     if built.builder is None:
-        return LineageReport(built.adapter, built.problem, [], [], [], None, at)
+        return LineageReport(built.adapter, built.problem, [], [], [], None, at, decisions=none_counts)
     scanned = lineage_service.read(project, built.builder, now, scan_run)
     if built.problem and not scanned.models:
-        return LineageReport(built.adapter, built.problem, [], [], [], None, at, scanned)
+        return LineageReport(built.adapter, built.problem, [], [], [], None, at, scanned, decisions=none_counts)
     owning_teams = load_setting(project, "service_rules.owning_teams")
     unsafe = lambda text: bool(built.builder.patterns.found_in(text))      # noqa: E731
     same = {resolve_folder(project, e["folder"]).resolve(): e["model_id"].lower() for e in block["same_model"]}
     in_catalog, catalog_problem = _catalog_owners(project, now)
     roles = _roles(project) if any(e.get("owner") for e in built.entries.values()) else {}
+    roots = [built.keys[(m.key, t.name)] for _, m in built.models if m.key not in built.problems for t in m.tables if not t.automatic] \
+        + [t.key for m in scanned.models if not m.problem for t in m.tables]
+    decided = Decided(built, roots, decisions, block["decisions"], block["max_hops"], this_day(now))
     rows, shown, everything = [], [], []
     wanted = where.lower().removesuffix(".semanticmodel") if where else None
     for name, model in built.models:
@@ -317,7 +368,7 @@ def run(project: Project, now: dt.datetime | None = None, where: str | None = No
             if not t.automatic:
                 key = built.keys[(model.key, t.name)]
                 label = built.graph.nodes[key].label.split(" / ", 1)[1]
-                rows.append(_row(built, name, model.key, label, key, block, checks, owners))
+                rows.append(_row(built, name, model.key, label, key, block, checks, owners, decided))
         if model.not_checked:
             rows.append(Row(name, model.key, UNREAD_FILES, None, COULDNT, rules.NOT_CHECKED,
                             [f"{len(model.not_checked)} of the model's files couldn't be read, so a table may be missing here "
@@ -329,10 +380,14 @@ def run(project: Project, now: dt.datetime | None = None, where: str | None = No
             continue
         owners = ModelOwners(_workspace_teams(owning_teams, m.raw_workspace, unsafe))
         for t in m.tables:
-            row = _row(built, m.label, m.key, built.builder.safe(t.name), t.key, block, checks, owners)
+            row = _row(built, m.label, m.key, built.builder.safe(t.name), t.key, block, checks, owners, decided)
             row.notes += m.notes
             scan_rows.append(row)
     all_rows = [r for _, mine, _ in everything for r in mine]
+    decided.tables(all_rows + scan_rows, any(r.key is None for r in all_rows + scan_rows), bool(scanned.problem))
+    for r in all_rows + scan_rows:
+        if r.decisions:
+            r.todo = _decision_cards(r) + [c for c in r.todo if not (r.accepted_until and c.startswith(EXCEPTION))]
     max_bytes = int(load_setting(project, "model_source.max_file_kb")) * 1024
     usage, notes = work_out(project, built, scanned, all_rows, scan_rows, block, max_bytes, links)
     if catalog_problem and any(r.owner == NO_OWNER for r in all_rows):
@@ -346,7 +401,7 @@ def run(project: Project, now: dt.datetime | None = None, where: str | None = No
                                                    if m.folder.name.lower().removesuffix(".semanticmodel") == wanted}
         usage = {k: u for k, u in usage.items() if k in keep}
     return LineageReport(built.adapter, None, [r for _, mine, _ in everything for r in mine], [e[2] for e in everything],
-                         built.notes + sorted(notes), built, at, scanned, scan_rows, usage)
+                         built.notes + sorted(notes), built, at, scanned, scan_rows, usage, decided.facts)
 
 
 def _named(model, wanted: str) -> bool:
@@ -368,7 +423,7 @@ _REASON_WORDS = (("before the history", "a table older than the history"), ("2 d
                  ("built from parts", "an address or name built from parts"), ("names no table", "a database with no table named"),
                  ("gives no query", "no query in the scan"), ("isn't a query", "a name that is no query"),
                  ("no known source function", "no known source function"))
-_GAP_WORDS = {"reader": "no reader for the warehouse", "read": "an answer a warehouse didn't give", "model": "another model",
+_GAP_WORDS = {"reader": "no reader for the warehouse", "read": "an answer a warehouse didn't give", "model": "another model", "decision": "a signed decision that can't be checked",
               "share": "a share nobody declared"}
 _BROKEN_WORDS = {"table": "a warehouse table nothing builds", "file": "a file nobody declared", "web": "a web address nobody "
                  "declared", "personal": "a personal location"}
@@ -404,6 +459,8 @@ def count_lines(report: LineageReport) -> list[str]:
              f"  Personal locations {sum(r.personal for r in tables)}. Built on native SQL {sum(r.native for r in tables)}",
              f"  Branches that couldn't be checked, by reason: {_tally(unknown)}",
              f"  Broken branches, by reason: {_tally(broken)}",
+             f"  Declared by an owner {sum(r.by_owner for r in tables)}. Failed and accepted until a date {sum(bool(r.accepted_until) for r in tables)}",
+             f"  {report.decisions.counts_line()}",
              f"  Reports {len(s.reports)}: on a model in the scan {states.count('found') + states.count('stale')}, model not in the "
              f"scan {states.count('outside') + states.count('missing')}, no model given {states.count('no model')}. App copies "
              f"{sum(len(r.copies) for r in s.reports)} ({sum(r.by_name for r in s.reports)} matched by name, {s.copies_unclear} "
@@ -438,6 +495,8 @@ def model_line(name: str, automatic: int, rows: list[Row], key: str | None = Non
     personal = sum(1 for r in mine if r.personal)
     if personal:
         line += f". {personal} from a personal location"
+    for words in decided_words(mine):
+        line += f". {words.strip(' ()')}" if words else ""
     return line
 
 

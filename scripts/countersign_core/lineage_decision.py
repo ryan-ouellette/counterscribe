@@ -9,7 +9,8 @@
 A definition holds what the person said and what they were looking at (docs/plans/lineage_decisions.md, section 4). No dates of reads,
 no history windows, no messages and no labels are in it, or every new warehouse read would undo every decision.
 
-Fact and Facts are plain values for whoever shows decisions. Nothing here reads the ledger, a file or a setting.
+Signatures is what was signed, as plain values: whoever may read the ledger looks it up (lineage_signing.signatures) and hands it to
+lineage, which works out what each decision does today: Facts. Nothing here reads the ledger, a file or a setting.
 """
 
 from __future__ import annotations
@@ -70,6 +71,37 @@ def exception_definition(key: str, lineage: str, query: str | None, personal: bo
             "reason": reason, "expires_on": expires_on}
 
 
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def day_words(day: str) -> str:
+    """2027-03-26 as people read it: 26 Mar 2027."""
+    year, month, number = day.split("-")
+    return f"{int(number)} {MONTHS[int(month) - 1]} {year}"
+
+
+@dataclass(frozen=True)
+class Signed:
+    """One signed decision as the ledger and its stored definition have it. Never who signed it: their role and the date."""
+    item: str
+    kind: str
+    definition: dict[str, Any] | None
+    why: str = ""                                    # why the stored definition can't be used
+    signer_role: str = ""
+    signed_on: str = ""
+    times: int = 1                                   # how often it was signed, renewals included
+
+
+@dataclass(frozen=True)
+class Signatures:
+    problem: str | None = None                       # why no decision counts at all
+    ignored: int = 0                                 # signed decisions the problem leaves out
+    found: tuple[Signed, ...] = ()
+
+
+NOT_LOOKED_UP = Signatures("the signed decisions weren't looked up")
+
+
 @dataclass(frozen=True)
 class Fact:
     """One signed decision as it stands now. Never who signed it: their role and the date."""
@@ -88,11 +120,20 @@ class Fact:
     expires_on: str = ""
     confirm: bool = False                            # it still counts, and was signed so long ago that someone should confirm it
     ends_soon: bool = False
-    times: int = 1                                   # how often it was signed, renewals included
+    times: int = 1
 
     @property
     def counts(self) -> bool:
         return self.state == IN_USE
+
+    def line(self) -> str:
+        """What it is and whether it counts, in one line. The words a person typed aren't in it."""
+        return (f"{self.state}: {WORDS[self.kind]}: {self.label}" + (f" from {', '.join(self.sources)}" if self.sources else "")
+                + (f", accepted until {day_words(self.expires_on)}" if self.expires_on else "") + (f", signed {self.times} times" if self.times > 1 else ""))
+
+    def remarks(self) -> list[str]:
+        """Why it doesn't count, what to know about it, and what it asks for."""
+        return [*self.reasons, *self.notes, *([CONFIRM] if self.confirm else []), *(["it ends soon"] if self.ends_soon else [])]
 
 
 @dataclass(frozen=True)
@@ -100,18 +141,21 @@ class Facts:
     problem: str | None = None                       # why no decision counts at all
     ignored: int = 0                                 # signed decisions the problem leaves out
     found: tuple[Fact, ...] = ()
+    soon_days: int = 14                              # lineage.decisions.due_soon_days
 
     def lines(self) -> list[str]:
         """Counts only."""
         if self.problem:
             left = f" ({self.ignored} signed, none counts)" if self.ignored else ""
             return [f"Decisions: not checked: {self.problem}{left}"]
-        if not self.found:
-            return ["Decisions: none signed"]
+        return ["Decisions: none signed"] if not self.found else [self.counts_line()]
+
+    def counts_line(self) -> str:
+        """Numbers, also when there is none: for what is printed beside lineage's own counts."""
+        if self.problem:
+            return self.lines()[0]
         parts = [f"{n} {s}" for s in reversed(STATES) if (n := sum(f.state == s for f in self.found)) or s in (IN_USE, NEEDS_REVIEW)]
         parts.append(f"{sum(f.confirm for f in self.found)} to confirm")
-        parts.append(f"{sum(f.ends_soon for f in self.found)} end soon")
-        return ["Decisions: " + ", ".join(parts)]
-
-
-NOT_LOOKED_UP = Facts("the signed decisions weren't looked up")
+        soon = sum(f.ends_soon for f in self.found)
+        parts.append(f"{soon} end{'s' if soon == 1 else ''} in the next {self.soon_days} days")
+        return "Decisions: " + ", ".join(parts)

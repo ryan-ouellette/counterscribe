@@ -372,7 +372,7 @@ class DeclaredOwnersAndLabels(Lineage):
     def test_the_cards_for_a_missing_link(self):
         text = "\n".join(self.one(BAD).todo)
         for words in ("Add the missing link: nothing builds dbo.Nowhere in Test warehouse", "Explain how it's loaded",
-                      "Accept as an exception: not built yet"):
+                      "Or decide: its owner can sign an exception until a date, or sign what fills the gap"):
             self.assertIn(words, text)
 
 

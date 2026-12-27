@@ -11,6 +11,8 @@ Each item built on a model also says what a bad table means for it:
 
     At risk            it is known to use a table that is broken, partly traced, couldn't be checked or in a personal location
     Possibly at risk   the model has such a table, but which tables this item uses isn't known
+    Accepted risk      every such table it uses has failed, and its owner signed an exception that still counts (R-099). The earliest
+                       last day is shown. Never part of "no known risk"
     No known risk      every table it uses is traced, declared or typed in. Never called safe
 
 Seen use never creates a risk. What a list can't include is a line of its own ("not checked"), so an empty list never reads as
@@ -21,17 +23,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from fnmatch import fnmatchcase
-from typing import Any, Iterable
+from typing import Any, Iterable, NamedTuple
 
 from . import lineage_service, metric_link, rules
+from .lineage_decision import day_words
 from .lineage_graph import BY_DECLARATION, BY_QUERY, BY_RECORD, Graph, Node
 from .lineage_service import Scanned, ScanModel, Seen
 from .pbip_model import Model, resolve_folder
 from .project import Project
 from .report_files import COLUMN, Page, Report, read_report
 
-AT_RISK, POSSIBLY, NO_RISK = "At risk", "Possibly at risk", "No known risk"
-RISKS = (AT_RISK, POSSIBLY, NO_RISK)
+AT_RISK, POSSIBLY, ACCEPTED, NO_RISK = "At risk", "Possibly at risk", "Accepted risk", "No known risk"
+RISKS = (AT_RISK, POSSIBLY, ACCEPTED, NO_RISK)            # the worst first
 ON_DISK, NO_PAGE, MODEL_ONLY = "a file on disk", "no page was read", "the scan doesn't say which table reads it"
 NO_VISUALS, LINK_SIGNED = "it has no visuals", "the link is signed"
 
@@ -44,13 +47,22 @@ class Use:
     where: str = ""                                       # its workspace, or the report a page is in
     note: str = ""
     owner: str = ""                                       # declared consumers only
+    until: str = ""                                       # an accepted risk's earliest last day
+
+    @property
+    def risk_words(self) -> str:
+        return risk_words(self.risk, self.until)
 
     def as_dict(self) -> dict[str, str]:
         return {k: v for k, v in vars(self).items() if v}
 
     def line(self) -> str:
         place = f" ({self.where})" if self.where else ""
-        return f"{self.kind} {self.name}{place}: {self.risk.lower()}" + (f"; {self.note}" if self.note else "")
+        return f"{self.kind} {self.name}{place}: {self.risk_words[0].lower()}{self.risk_words[1:]}" + (f"; {self.note}" if self.note else "")
+
+
+def risk_words(risk: str, until: str) -> str:
+    return f"{risk} until {day_words(until)}" if until else risk
 
 
 @dataclass
@@ -79,8 +91,14 @@ class Usage:
             kinds[u.kind] = kinds.get(u.kind, 0) + 1
         parts = ", ".join(f"{n} {k}{'s' if n != 1 else ''}" for k, n in kinds.items()) or "nothing found"
         r = self.risks()
-        return (f"{self.model}: built on it: {parts}" + (f" ({r[AT_RISK]} at risk, {r[POSSIBLY]} possibly)" if self.built else "")
+        return (f"{self.model}: built on it: {parts}" + (f" ({r[AT_RISK]} at risk, {r[POSSIBLY]} possibly{f', {r[ACCEPTED]} accepted' if r[ACCEPTED] else ''})" if self.built else "")
                 + f". Declared: {len(self.declared)}")
+
+
+class Risk(NamedTuple):
+    risk: str
+    note: str = ""
+    until: str = ""
 
 
 @dataclass
@@ -89,14 +107,25 @@ class Tables:
     keys: dict[str, str]                                  # table name, lowercased -> its node
     names: dict[str, str]                                 # the same -> the name to show
     bad: set[str]                                         # lowercased names
+    accepted: dict[str, str] = field(default_factory=dict)            # the bad ones an owner accepted -> until when
     unread: bool = False                                  # some of its tables, or a model that feeds it, are in doubt
 
-    def risk(self, used: Iterable[str] | None) -> tuple[str, str]:
-        """(the risk, a note) for something that uses these tables; None when which ones isn't known."""
-        if used is not None:
-            hit = sorted({self.names.get(u.lower(), "") for u in used if u.lower() in self.bad})
-            return (AT_RISK, "uses " + ", ".join(hit)) if hit else (NO_RISK, "")
-        return (POSSIBLY, "") if self.bad or self.unread else (NO_RISK, "")
+    def risk(self, used: Iterable[str] | None) -> Risk:
+        """For something that uses these tables; None when which ones isn't known. One bad table nobody accepted keeps it at risk."""
+        hit = self.bad if used is None else {u.lower() for u in used} & self.bad
+        if used is None and self.unread or hit - set(self.accepted):
+            return Risk(POSSIBLY) if used is None else self._named(AT_RISK, hit)
+        if hit:
+            until = min(self.accepted[t] for t in hit)
+            return Risk(ACCEPTED, "", until) if used is None else self._named(ACCEPTED, hit, until)
+        return Risk(NO_RISK)
+
+    def _named(self, risk: str, hit: set[str], until: str = "") -> Risk:
+        return Risk(risk, "uses " + ", ".join(sorted({self.names.get(t, "") for t in hit})), until)
+
+    def unsure(self, risk: Risk, why: str) -> Risk:
+        """The same for something whose tables couldn't all be worked out: at risk stays, and anything else is what the model could do."""
+        return risk if risk.risk == AT_RISK else self.risk(None)._replace(note=f"couldn't check: {why}")
 
 
 def tables_of(rows: list, keys: dict[str, str], names: dict[str, str]) -> Tables:
@@ -104,7 +133,8 @@ def tables_of(rows: list, keys: dict[str, str], names: dict[str, str]) -> Tables
     by_key = {r.key: r for r in rows if r.key}
     bad = {n for n, key in keys.items() if key in by_key
            and (by_key[key].status != rules.PASSED or by_key[key].personal)}
-    return Tables(keys, names, bad, any(r.key is None for r in rows))
+    accepted = {n: by_key[keys[n]].accepted_until for n in bad if by_key[keys[n]].accepted_until}
+    return Tables(keys, names, bad, accepted, any(r.key is None for r in rows))
 
 
 # ---------------------------------------------------------------- the graph's downstream part
@@ -142,11 +172,11 @@ def _formulas(builder, down: _Down, model: Any, tables: Tables, usage: Usage, ke
                 used, why = builder.tables_used(model, [x.expression], every_name=True)
             if kind == "calculated column":
                 used = used | {x.table}                   # it is worked out row by row on its own table
-            risk, note = tables.risk(used)
-            if why and risk != AT_RISK:
-                risk, note = tables.risk(None)[0], f"couldn't check: {why}"
+            risk = tables.risk(used)
+            if why:
+                risk = tables.unsure(risk, why)
             unread += bool(why)
-            usage.built.append(Use(kind, builder.safe(x.name), risk, note=note))
+            usage.built.append(Use(kind, builder.safe(x.name), risk.risk, note=risk.note, until=risk.until))
             key = down.item(keys[(kind, x.table.lower(), x.name.lower())], kind, builder.safe(x.name))
             for u in sorted(used):
                 if u.lower() in tables.keys:
@@ -184,27 +214,29 @@ def _report_pages(builder, down: _Down, report: Report, model: Model, tables: Ta
     name = builder.safe(report.name)
     down.item(key, "report", name)
     down.link(f"pbi:{model.key}", key, "used by", BY_RECORD, "report files")
-    risks: list[str] = []
+    risks: list[Risk] = []
     for page in report.pages:
         label = builder.safe(page.label)
         used, why = _page_tables(builder, model, page)
-        risk, note = tables.risk(used)
-        if why and risk != AT_RISK:
-            risk, note = tables.risk(None)[0], f"couldn't check: {why}"
+        risk = tables.risk(used)
+        if why:
+            risk = tables.unsure(risk, why)
+        note = risk.note
         if not page.visuals:
             note = "; ".join(n for n in (note, NO_VISUALS) if n)
         risks.append(risk)
-        usage.built.append(Use("report page", label, risk, name, note))
+        usage.built.append(Use("report page", label, risk.risk, name, note, until=risk.until))
         page_id = builder._hash(page.name) if builder.patterns.found_in(page.name) else page.name
         page_key = down.item(f"{key}:page:{page_id}", "report page", f"{name} / {label}")
         for u in sorted(used):
             down.link(tables.keys[u.lower()], page_key, "used by", BY_QUERY, "report files")
         down.link(page_key, key, "part of", BY_RECORD, "report files")
     if report.problem:
-        risks.append(tables.risk(None)[0])
+        risks.append(tables.risk(None))
         usage.not_listed.append(f"Fields of the report {name}: {report.problem}")
-    worst = next((r for r in RISKS if r in risks), NO_RISK)
-    usage.built.append(Use("report", name, worst, ON_DISK, "" if report.pages else NO_PAGE))
+    worst = next((r for r in RISKS if r in {x.risk for x in risks}), NO_RISK)
+    until = min((r.until for r in risks if r.until), default="") if worst == ACCEPTED else ""
+    usage.built.append(Use("report", name, worst, ON_DISK, "" if report.pages else NO_PAGE, until=until))
 
 
 # ---------------------------------------------------------------- what is linked to catalog metrics
@@ -212,7 +244,7 @@ def _report_pages(builder, down: _Down, report: Report, model: Model, tables: Ta
 def _metrics(builder, down: _Down, model: Model, usage: Usage, links: metric_link.Facts, keys: dict) -> None:
     signed = {f.measure: f for f in links.links if f.measure}
     broken = 0
-    risk_of = {u.name: u.risk for u in usage.built if u.kind == "measure"}
+    risk_of = {u.name: u for u in usage.built if u.kind == "measure"}
     for m in sorted(model.measures, key=lambda m: m.key):
         if m.link_problem:
             broken += 1
@@ -226,8 +258,9 @@ def _metrics(builder, down: _Down, model: Model, usage: Usage, links: metric_lin
             fact = signed.get(m.key)
             state = LINK_SIGNED if fact is not None and fact.metric and fact.result == rules.PASSED else \
                 "the link isn't signed, so it counts for nothing yet"
-        usage.built.append(Use("catalog metric", name, risk_of.get(builder.safe(m.name), POSSIBLY),
-                               note=f"through {builder.safe(m.name)}; {state}"))
+        measure = risk_of.get(builder.safe(m.name))
+        usage.built.append(Use("catalog metric", name, measure.risk if measure else POSSIBLY,
+                               note=f"through {builder.safe(m.name)}; {state}", until=measure.until if measure else ""))
         key = down.item(f"catalog:{link['catalog']}:{builder._hash(link['metric'])}", "catalog metric", name)
         down.link(keys[("measure", m.table.lower(), m.name.lower())], key, "linked to", BY_RECORD, "metric links")
     if broken:
@@ -249,10 +282,10 @@ def _copilot(model: Model, usage: Usage) -> None:
 def _scan_uses(down: _Down, scanned: Scanned, m: ScanModel, tables: Tables, usage: Usage) -> None:
     """Every report, dashboard, app and model the scan ties to this model, across all workspaces. None says which tables it
     uses, so each is at most "possibly at risk"."""
-    risk, _ = tables.risk(None)
+    risk = tables.risk(None)
 
     def add(kind: str, name: str, where: str, key: str, note: str = "") -> None:
-        usage.built.append(Use(kind, name, risk, where, note))
+        usage.built.append(Use(kind, name, risk.risk, where, note, until=risk.until))
         down.item(key, kind, f"{where} / {name}" if where else name)
         down.link(m.key, key)
     for r in scanned.reports:
@@ -291,9 +324,10 @@ def _scan_seen(scanned: Scanned, m: ScanModel, usage: Usage) -> None:
 # ---------------------------------------------------------------- everything
 
 def _consumers(down: _Down, block: dict, key: str, tables: Tables, usage: Usage) -> None:
+    risk = tables.risk(None)
     for c in block["consumers"]:
         if any(fnmatchcase(key.lower(), p.lower()) for p in c["models"]):
-            usage.declared.append(Use(c["kind"], c["name"], tables.risk(None)[0], note=f"uses its {c['uses']}", owner=c["owner"]))
+            usage.declared.append(Use(c["kind"], c["name"], risk.risk, note=f"uses its {c['uses']}", owner=c["owner"], until=risk.until))
             node = down.item(f"consumer:{c['id']}", "declared consumer", c["name"])
             down.g.add(replace(down.g.nodes[node], owner=c["owner"]))
             down.link(key, node, "used by", BY_DECLARATION, "settings")
@@ -318,8 +352,8 @@ def _models_reading(graph: Graph, tables: dict[str, Tables], names: dict[str, st
                 continue
             waiting += parents.get(here, [])
         for model, keys in sorted(read.items()):
-            risk, note = tables[model].risk([n for n, key in tables[model].keys.items() if key in keys])
-            out[model].built.append(Use("model", names[reader], risk, note=note))
+            risk = tables[model].risk([n for n, key in tables[model].keys.items() if key in keys])
+            out[model].built.append(Use("model", names[reader], risk.risk, note=risk.note, until=risk.until))
             if not any(e.source == model and e.target == reader for e in graph.edges):
                 graph.link(model, reader, "used by", BY_QUERY, "query")
 
@@ -340,7 +374,7 @@ def work_out(project: Project, built, scanned: Scanned, rows: list, scan_rows: l
         mine = [r for r in rows if r.model_key == model.key]
         if model.key in built.problems:
             usage.not_listed.append(f"What is built on it: {built.problems[model.key]}")
-            _consumers(down, block, f"pbi:{model.key}", Tables({}, {}, set(), True), usage)
+            _consumers(down, block, f"pbi:{model.key}", Tables({}, {}, set(), unread=True), usage)
             continue
         real = [t for t in model.tables if (model.key, t.name) in built.keys]
         tables = tables_of(mine, {t.name.lower(): built.keys[(model.key, t.name)] for t in real},
@@ -372,13 +406,13 @@ def work_out(project: Project, built, scanned: Scanned, rows: list, scan_rows: l
             continue
         _report_pages(builder, down, report, model, disk[model.key][1], out[f"pbi:{model.key}"], key)
 
-    scan_tables = {m.key: Tables({}, {}, set(), True) if m.problem else tables_of(
+    scan_tables = {m.key: Tables({}, {}, set(), unread=True) if m.problem else tables_of(
         [r for r in scan_rows if r.model_key == m.key], {t.name.lower(): t.key for t in m.tables},
         {t.name.lower(): builder.safe(t.name) for t in m.tables}) for m in scanned.models}
-    waiting = [m for m in scanned.models if scan_tables[m.key].risk(None)[0] != NO_RISK]
+    waiting = [m for m in scanned.models if scan_tables[m.key].risk(None).risk != NO_RISK]
     while waiting:                                        # a model fed by a doubtful one is doubtful, whatever it says itself
         for other in scanned.models:
-            if other.key in waiting[0].feeds and scan_tables[other.key].risk(None)[0] == NO_RISK:
+            if other.key in waiting[0].feeds and not scan_tables[other.key].unread:
                 scan_tables[other.key].unread = True
                 waiting.append(other)
         waiting.pop(0)

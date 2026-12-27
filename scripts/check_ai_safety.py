@@ -7169,7 +7169,7 @@ def _():
 LINEAGE_MODULES = ("countersign_core/lineage_graph.py", "countersign_core/lineage_readers.py", "countersign_core/lineage_rules.py",
                    "countersign_core/lineage_store.py", "countersign_core/lineage_service.py", "countersign_core/lineage_usage.py",
                    "countersign_core/lineage_outside.py", "countersign_core/report_files.py", "countersign_core/lineage_layout.py", "countersign_core/lineage_view.py",
-                   "countersign_core/lineage_draw.py", "countersign_core/lineage_decision.py", "scan_lineage.py")
+                   "countersign_core/lineage_draw.py", "countersign_core/lineage_decision.py", "countersign_core/lineage_decided.py", "scan_lineage.py")
 
 
 def _lineage(name: str, tables: dict[str, str], **options):
@@ -8373,8 +8373,8 @@ def _():
     import subprocess
     for rel in (*LINEAGE_MODULES, "mcp_server.py", "ai_gateway.py"):
         tree = ast.parse((SCRIPTS / rel).read_text(encoding="utf-8"))
-        inside = {n for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) and f.name == "decisions" for n in ast.walk(f)} \
-            if rel == "scan_lineage.py" else set()                # the command that shows them: loaded there, to read
+        inside = {n for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) and f.name == "_signed" for n in ast.walk(f)} \
+            if rel == "scan_lineage.py" else set()                # the command that looks them up and hands them on as plain values
         names = {a.name.split(".")[-1] for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) and n not in inside
                  for a in n.names} | {(n.module or "").split(".")[-1] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
         assert not names & {"lineage_signing", "signing", "snapshots", "ledger_store"}, f"{rel} imports {names}"
@@ -8391,7 +8391,147 @@ def _():
     loaded = {(n.module or "") for n in ast.walk(shape) if isinstance(n, ast.ImportFrom)} | {
         a.name for n in ast.walk(shape) if isinstance(n, ast.Import) for a in n.names}
     assert loaded == {"__future__", "dataclasses", "typing"}, f"the shape of a decision imports {loaded}"
-    return f"{len(LINEAGE_MODULES)} lineage modules and {len(AI_SCRIPTS)} AI-side scripts; only scan_lineage.py --decisions reads them, to show"
+    return f"{len(LINEAGE_MODULES)} lineage modules and {len(AI_SCRIPTS)} AI-side scripts; only scan_lineage.py looks them up, in one function, and hands them on as plain values"
+
+
+def _planted(name: str):
+    """(tests/fake_decisions.py, a project with the four planted decisions signed, the link to dbo.Customer gone stale)."""
+    fd, project = _decisions(name)
+    fd.answers(project, fd.list_staging)
+    fd.sign(project, "customer")
+    fd.answers(project, lambda db: db["objects"]["rows"].pop())
+    for one in ("price-list", "door-counts", "scorecard"):
+        fd.sign(project, one)
+    return fd, project
+
+
+def _decided(project, now=None):
+    from countersign_core import lineage_rules, lineage_signing as ls
+    return lineage_rules.run(project, now, decisions=ls.signatures(project))
+
+
+@check("lineage", "an owner's word never gives Traced, and a recorded builder always wins")
+def _():
+    from unittest import mock
+    from countersign_core import lineage_decision as ld, lineage_graph as lg, lineage_rules, rules
+    for ends in ([lg.RECORDED], [lg.RECORDED, lg.DECLARED_END], [lg.DECLARED_END]):
+        assert lg.status_of([lg.End(e, "x") for e in ends], False, True) == lg.DECLARED, f"{ends} with an owner's word isn't Declared"
+    with _test_run(True):
+        fd, project = _planted("decided_traced")
+        before = {r.key: r for r in lineage_rules.run(project).rows}
+        report = _decided(project)
+        said = [r for r in report.rows if r.by_owner]
+        assert len(said) == 2 and all(r.lineage == lg.DECLARED for r in said), f"{len(said)} tables rest on an owner's word"
+        assert {k for k, r in before.items() if r.lineage == lg.TRACED} == {r.key for r in report.rows if r.lineage == lg.TRACED}, "Traced changed"
+        path = project.root / "fixtures/warehouse/contoso/stores/answers.json"
+        recorded = path.read_text(encoding="utf-8")
+        fact = next(f for f in report.decisions.found if f.kind == ld.LINK and f.counts)
+        original = lineage_rules.build
+
+        def with_a_record(*args, **kw):                          # as if the warehouse had recorded what fills the linked table
+            built = original(*args, **kw)
+            key = ld.about(fact.item)
+            built.graph.nodes[key] = lg.Node(key, built.graph.nodes[key].kind, built.graph.nodes[key].label,
+                                             (lg.End(lg.RECORDED, "a load record says prices.csv was loaded"),))
+            return built
+        with mock.patch.object(lineage_rules, "build", with_a_record):
+            now = _decided(project)
+        row = next(r for r in now.rows if r.subject == "Contoso Stores / Price List")
+        state = next(f.state for f in now.decisions.found if f.item == fact.item)
+        assert (row.lineage, row.by_owner, row.status, state) == (lg.TRACED, False, rules.PASSED, ld.NEEDS_REVIEW), \
+            f"the record didn't win: {row.lineage}, {state}"
+        assert path.read_text(encoding="utf-8") == recorded
+    return "2 tables declared by an owner, none Traced; with a recorded builder the same table is Traced by the record and the link needs review"
+
+
+@check("lineage", "an exception never changes a status or adds to passed, and ends the day after its last day")
+def _():
+    import datetime as dt
+    from countersign_core import lineage_rules, rules
+    with _test_run(True):
+        fd, project = _decisions("decided_exception")
+        before = lineage_rules.run(project)
+        entry = fd.sign(project, "scorecard")
+        last = dt.date.fromisoformat(entry["expires_on"])
+        for day, accepted in ((last, True), (last + dt.timedelta(days=1), False)):
+            for hour, minute in ((0, 0), (23, 59)):
+                report = _decided(project, dt.datetime(day.year, day.month, day.day, hour, minute).astimezone())
+                rows = {r.key: r for r in report.rows}
+                row = next(r for r in report.rows if r.subject == "Contoso Supply / Supplier Scorecard")
+                assert row.status == rules.FAILED and bool(row.accepted_until) == accepted, f"{day} {hour}:{minute}: {row.accepted_until!r}"
+                assert [r.key for r in report.rows if r.accepted_until] == ([row.key] if accepted else []), "another table shows as accepted"
+        report = _decided(project)
+        assert {r.key: (r.lineage, r.status) for r in report.rows} == {r.key: (r.lineage, r.status) for r in before.rows}, "a status changed"
+        assert report.counts(report.rows) == before.counts(before.rows), "a count changed"
+    return f"{len(rows)} tables: every status and count as before; accepted through 23:59 on the last day and not a minute longer"
+
+
+@check("lineage", "a decision that needs review, or can't be checked, counts for nothing and is always listed")
+def _():
+    from countersign_core import lineage_decision as ld, lineage_rules, lineage_signing as ls, lineage_view, snapshots
+    cases = {}
+    with _test_run(True):
+        fd, project = _planted("decided_review")
+        settings, ledger_file = project.settings.read_bytes(), project.root / "governance" / "signoffs.jsonl"
+        kept, plain = ledger_file.read_bytes(), {r.key: (r.lineage, r.status) for r in lineage_rules.run(project).rows}
+        stale = next(f for f in _decided(project).decisions.found if f.state == ld.NEEDS_REVIEW)
+        shown = _decided(project)
+        rows = [r for r in shown.rows if stale in r.decisions]
+        assert len(rows) == 2 and all((r.lineage, r.status) == plain[r.key] for r in rows), "a decision that needs review changed a result"
+        assert stale in lineage_view.build(shown).decided and "1 needs review" in shown.decisions.counts_line(), "it isn't listed"
+        entry = ls.latest_entries(project)["lineagegap:wh:contoso-stores-cloud:mart.price_list"]
+        snapshot = snapshots.snapshot_path(project, entry["fingerprint"])
+        words = snapshot.read_text(encoding="utf-8")
+        cases["an altered definition"] = lambda: snapshot.write_text(words.replace("till prices", "other prices"), encoding="utf-8")
+        cases["a broken ledger"] = lambda: ledger_file.write_bytes(kept.replace(b"contoso-owner", b"contoso-other", 1))
+        cases["switched off"] = lambda: fd.put(project, "lineage.decisions.enabled", False)
+        for case, change in cases.items():
+            change()
+            report = _decided(project)
+            row = next(r for r in report.rows if r.subject == "Contoso Stores / Price List")
+            assert (row.lineage, row.status) == plain[row.key] and not row.by_owner, f"{case}: it still counts"
+            if case == "an altered definition":
+                assert any(f.item == entry["item"] and f.state == ld.NEEDS_REVIEW for f in report.decisions.found), f"{case}: not listed"
+            else:
+                assert not report.decisions.found and report.decisions.ignored == 4 and "none counts" in report.decisions.counts_line(), f"{case}: {report.decisions}"
+                assert {r.key: (r.lineage, r.status) for r in report.rows} == plain, f"{case}: a result changed"
+            snapshot.write_text(words, encoding="utf-8")
+            ledger_file.write_bytes(kept)
+            project.settings.write_bytes(settings)
+        never = lineage_rules.run(project).decisions.counts_line()
+        assert never.startswith("Decisions: not checked"), f"decisions nobody looked up read as {never!r}"
+        warehouse = project.root / "fixtures/warehouse/contoso/stores/answers.json"
+        warehouse.write_text("{", encoding="utf-8")
+        report = _decided(project)
+        row = next(r for r in report.rows if r.subject == "Contoso Stores / Price List")
+        fact = next(f for f in report.decisions.found if f.item == entry["item"])
+        assert (row.status, row.by_owner, fact.state) == ("not checked", False, ld.CANT_CHECK), f"an unread warehouse: {row.status}, {fact.state}"
+        assert ls.signatures(project).problem is None
+    return f"a source that is gone, {', '.join(cases)}, an unread warehouse: nothing counts, and each is listed or says why"
+
+
+@check("lineage", "an accepted risk is never counted as no known risk, and one unaccepted failure keeps an item at risk")
+def _():
+    from countersign_core import lineage_usage as lu
+    tables = lu.Tables({}, {"a": "A", "b": "B", "c": "C", "good": "Good"}, {"a", "b", "c"}, {"a": "2027-03-26", "b": "2027-02-01"})
+    for used, risk, until in ((["a"], lu.ACCEPTED, "2027-03-26"), (["A", "b", "good"], lu.ACCEPTED, "2027-02-01"), (["a", "c"], lu.AT_RISK, ""),
+                              (["good"], lu.NO_RISK, ""), (None, lu.POSSIBLY, "")):
+        found = tables.risk(used)
+        assert (found.risk, found.until) == (risk, until), f"{used}: {found}"
+    whole = lu.Tables({}, {"a": "A"}, {"a"}, {"a": "2027-03-26"})
+    assert whole.risk(None).risk == lu.ACCEPTED and lu.Tables({}, {"a": "A"}, {"a"}, {"a": "2027-03-26"}, unread=True).risk(None).risk == lu.POSSIBLY
+    with _test_run(True):
+        fd, project = _decisions("decided_risk")
+        before = _decided(project).usage["pbi:contoso-supply"]
+        fd.sign(project, "scorecard")
+        after = _decided(project).usage["pbi:contoso-supply"]
+    risky = {u.name for u in before.built if u.risk == lu.AT_RISK}
+    accepted = {u.name for u in after.built if u.risk == lu.ACCEPTED}
+    assert risky and accepted == risky and all(u.until for u in after.built if u.risk == lu.ACCEPTED), f"at risk {risky}, accepted {accepted}"
+    clear = [{u.name for u in x.built if u.risk == lu.NO_RISK} for x in (before, after)]
+    assert clear[0] == clear[1], "accepting a table made something no known risk"
+    assert f"{len(accepted)} accepted" in after.line(), f"the count hides them: {after.line()}"
+    return f"{len(accepted)} items accepted until a date, none of them no known risk; a second, unaccepted table keeps an item at risk"
 
 
 def main() -> None:

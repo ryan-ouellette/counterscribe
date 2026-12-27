@@ -1,0 +1,22 @@
+{
+  "about": "What the planted decisions in decisions.json change (R-099, section 8 of docs/plans/lineage_decisions.md), written by hand from the plan. Every other table stays as it is in expected_lineage.json. UNTIL stands for the exception's last day, 90 days after it is signed.",
+  "counts": {
+    "files": {"tables": 29, "passed": 19, "by_owner": 2, "failed": 5, "accepted": 1, "not_checked": 5},
+    "scan": {"tables": 9, "passed": 5, "by_owner": 0, "failed": 3, "accepted": 0, "not_checked": 1},
+    "decisions": {"in use": 3, "needs review": 1}
+  },
+  "tables": {
+    "Contoso Stores / Price List": {"lineage": "Declared source", "status": "passed", "mark": "by an owner", "decisions": ["link: in use"]},
+    "Contoso Stores / Footfall": {"lineage": "Declared source", "status": "passed", "mark": "by an owner", "decisions": ["load: in use"]},
+    "Contoso Supply / Supplier Scorecard": {"lineage": "Partly traced", "status": "failed", "mark": "accepted until UNTIL", "decisions": ["exception: in use"]},
+    "Contoso Sales / Customers": {"lineage": "Broken chain", "status": "failed", "mark": "", "decisions": ["link: needs review"]},
+    "Contoso Supply / Sales Customers": {"lineage": "Broken chain", "status": "failed", "mark": "", "decisions": ["link: needs review"]}
+  },
+  "downstream": {
+    "Average Supplier Score": "Accepted risk until UNTIL",
+    "Suppliers Below Target": "Accepted risk until UNTIL",
+    "Suppliers": "Accepted risk until UNTIL",
+    "Supply Overview": "Accepted risk until UNTIL",
+    "Planning assistant": "Possibly at risk"
+  }
+}

@@ -8,8 +8,8 @@
     View.sources           the map from one source to every table that reads it
     View.consumers         the map from one report, app, dashboard, catalog metric or declared consumer back to its sources
 
-A picture is boxes and lines. Solid lines are recorded or read from a query, wavy ones are declared in settings, and dashed ones
-are gaps: every branch that ends badly, and every table typed into its model, gets a gap box, so a picture never looks more
+A picture is boxes and lines. Solid lines are recorded or read from a query, wavy ones are declared in settings, dotted ones are declared
+by an owner in a signed decision (R-099), and dashed ones are gaps: every branch that ends badly, and every table typed into its model, gets a gap box, so a picture never looks more
 complete than the status says. Every name here went through lineage_readers.safe; who draws it still escapes it.
 
 Reads nothing itself: no file, no network, nothing from the AI side. A web front end can start from the same data.
@@ -19,8 +19,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from . import rules
-from .lineage_graph import (BROKEN, BROKEN_END, BY_DECLARATION, COULDNT, DECLARED, NO_SOURCE, PARTLY, STATUSES, TRACED, TYPED,
+from . import lineage_decision as ld, rules
+from .lineage_graph import (BROKEN, BROKEN_END, BY_DECLARATION, BY_OWNER, COULDNT, DECLARED, NO_SOURCE, PARTLY, SAID, STATUSES, TRACED, TYPED,
                             UNKNOWN_END, End, Graph)
 from .lineage_rules import LineageReport, Row
 from .lineage_service import SCAN_TABLE
@@ -33,12 +33,12 @@ QUERY = "query on another model"
 MODEL = "Power BI model"
 CONSUMERS = ("report", "report page", "dashboard", "app", "catalog metric", "declared consumer")
 WAREHOUSE_BUILT = ("warehouse view", "warehouse function", "warehouse synonym", "warehouse dynamic table")       # built from what they read, so never a source
-SOURCES = ("declared source", "loaded file", "stage", "file", "web", "warehouse table", "dbt source", "dbt seed", "personal location")
+SOURCES = ("declared source", SAID, "loaded file", "stage", "file", "web", "warehouse table", "dbt source", "dbt seed", "personal location")
 FOLDED = ("loaded file", "stage", "exported file", "dbt source", "dbt model", "dbt snapshot", "warehouse table", *WAREHOUSE_BUILT)
 DOWNSTREAM = ("measure", "calculated column", MODEL) + CONSUMERS          # never drawn as if data came from them
 MAP_ORDER = (TRACED, DECLARED, PARTLY, BROKEN, NO_SOURCE, COULDNT)
 STEPS, GAP = "steps", "gap"
-SOLID, WAVY, DASHED = "solid", "wavy", "dashed"
+SOLID, WAVY, DASHED, DOTTED = "solid", "wavy", "dashed", "dotted"
 GAPS = {BROKEN_END: "broken", TYPED: "none", UNKNOWN_END: "unknown"}         # how a branch ends -> the look of its gap box
 MAX_PICTURES = 300                                       # of each kind in one file; what is left out is said
 MAX_USERS = 8                                            # of one kind beside one table; the rest is one box with a count
@@ -49,19 +49,20 @@ class Box:
     key: str
     lines: list[str]                                     # its name; one per step, in order, when a chain is folded into one box
     sub: str
-    look: str = "plain"                                  # plain, table, focus, used, risk, broken, none, unknown
+    look: str = "plain"                                  # plain, table, focus, used, risk, accepted, broken, none, unknown
     full: str = ""                                       # everything, for the tooltip
     status: str | None = None                            # a table's, one of STATUSES
     native: bool = False
     row: str | None = None                               # the page it opens
     kind: str = ""                                       # its node's, STEPS or GAP
+    mark: str = ""                                       # what an owner's signed decision says about it, in a few words
 
 
 @dataclass
 class Picture:
     title: str
     boxes: dict[str, Box] = field(default_factory=dict)
-    lines: dict[tuple[str, str], str] = field(default_factory=dict)          # (from, to) -> SOLID, WAVY or DASHED
+    lines: dict[tuple[str, str], str] = field(default_factory=dict)          # (from, to) -> SOLID, WAVY, DOTTED or DASHED
     zero: set[str] = field(default_factory=set)          # the boxes of the main column
     down: set[str] = field(default_factory=set)          # the boxes to its right
     heads: tuple[str, str, str] = ("Original source", "In between", "Model table")
@@ -102,6 +103,14 @@ class ModelView:
     usage: Usage | None
     picture: Picture | None
 
+    @property
+    def by_owner(self) -> int:
+        return sum(1 for t in self.tables if t.row.by_owner)
+
+    @property
+    def accepted(self) -> int:
+        return sum(1 for t in self.tables if t.row.accepted_until)
+
     def count(self, status: str) -> int:
         return sum(1 for t in self.tables if t.row.lineage == status)
 
@@ -124,6 +133,8 @@ class View:
     checked_at: str
     built: list[Counted]                                 # tables built outside dbt, for each warehouse; none in one model's file
     scan: str                                            # which Service scan it was built from, or why there is none
+    decisions: list[str] = field(default_factory=list)   # what owners signed: the counts, or why none counts
+    decided: list[ld.Fact] = field(default_factory=list)                     # each one, the ones to look at first
 
 
 @dataclass
@@ -247,14 +258,14 @@ class _Maker:
         if key in self.empty:
             sub += ", no visuals yet"
         return Box(key, [_name(n.kind, n.label)], sub, look, f"{n.label} ({n.kind})", row.lineage if row else None, n.native,
-                   self.ids.get(key), n.kind)
+                   self.ids.get(key), n.kind, row.mark if row else SAID if key in self.g.spoken else "")
 
     def add(self, p: Picture, key: str, look: str = "") -> None:
         if key not in p.boxes:
             p.boxes[key] = self.box(key, look)
 
     def line(self, p: Picture, a: str, b: str) -> None:
-        p.lines[(a, b)] = WAVY if self.evidence[(a, b)] == {BY_DECLARATION} else SOLID
+        p.lines[(a, b)] = {frozenset({BY_DECLARATION}): WAVY, frozenset({BY_OWNER}): DOTTED}.get(frozenset(self.evidence[(a, b)]), SOLID)
 
     def upstream(self, p: Picture, starts: list[str]) -> None:
         """Everything behind the starts, and a gap box wherever a branch ends badly."""
@@ -293,6 +304,25 @@ class _Maker:
         for i, end in enumerate(e for e in row.ends if e.state in GAPS and e not in drawn):
             self.gap(p, row.key, end, f"gap:walk{i}:{row.key}")
 
+    def accept(self, p: Picture) -> None:
+        """A gap stays a gap when an owner accepted it: it is only tagged, and only when every table it spoils in the picture is accepted."""
+        out: dict[str, list[str]] = {}
+        for a, b in p.lines:
+            out.setdefault(a, []).append(b)
+        for key, box in p.boxes.items():
+            if box.look not in GAPS.values() or box.look == "none":
+                continue
+            spoiled, waiting, seen = [], [key], {key}
+            while waiting:
+                for b in out.get(waiting.pop(), ()):
+                    if b not in seen and b not in p.down:
+                        seen.add(b)
+                        waiting.append(b)
+                        if b in self.rows:
+                            spoiled.append(self.rows[b].accepted_until)
+            if spoiled and all(spoiled):
+                box.mark = f"accepted until {ld.day_words(min(spoiled))}"
+
     # ---- the pictures
     def model(self, name: str, rows: list[Row]) -> Picture:
         p = Picture(f"{name}: where each table comes from", aside=True)
@@ -302,6 +332,7 @@ class _Maker:
         for r in rows:
             self.own_gaps(p, r)
             p.boxes[r.key].sub = ""
+        self.accept(p)
         return p
 
     def table(self, row: Row) -> Picture:
@@ -312,6 +343,7 @@ class _Maker:
         p.boxes[row.key].look = "focus"
         self.users(p, [row.key])
         self.no_visuals(p, row.key)
+        self.accept(p)
         return p
 
     def empty_on(self, table: str) -> dict[str, list[str]]:
@@ -360,21 +392,40 @@ class _Maker:
                 p.boxes[more] = Box(more, [f"{len(rest)} more"], kind, "used", ", ".join(self.g.nodes[k].label for k in rest),
                                     kind=kind)
                 instead.update({k: more for k in rest})
-        bad = {t for t in tables if self.rows[t].status != rules.PASSED or self.rows[t].personal}
-        at_risk = set(bad)
+        at_risk = {t for t in tables if self.bad(t)}
         for a, b in found:                               # nearest first
             if a in at_risk:
                 at_risk.add(b)
+        accepted = {k for k in at_risk - set(tables) if self.all_accepted(k)}
+        at_risk -= accepted
         p.down = {instead.get(k, k) for k in p.down}
-        for k in sorted(at_risk & set(instead)):
-            p.boxes[instead[k]].look = "risk"
+        for look, those in (("accepted", accepted), ("risk", at_risk)):          # a box for several things shows the worst
+            for k in sorted(those & set(instead)):
+                p.boxes[instead[k]].look = look
         for k in p.down:
             if k in self.g.nodes:
-                self.add(p, k, "risk" if k in at_risk else "used")
+                self.add(p, k, "risk" if k in at_risk else "accepted" if k in accepted else "used")
         for a, b in found:
             a, b = instead.get(a, a), instead.get(b, b)
             if a != b:
                 p.lines[(a, b)] = SOLID
+
+    def bad(self, table: str) -> bool:
+        return self.rows[table].status != rules.PASSED or self.rows[table].personal
+
+    def all_accepted(self, key: str) -> bool:
+        """Whether an owner accepted every bad table something uses, also the ones that aren't in the picture."""
+        if key in self.rows:
+            return bool(self.rows[key].accepted_until)
+        waiting, seen, found = [key], {key}, []
+        while waiting:
+            for up in self.up.get(waiting.pop(), ()):
+                if up in self.rows:
+                    found += [self.rows[up].accepted_until] if self.bad(up) else []
+                elif up not in seen and self.g.nodes[up].kind in DOWNSTREAM and self.g.nodes[up].kind != MODEL:
+                    seen.add(up)
+                    waiting.append(up)
+        return bool(found) and all(found)
 
     def known_users(self, key: str) -> set[str]:
         p = Picture("", {key: self.box(key)}, zero={key})
@@ -433,6 +484,7 @@ class _Maker:
                        p.boxes[k].kind, "which tables it uses isn't known")
             p.boxes[f"gap:use:{k}"] = Box(f"gap:use:{k}", ["No table found"], why, "unknown", why, kind=GAP)
             p.lines[(f"gap:use:{k}", k)] = DASHED
+        self.accept(p)
         return p
 
 
@@ -446,7 +498,7 @@ def fold(p: Picture) -> Picture:
 
     def joins(a: str, b: str) -> bool:
         return (len(out.get(a, ())) == 1 and len(into.get(b, ())) == 1 and p.lines[(a, b)] == SOLID
-                and all(x in p.boxes and p.boxes[x].sub in FOLDED and p.boxes[x].look == "plain" for x in (a, b)))
+                and all(x in p.boxes and p.boxes[x].sub in FOLDED and p.boxes[x].look == "plain" and not p.boxes[x].mark for x in (a, b)))
     starts = [k for k in p.boxes if not (len(into.get(k, ())) == 1 and joins(into[k][0], k))]
     new = Picture(p.title, {}, {}, p.zero, p.down, p.heads, p.used_by, p.aside, p.stay, p.order)
     last: dict[str, str] = {}                            # the end of a chain -> its box
@@ -557,6 +609,9 @@ def _why(row: Row, view: TableView) -> str:
                COULDNT: "where its data comes from couldn't be checked"}.get(row.lineage, "its data comes from a personal location")
     if row.personal:
         trouble = "its data comes from a personal location"
+    if row.accepted_until:
+        return (f"{used or 'Nothing found'} use{'' if sum(view.users.values()) > 1 else 's'} it{'' if used else ' directly'}. Its owner accepted it until "
+                f"{ld.day_words(row.accepted_until)}, and it still counts as failed: {trouble}.") + unread
     return (f"{used} {'is' if sum(view.users.values()) == 1 else 'are'} at risk: {trouble}." if used else
             f"Nothing found uses it directly, but {trouble}.") + unread
 
@@ -620,7 +675,8 @@ def build(report: LineageReport, only: str | None = None) -> View:
     scan = "no Service scan was looked for" if s is None else f"Service models: not checked: {s.problem}" if s.problem else \
  f"Service scan of {str(s.as_of)[:16].replace('T', ' ')} UTC" + (" (made up)" if s.stand_in else "")
     return View(models, sources, consumers, left_out, list(report.notes), report.checked_at,
-                [] if only or report.built is None else count(report.built, report.scanned), scan)
+                [] if only or report.built is None else count(report.built, report.scanned), scan, [report.decisions.counts_line()],
+                [f for f in report.decisions.found if not only or any(f in t.row.decisions for m in models for t in m.tables)])
 
 
 # ---------------------------------------------------------------- the picture that may be committed

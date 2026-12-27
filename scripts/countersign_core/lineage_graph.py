@@ -27,6 +27,7 @@ STATUSES = (TRACED, PARTLY, DECLARED, BROKEN, NO_SOURCE, COULDNT)
 
 # How an edge is known
 BY_RECORD, BY_QUERY, BY_DECLARATION = "recorded", "read from the query", "declared"
+BY_OWNER = SAID = "declared by an owner"          # a signed decision (R-099): the edge, and the kind of node an explanation is
 
 
 @dataclass(frozen=True, order=True)
@@ -34,7 +35,7 @@ class End:
     """How one branch ends at a node."""
     state: str
     reason: str                        # safe to show
-    gap: str = ""                      # what is missing, for the to-do cards: table, file, web, personal, model, reader, read, share, or nothing
+    gap: str = ""                      # what is missing, for the to-do cards: table, file, web, personal, model, reader, read, decision, share, or nothing
 
 
 @dataclass(frozen=True)
@@ -80,6 +81,8 @@ class Graph:
         self.nodes: dict[str, Node] = {}
         self.edges: set[Edge] = set()
         self._up: dict[str, set[str]] = {}
+        self.spoken: set[str] = set()                                   # the gaps an owner's signed decision fills
+        self.before: dict[str, tuple[Node, list[str]]] = {}             # how a gap was without the decision: its node, what fed it
 
     def add(self, node: Node) -> str:
         have = self.nodes.get(node.key)
@@ -97,6 +100,21 @@ class Graph:
     def link(self, source: str, target: str, kind: str, evidence: str, reader: str) -> None:
         self.edges.add(Edge(source, target, kind, evidence, reader))
         self._up.setdefault(target, set()).add(source)
+
+    def speak(self, key: str) -> None:
+        """An owner's signed decision takes the place of a gap's bad end, and of what settings declare for it."""
+        node = self.nodes[key]
+        self.before[key] = (node, self.upstream(key))
+        self.spoken.add(key)
+        self.edges -= {e for e in self.edges if e.target == key}
+        self._up.pop(key, None)
+        self.nodes[key] = replace(node, ends=tuple(e for e in node.ends if e.state not in (BROKEN_END, UNKNOWN_END)))
+
+    def doubt(self, key: str, end: End) -> None:
+        """Whether an owner's decision fills this gap can't be told now, so neither can the gap."""
+        node = self.nodes[key]
+        self.before[key] = (node, self.upstream(key))
+        self.nodes[key] = replace(node, ends=tuple(sorted({e for e in node.ends if e.state != BROKEN_END} | {end})))
 
     def upstream(self, key: str) -> list[str]:
         return sorted(self._up.get(key, ()))
@@ -120,6 +138,7 @@ class Trace:
     declared: tuple[Node, ...] = ()    # every declared source behind it, also behind a recorded file
     personal: bool = False
     hops: int = 0
+    spoken: tuple[str, ...] = ()       # the gaps on the way that an owner's signed decision fills
 
 
 def _has_loop(graph: Graph, keys: set[str]) -> bool:
@@ -166,12 +185,13 @@ def trace(graph: Graph, start: str, max_hops: int) -> Trace:
     behind = {k for k in distance if graph.nodes[k].kind == "declared source"}
     behind |= {s for k in finished for s in graph.upstream(k) if graph.nodes[s].kind == "declared source"}
     return Trace(tuple(sorted(set(ends), key=lambda r: (r.end, r.node.key))), tuple(graph.nodes[k] for k in sorted(behind)),
-                 any(graph.nodes[k].personal for k in distance), max(distance.values()))
+                 any(graph.nodes[k].personal for k in distance), max(distance.values()), tuple(sorted(graph.spoken & set(distance))))
 
 
-def status_of(ends: Iterable[End], typed_is_fine: bool = True) -> str:
+def status_of(ends: Iterable[End], typed_is_fine: bool = True, spoken: bool = False) -> str:
     """One status for a table from how its branches end. typed_is_fine: model_checks.lineage.no_source is "note", so a
-    typed-in list merged with traced data doesn't spoil it; with "fail" it does."""
+    typed-in list merged with traced data doesn't spoil it; with "fail" it does. spoken: a step on the way rests on an owner's word,
+    so it is never Traced, however well everything behind it is recorded."""
     states = {e.state for e in ends}
     if not states:
         return COULDNT
@@ -181,5 +201,5 @@ def status_of(ends: Iterable[End], typed_is_fine: bool = True) -> str:
     if states & {RECORDED, DECLARED_END}:
         if bad or (TYPED in states and not typed_is_fine):
             return PARTLY
-        return DECLARED if DECLARED_END in states else TRACED
+        return DECLARED if DECLARED_END in states or spoken else TRACED
     return BROKEN if BROKEN_END in states else COULDNT

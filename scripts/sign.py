@@ -110,7 +110,6 @@ def show_plan(plan: SignPlan, verb: str) -> None:
             show_link(c.catalog, c.catalog.attention)
         if c.decision is not None:
             show_link(c.decision, [])
-            print(f"         {lineage_signing.NO_EFFECT}")
         if c.pbi is not None:
             show_draft(c.pbi)
             for line in c.pbi.attention:
@@ -348,21 +347,20 @@ def _print_decisions(found: lineage_decision.Facts) -> None:
 def _decision_status(project: Project) -> int:
     """Every signed decision about a lineage gap, the ones to look at first."""
     try:
-        problem, ignored, found = lineage_signing.decisions(project)
+        facts, found = lineage_signing.decisions(project)
     except SettingsError as e:
         print(f"Lineage decisions: not checked: {e}")
         return 1
-    facts = lineage_decision.Facts(problem, ignored, tuple(d.fact for d in found))
     for d in found:
         f = d.fact
         print(f"  {f.state.upper():<21} {lineage_decision.WORDS[f.kind]}: {f.label}" + (f" from {', '.join(f.sources)}" if f.sources else "")
               + f"  by {d.entry['signer']} ({f.signer_role}) on {f.signed_on}" + (f", until {f.expires_on}" if f.expires_on else ""))
-        said = [*f.reasons, *f.notes, *([lineage_decision.CONFIRM] if f.confirm else []), *(["it ends soon"] if f.ends_soon else [])]
+        said = f.remarks()
         print(f"  {'':<21} \"{f.words}\"" + (f"  [{'; '.join(said)}]" if said else ""))
         print(f"  {'':<21} {f.item}")
     print("\n".join(facts.lines()))
-    print(f"Only \"in use\" counts. For now {lineage_signing.NO_EFFECT.removeprefix('it is ')}.")
-    return 1 if problem else 0
+    print("Only \"in use\" counts (python scripts/scan_lineage.py --checks shows what each one changes).")
+    return 1 if facts.problem else 0
 
 
 def _pbi_report(project: Project):

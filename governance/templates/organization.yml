@@ -49,7 +49,7 @@ signing:
                                            # Owner signing is on when Business Owner is listed here
   bulk:                                    # signing many items at once (R-093; docs/plans/bulk_signoff.md)
     enabled: false                         # true needs at least one role below
-    roles: []                              # who may sign in bulk, also in allowed_roles; [] is nobody
+    roles: []                              # who may sign in bulk; when it is on, each also in allowed_roles; [] is nobody
     max_items: 50                          # the largest batch, 2 to 1000; a larger set is refused, never cut short
 
 sensitivity:                               # what may reach AI, by level. Levels, lowest to highest: public,

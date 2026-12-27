@@ -199,7 +199,9 @@ repeating it. The first of these that answers is shown:
 settings), move a file out of a personal location, or connect a warehouse.
 
 The table's owner can also sign a decision about a gap: a link, an explanation, or an exception until a date
-([lineage decisions](lineage_decisions.md)). For now it is only recorded, and changes nothing on this page.
+([lineage decisions](lineage_decisions.md)). A link or explanation makes the table a declared source, marked "by an owner"; an exception
+leaves it failed, marked "accepted until" a date. The counts say how many of each, and `--where MODEL` lists every decision behind a table
+with whether it counts today.
 
 ## What is never shown
 

@@ -142,10 +142,16 @@ def export_sql(entries: list[dict]) -> int:
     return 0
 
 
+def _signed(project: Project):
+    """What owners signed about lineage gaps: in the ledger, which is loaded only here, to read it."""
+    from countersign_core import lineage_signing
+    return lineage_signing.signatures(project)
+
+
 def counts(project: Project, where: str | None) -> int:
     """Every warehouse in settings, with a reader or not. A warehouse is called by its place in settings, never by its name."""
     try:
-        report = lineage_rules.run(project)
+        report = lineage_rules.run(project, decisions=_signed(project))
         built = report.built or lineage_readers.build(project)
     except SettingsError:                            # its text can quote a setting
         print("Settings problem, nothing counted: python scripts/check_settings.py says what")
@@ -158,6 +164,7 @@ def counts(project: Project, where: str | None) -> int:
         if where in (None, wh.name):
             print("\n".join(one.lines(names=False) + [line for line in (facts(wh.read) if wh.read is not None else [])
                                                            if not (one.procedures and one.procedures in line)]))
+    print(report.decisions.counts_line())
     return 0
 
 

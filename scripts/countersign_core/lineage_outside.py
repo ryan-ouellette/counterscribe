@@ -44,7 +44,8 @@ class Unexplained:
     """One table that nothing recorded fills."""
     label: str                                       # safe to show
     why: str = ""
-    declared: bool = False
+    declared: bool = False                           # in settings
+    by_owner: bool = False                           # in a signed decision that counts, which comes before settings
     possible: bool = False
     used: bool = False                               # a Power BI table reaches it
 
@@ -96,7 +97,9 @@ class Counted:
         if self.known_only:
             return "Nothing recorded: not checked"
         n = self.kinds[NOTHING]
-        also = [f"{count} {words}" for count, words in ((sum(u.declared for u in self.unexplained), "declared"),
+        said = sum(u.by_owner for u in self.unexplained)
+        also = [f"{count} {words}" for count, words in ((sum(u.declared for u in self.unexplained), "declared in settings" if said else "declared"),
+                (said, "declared by an owner"),
                 (sum(u.possible for u in self.unexplained), "with a possible builder")) if count]
         line = f"Nothing recorded {n}" + (f" ({', '.join(also)})" if also else "")
         if names and n:
@@ -195,8 +198,8 @@ def _listed(b: _Builder, wh: Warehouse, out: Counted, reached: set[str]) -> None
             declared = b.declared_for(b.ref_in(wh, at.database), warehouse=wh.name, database=at.database, schema=at.schema, table=at.name)
             key = b.node_key(wh, at)
             by_address = any(b.graph.nodes[up].kind == "declared source" for up in b.graph.upstream(key)) if key in b.graph.nodes else False
-            out.unexplained.append(Unexplained(b.shown_name(wh, at.database, at.schema, at.name), why, declared is not None or by_address,
-                                               bool(read.possible_builders(at)), key in reached))
+            out.unexplained.append(Unexplained(b.shown_name(wh, at.database, at.schema, at.name), why, key not in b.graph.spoken and (declared is not None or by_address),
+                                               key in b.graph.spoken, bool(read.possible_builders(at)), key in reached))
     out.unexplained.sort(key=lambda u: (not u.used, u.label.lower(), u.label))       # what Power BI uses first: where to start
     out.when, out.caution = read.mark() + (f", {read.window_line()}" if read.reader == "snowflake" else ""), read.caution()
     out.procedures = read.procedures_line() if read.reader == "sqlserver" else ""

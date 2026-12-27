@@ -22,11 +22,12 @@ import unicodedata
 from html import escape
 from string import Template
 
+from .lineage_decision import CONFIRM, WORDS as KIND_WORDS, day_words
 from .lineage_graph import BROKEN, COULDNT, DECLARED, NO_SOURCE, PARTLY, STATUSES, TRACED
 from .lineage_layout import BETWEEN, BOX, Placed, lay_out
-from .lineage_rules import EXCEPTION, IN_CATALOG
-from .lineage_usage import AT_RISK, NO_RISK, POSSIBLY, Usage
-from .lineage_view import DASHED, GAP, GAPS, STEPS, WAVY, Box, ModelView, Picture, Story, TableView, View, plural
+from .lineage_rules import IN_CATALOG
+from .lineage_usage import ACCEPTED, AT_RISK, NO_RISK, POSSIBLY, Usage
+from .lineage_view import DASHED, DOTTED, GAP, GAPS, STEPS, WAVY, Box, ModelView, Picture, Story, TableView, View, plural
 
 # The owner's palette (docs/plans/lineage.md, section 13, answer 7), then the shades picked to fit it
 PALETTE = {
@@ -49,7 +50,7 @@ PAIRS = [(text, fill) for _, text, fill in LOOKS.values()] + [
 # each icon in a 12 by 12 square
 ICONS = {TRACED: "M2.5 6.5 5 9 9.5 3.5", PARTLY: "M2.5 9.5 9.5 2.5", DECLARED: "M1.5 7q2.25-4 4.5-1t4.5-1", BROKEN: "M3 3 9 9M9 3 3 9",
          NO_SOURCE: "M2.5 6H9.5", COULDNT: "M4 4.4a2 2 0 1 1 2.8 1.8Q6 6.6 6 7.6M6 9.6V9.7"}
-WORDS = {TRACED: "to a recorded original source", PARTLY: "one branch ends badly", DECLARED: "a source your settings declare",
+WORDS = {TRACED: "to a recorded original source", PARTLY: "one branch ends badly", DECLARED: "a source somebody declared",
          BROKEN: "nothing builds what it reached", NO_SOURCE: "typed in or generated", COULDNT: "never counts as passing"}
 FONT = "'Segoe UI',system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif"
 PILL = 124
@@ -87,7 +88,15 @@ SVG_CSS = Template(f"""
 """ + "".join(f".lin .st-{c} rect{{fill:${fill};stroke:none}}.lin .st-{c} text{{fill:${text}}}.lin .st-{c} .i{{stroke:${text}}}\n"
               for c, text, fill in LOOKS.values())).substitute(PALETTE)
 
-PAGE_CSS = SVG_CSS + Template(f"""
+# What a signed decision adds. Apart, so a picture without one keeps the bytes it had
+DECIDED_CSS = Template("""
+.lin .k{font-size:11.5px;font-weight:600;fill:$text}
+.lin .accepted rect{stroke:$amber;stroke-width:2}
+.lin .e.dotted{stroke:$teal;stroke-width:2.6;stroke-linecap:round;stroke-dasharray:.1 6}
+.lin .a.dotted{fill:$teal}
+""").substitute(PALETTE)
+
+PAGE_CSS = SVG_CSS + DECIDED_CSS + Template(f"""
 *{{box-sizing:border-box}}
 [hidden]{{display:none!important}}
 body{{margin:0;background:$panel;color:$text;font:15px/1.45 {FONT}}}
@@ -132,6 +141,9 @@ tr.on td{{background:$lightteal}}
 td button{{border:0;background:none;padding:0;font-weight:600;text-align:left;color:$text;text-decoration:underline;text-decoration-color:$line;text-underline-offset:3px}}
 .pill{{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:2px 10px 2px 7px;font-size:13px;font-weight:600;white-space:nowrap}}
 .mark{{display:inline-block;border:1px dashed $brick;color:$brick;border-radius:4px;padding:0 5px;font-size:12px;font-weight:600;margin-top:4px}}
+.said{{display:block;font-size:12.5px;font-weight:600;margin-top:4px}}
+.decision{{border-left:3px solid $teal;padding:2px 0 2px 12px;margin:0 0 12px}}
+.decision.off{{border-left-style:dashed;border-left-color:$amber}}
 .sql{{color:$teal;font-weight:600}}
 .risky{{color:$darkclay;font-weight:600}}
 .ic{{width:13px;height:13px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}}
@@ -421,7 +433,12 @@ def _words(b: Box, aside: bool) -> tuple[list[str], list[str]]:
         return names, ["Native SQL"]
     if b.status and not aside:
         return names, []
-    return names, _wrap(("at risk: " if b.look == "risk" else "") + b.sub, room, 11.5) if b.sub else []
+    return names, _wrap({"risk": "at risk: ", "accepted": "accepted risk: "}.get(b.look, "") + b.sub, room, 11.5) if b.sub else []
+
+
+def _mark(b: Box, aside: bool) -> list[str]:
+    """The words of a signed decision inside a box. A map shows a table's beside its status instead."""
+    return _wrap(b.mark, BOX - 22, 11.5) if b.mark and not (aside and b.status) else []
 
 
 def _head(p: Picture, column: int, main: int, kinds: set[str]) -> str:
@@ -440,7 +457,7 @@ def place(p: Picture) -> tuple[dict, dict[str, int], Placed]:
     """(each box's words, its height, where everything goes)."""
     words = {k: _words(b, p.aside) for k, b in p.boxes.items()}
     heights = {k: 13 + LINE_HEIGHT * len(names) + (14 * len(subs) + 1 if subs else 24 if p.boxes[k].status and not p.aside else 4)
-               for k, (names, subs) in words.items()}
+               + 14 * len(_mark(p.boxes[k], p.aside)) for k, (names, subs) in words.items()}
     placed = lay_out(heights, list(p.lines), p.zero, p.down, p.stay, p.order)
     main = max((placed.column[k] for k in p.zero), default=placed.columns - 1)
     if p.down:                                           # what feeds the table starts at the top, however much uses it
@@ -455,7 +472,7 @@ def picture(p: Picture) -> str:
     words, heights, placed = place(p)
     main = max((placed.column[k] for k in p.zero), default=placed.columns - 1)
     left = [EDGE + 28 * bool(placed.beside) + c * (BOX + BETWEEN) for c in range(placed.columns)]
-    width = left[-1] + BOX + EDGE + (18 + PILL if p.aside else 0)
+    width = left[-1] + BOX + EDGE + (18 + max([PILL] + [_long(b.mark, 11.5) for b in p.boxes.values() if b.status]) if p.aside else 0)
     height = HEAD + placed.height + EDGE
 
     def middle(k: str) -> int:
@@ -489,9 +506,14 @@ def picture(p: Picture) -> str:
             out.append(_pill(b.status, x + 9, below - 11))
             if b.native:
                 out.append(f'<text class="q" x="{x + PILL + 15}" y="{below + 3}">Native SQL</text>')
+        marks = _mark(b, p.aside)
+        out += [f'<text class="k" x="{x + 11}" y="{y + heights[k] - 14 * (len(marks) - i) + 3}">{esc(s)}</text>' for i, s in enumerate(marks)]
         out.append("</g>")
         if b.status and p.aside and k in p.zero:
-            out.append(_pill(b.status, x + BOX + 18, y + heights[k] // 2 - 10))
+            at = y + heights[k] // 2 - (18 if b.mark else 10)
+            out.append(_pill(b.status, x + BOX + 18, at))
+            if b.mark:
+                out.append(f'<text class="k" x="{x + BOX + 22}" y="{at + 34}">{esc(b.mark)}</text>')
     return (f'<svg class="lin" role="img" aria-label="{esc(p.title)}" width="{width}" height="{height}" '
             f'viewBox="0 0 {width} {height}">' + "\n".join(out) + "</svg>")
 
@@ -512,11 +534,11 @@ def story(s: Story) -> str:
     names = {k: _wrap(b.lines[0], 270, 12.5) for k, b in s.boxes.items()}
     kinds = [{b.kind for k, b in s.boxes.items() if s.at[k] == r} for r in range(len(s.rows))]
     subs = {k: b.sub if b.look in GAP_LOOKS or len(kinds[s.at[k]]) > 1 else "" for k, b in s.boxes.items()}
-    wide = {k: max([_long(n, 12.5) for n in names[k]] + [_long(subs[k], 12), PILL - 4 if b.status else 0]) + 24 for k, b in s.boxes.items()}
+    wide = {k: max([_long(n, 12.5) for n in names[k]] + [_long(subs[k], 12), _long(b.mark, 12), PILL - 4 if b.status else 0]) + 24 for k, b in s.boxes.items()}
     for lane in s.lanes():                               # one width per table's own steps, so they stand in one straight lane
         alone = [k for k in lane if sum(s.at[o] == s.at[k] for o in lane) == 1]
         wide.update(dict.fromkeys(alone, max((wide[k] for k in alone), default=0)))
-    tall = {k: 13 + LINE_HEIGHT * len(names[k]) + (15 if subs[k] else 24 if b.status else 2) for k, b in s.boxes.items()}
+    tall = {k: 13 + LINE_HEIGHT * len(names[k]) + (15 if subs[k] else 24 if b.status else 2) + (15 if b.mark else 0) for k, b in s.boxes.items()}
     placed = lay_out(wide, list(s.lines), order=s.order, at=s.at, lanes=s.lanes())
     tops, y = [], 88
     for r in range(len(s.rows)):
@@ -537,8 +559,10 @@ def story(s: Story) -> str:
     metrics_wide = max(_long(metrics, 12.5), metric_wide + 14 + _long("signed link", 12) + 18) + 24
     report_lines = {r.name: ["report on this model,", "no visuals yet"] if r.empty else ["report"] for r in s.reports}
     reports_wide = max([_long(r.name, 12.5) for r in s.reports] + [_long(w, 12) for v in report_lines.values() for w in v] + [0]) + 24
+    decided = any(b.mark for b in s.boxes.values()) or DOTTED in s.lines.values()
+    legend = LEGEND if decided else [x for x in LEGEND if x[0] != DOTTED]
     parts = ([reports_wide] if s.reports else []) + ([measures_wide] if s.measures or s.calculated else []) + ([metrics_wide] if linked else [])
-    summary_wide, legend_wide = max(_long(s.title, 18), _long(s.summary, 13)), sum(75 + _long(w, 12) for _, w in LEGEND)
+    summary_wide, legend_wide = max(_long(s.title, 18), _long(s.summary, 13)), sum(75 + _long(w, 12) for _, w in legend)
     inner = max(placed.height, sum(parts) + 46 * (len(parts) - 1), summary_wide - GUTTER, legend_wide - GUTTER)
     width = GUTTER + inner + 2 * SIDE
     right = width - SIDE
@@ -547,7 +571,7 @@ def story(s: Story) -> str:
     x_measures = (y_metrics - 46 if linked else right) - measures_wide
     height = y + (max(lines_tall, len(s.reports) * 74) if parts else -GAP_DOWN - 16) + 52
 
-    out = [f"<title>{esc(s.title)}</title>", f"<style>{SVG_CSS}</style>",
+    out = [f"<title>{esc(s.title)}</title>", f"<style>{SVG_CSS}{DECIDED_CSS if decided else ''}</style>",
            f'<rect class="bg" width="{width}" height="{height}" stroke="none"/>',
            f'<text class="big" x="{SIDE}" y="34">{esc(s.title)}</text>', f'<text class="sum" x="{SIDE}" y="57">{esc(s.summary)}</text>']
     for r, heading in enumerate(s.rows + (["Used by"] if parts else [])):
@@ -587,6 +611,8 @@ def story(s: Story) -> str:
             out.append(f'<text class="w" x="{x[k] + 12}" y="{under}">{esc(subs[k])}</text>')
         elif b.status:
             out.append(_pill(b.status, x[k] + 10, under - 11))
+        if b.mark:
+            out.append(f'<text class="k" x="{x[k] + 12}" y="{top + tall[k] - 12}">{esc(b.mark)}</text>')
         out.append("</g>")
     for i, r in enumerate(s.reports):
         top, said = y + 74 * i, report_lines[r.name]
@@ -607,14 +633,14 @@ def story(s: Story) -> str:
                          if m.signed else f'<text class="w" x="{after}" y="{at}">not signed</text>')
         out.append(_panel(y_metrics, y, metrics_wide, 34 + STEP * len(linked), metrics, marks))
     at = SIDE
-    for look, said in LEGEND:
+    for look, said in legend:
         out.append(f'<g>{_line([(at, height - 20), (at + 44, height - 20)], look)}<text class="w" x="{at + 52}" y="{height - 16}">{said}</text></g>')
         at += 75 + _long(said, 12)
     return (f'<svg xmlns="http://www.w3.org/2000/svg" class="lin" role="img" aria-label="{esc(s.title + ". " + s.summary)}" width="{width}" '
             f'height="{height}" viewBox="0 0 {width} {height}">' + "\n".join(out) + "</svg>")
 
 
-LEGEND = (("solid", "recorded, or read from the query"), (WAVY, "declared in settings"), (DASHED, "a gap"))
+LEGEND = (("solid", "recorded, or read from the query"), (WAVY, "declared in settings"), (DOTTED, "declared by an owner"), (DASHED, "a gap"))
 
 
 # ---------------------------------------------------------------- the page
@@ -650,7 +676,8 @@ def _legend() -> str:
                     for look, words in LEGEND)
     gaps = "".join(f'<span><svg class="lin" width="30" height="16" aria-hidden="true"><g class="{look}"><rect x="1" y="1" width="28" '
                    f'height="14" rx="3"/></g></svg>{words}</span>' for look, words in
-                   (("broken", "gap in the chain"), ("none", "no source at all"), ("unknown", "couldn't be checked"), ("risk", "at risk")))
+                   (("broken", "gap in the chain"), ("none", "no source at all"), ("unknown", "couldn't be checked"), ("risk", "at risk"),
+                    ("accepted", "accepted risk, until a date")))
     return f'<div class="legend">{lines}{gaps}<span><span class="sql">Native SQL</span> logic written inside the model</span></div>'
 
 
@@ -697,9 +724,37 @@ def _remarks(t: TableView) -> str:
     return "".join(f'<p class="muted small">{esc(line)}</p>' for line in t.row.remarks)
 
 
+def _said(row) -> list[str]:
+    """What signed decisions add to a table's status, in a few words each."""
+    return ([row.mark] if row.mark else []) + [f"signed {KIND_WORDS[f.kind]}: {f.state}" for f in row.decisions if not f.counts] \
+        + [CONFIRM for f in row.decisions if f.confirm][:1]
+
+
+def _said_html(row) -> str:
+    return "".join(f'<span class="said">{esc(x)}</span>' for x in _said(row))
+
+
+def _decision(f) -> str:
+    """One signed decision: what was said, by which role and when, and whether it counts. Never who."""
+    about = f"{KIND_WORDS[f.kind][0].upper()}{KIND_WORDS[f.kind][1:]}: {f.label}" + (f", filled from {', '.join(f.sources)}" if f.sources else "")
+    more = [f"{f.source_kind}, {f.team}"] if f.source_kind else []
+    more += [f"accepted until {day_words(f.expires_on)}" + (f", signed {f.times} times" if f.times > 1 else "")] if f.expires_on else []
+    return (f'<div class="decision{"" if f.counts else " off"}"><p><b>{esc(about)}</b></p>' + (f"<p>\u201c{esc(f.words)}\u201d</p>" if f.words else "")
+            + "".join(f"<p>{esc(x)}</p>" for x in more)
+            + f'<p class="muted small">Signed by a {esc(f.signer_role)} on {day_words(f.signed_on)}. {esc(f.state[0].upper() + f.state[1:])}'
+            + ("" if f.counts else ", so it counts for nothing") + "</p>" + "".join(f'<p class="muted small">{esc(x)}</p>' for x in f.remarks()) + "</div>")
+
+
+TO_DECIDE = ("To decide, a person signs with the sign command: see docs/lineage_decisions.md. Nothing on this page signs, accepts or changes anything.")
+
+
+def _decisions(row) -> str:
+    return "<h3>What an owner decided</h3>" + "".join(_decision(f) for f in row.decisions) if row.decisions else ""
+
+
 def _side(t: TableView, first: bool) -> str:
     out = [f'<aside class="card side" data-side="{t.id}"{"" if first else " hidden"}><p class="eyebrow">Selected table</p>'
-           f'<h2>{esc(t.row.table)}</h2>{_html_pill(t.row.lineage)}']
+           f'<h2>{esc(t.row.table)}</h2>{_html_pill(t.row.lineage)}{_said_html(t.row)}{_decisions(t.row)}']
     if t.branches:
         out.append("<h3>Trace, upstream first</h3>")
         for way in t.branches[:6]:
@@ -717,25 +772,26 @@ def _side(t: TableView, first: bool) -> str:
 
 
 def _coverage(m: ModelView, view: View) -> str:
+    words = {**WORDS, DECLARED: WORDS[DECLARED] + f", {m.by_owner} by an owner"} if m.by_owner else WORDS
     tiles = "".join(f'<div class="tile"><b class="n-{LOOKS[s][0]}">{m.count(s)}</b><span class="n-{LOOKS[s][0]}">{_html_icon(s)}{esc(s)}</span>'
-                    f'<small class="muted">{WORDS[s]}</small></div>' for s in STATUSES)
+                    f'<small class="muted">{words[s]}</small></div>' for s in STATUSES)
     tiles += (f'<div class="tile"><b class="sql">{m.native}</b><span class="sql">Built on native SQL</span>'
               '<small class="muted">logic lives in the model</small></div>')
     rows = []
     for i, t in enumerate(m.tables):
         r = t.row
         flags = [r.lineage] + (["attention"] if r.status != "passed" else []) + (["native"] if r.native else []) + \
-            (["personal"] if r.personal else [])
+            (["personal"] if r.personal else []) + (["decided"] if r.decisions else [])
         rows.append(f'<tr id="row-{t.id}" class="{"on" if i == 0 else ""}" data-status="{esc("|".join(flags))}" data-owner="{esc(r.owner)}">'
-                    f'<td><button type="button" data-pick="{t.id}">{esc(r.table)}</button></td><td>{_html_pill(r.lineage)}'
+                    f'<td><button type="button" data-pick="{t.id}">{esc(r.table)}</button></td><td>{_html_pill(r.lineage)}{_said_html(r)}'
                     + ('<br><span class="mark">personal location</span>' if r.personal else "")
                     + f'</td><td>{esc(t.traced_to)}<small>{esc(t.detail)}</small></td><td{" class=sql" if r.native else ""}>{esc(t.query)}</td>'
                     f"<td>{esc(SHORT_OWNER.get(r.owner, r.owner))}</td></tr>")
     owners = sorted({t.row.owner for t in m.tables})
     status = [("", "Every status"), ("attention", "Needs attention")] + [(s, s) for s in STATUSES] + \
-        [("native", "Native SQL"), ("personal", "Personal location")]
+        [("native", "Native SQL"), ("personal", "Personal location")] + ([("decided", "An owner decided")] if any(t.row.decisions for t in m.tables) else [])
     return (f'<section data-pane id="cov-{m.id}" hidden><h2>{esc(m.name)}: {plural(len(m.tables), "table")}, {m.attention} '
-            f'need{"s" if m.attention == 1 else ""} attention</h2>'
+            f'need{"s" if m.attention == 1 else ""} attention{f", {m.accepted} of them accepted until a date" if m.accepted else ""}</h2>'
             f'<p class="muted">{"From the " + esc(view.scan) if m.scanned else "From the model files on disk"}</p>'
             f'<div class="tiles">{tiles}</div><div class="split"><div><form class="bar" data-filter>'
             f'<label>Status <select name="status">{_options(status)}</select></label>'
@@ -761,7 +817,15 @@ def _overview(view: View) -> str:
         out += [f'<tr><td><button type="button" data-model="{m.id}">{esc(m.name)}</button></td><td>{len(m.tables)}</td><td>{m.attention}</td>'
                 + "".join(f"<td>{m.count(s)}</td>" for s in STATUSES) + f"<td>{m.native}</td></tr>" for m in models]
         out.append("</tbody></table></div>")
-    return "".join(out) + _outside(view) + "</section>"
+    return "".join(out) + _every_decision(view) + _outside(view) + "</section>"
+
+
+def _every_decision(view: View) -> str:
+    """Every signed decision, the ones to look at first, or why none counts."""
+    cards = "".join(f'<div class="card">{_decision(f)}</div>' for f in view.decided)
+    return ("<h3>What owners decided</h3>" + "".join(f"<p>{esc(line)}</p>" for line in view.decisions)
+            + (f'<div class="cards">{cards}</div>' if cards else "")
+            + f'<p class="muted small">{TO_DECIDE}</p>')
 
 
 def _outside(view: View) -> str:
@@ -802,8 +866,8 @@ def _model_uses(m: ModelView) -> str:
         return ""
     risks = m.usage.risks()
     rows = "".join(f"<tr><td>{esc(u.name)}<small>{esc(u.where)}</small></td><td>{esc(u.kind)}</td>"
-                   f'<td{" class=risky" if u.risk != NO_RISK else ""}>{esc(u.risk)}</td><td>{esc(u.note)}</td></tr>' for u in m.usage.built)
-    return (f"<h3>Built on this model: {len(m.usage.built)}. At risk {risks[AT_RISK]}, possibly at risk {risks[POSSIBLY]}, no known risk "
+                   f'<td{" class=risky" if u.risk != NO_RISK else ""}>{esc(u.risk_words)}</td><td>{esc(u.note)}</td></tr>' for u in m.usage.built)
+    return (f"<h3>Built on this model: {len(m.usage.built)}. At risk {risks[AT_RISK]}, possibly at risk {risks[POSSIBLY]}, accepted risk {risks[ACCEPTED]}, no known risk "
             f"{risks[NO_RISK]}</h3>" + (f'<div class="scroll"><table><thead><tr><th>Name</th><th>Kind</th><th>Risk</th><th>Why</th></tr></thead>'
                                         f"<tbody>{rows}</tbody></table></div>" if rows else "<p>Nothing found.</p>")
             + "".join(f'<p class="muted small">Not in this list: {esc(x)}</p>' for x in m.usage.not_listed))
@@ -813,16 +877,16 @@ def _table_page(m: ModelView, t: TableView) -> str:
     r = t.row
     ends = f" {t.good} of {plural(len(t.branches), 'branch' if len(t.branches) == 1 else 'branche')} end well." if t.branches else ""
     reasons = "".join(f"<li>{esc(x)}</li>" for x in r.reasons + r.notes)
-    mine = [card for card in r.todo if card != EXCEPTION]
-    return (f'<section data-pane id="tab-{t.id}" hidden><p class="eyebrow">{esc(m.name)}</p><h2>{esc(r.table)}</h2><p>{_html_pill(r.lineage)}{ends}'
+    return (f'<section data-pane id="tab-{t.id}" hidden><p class="eyebrow">{esc(m.name)}</p><h2>{esc(r.table)}</h2><p>{_html_pill(r.lineage)}{ends}{_said_html(r)}'
             + (' <span class="mark">personal location</span>' if r.personal else "") + "</p>"
             + _picture_card(t.picture, "No picture in this file. " + ("The model couldn't be read." if r.key is None else
                                                                       "See the note at the top of the page."))
             + _legend() + f'<div class="cards"><div class="card"><h3>Status</h3>{_html_pill(r.lineage)}<ul>{reasons}</ul>'
             + (f"<p>Comes from: {esc(', '.join(r.sources))}</p>" if r.sources else "") + _remarks(t) + "</div>"
+            + (f'<div class="card">{_decisions(r)}</div>' if r.decisions else "")
             + (f'<div class="card">{_asked(t)}</div>' if t.asked else "") + f'<div class="card"><h3>Why it matters</h3>'
             f'<p>{esc(t.why)}</p>{_uses(m.usage, t)}</div><div class="card">{_owner(r)}<h3>To do</h3>'
-            + _todo(r) + ('<p class="muted small">These are words only. Nothing here signs, accepts or changes anything.</p>' if mine else "")
+            + _todo(r) + (f'<p class="muted small">{TO_DECIDE}</p>' if r.todo else "")
             + "</div></div></section>")
 
 

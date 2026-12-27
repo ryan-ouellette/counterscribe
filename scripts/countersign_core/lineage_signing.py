@@ -2,18 +2,21 @@
 
     load(project)          today's lineage, with what a decision needs to know about it
     to_sign(...)           one decision checked, and what the person reads before confirming; signing.plan_decision and commit write it
-    decisions(...)         every signed decision and whether it counts today
-    facts(...)             the same as plain values, for whoever shows them (lineage_decision.Facts)
+    signatures(...)        what is signed, as plain values, for lineage_rules.run: that works out whether each still counts
+    decisions(...)         every signed decision, whether it counts today, and its ledger entry
+    facts(...)             the same without the entry, for whoever shows them (lineage_decision.Facts)
     may_withdraw(...)      the person who signed, or anyone who may decide for that team today
 
-Lineage and AI code never load this module: it reads the ledger. No decision changes a lineage result yet (R-099, commit 2).
+Lineage and AI code never load this module: it reads the ledger. What a decision changes, and when it stops counting, is in
+lineage_decided.py, which gets the signed text handed in.
 
 A decision is signed only when all of this holds, checked in this order: decisions are switched on; the person's role may make this kind;
 the place is one a person can speak for (never a personal location, never a query that couldn't be read); they may decide for its team;
 the table can be read in full right now; and every model that reaches it is public and real. Signed text is kept in git, so a model that
 isn't public can't have one. Made-up data is accepted in a test run in a temporary project only (pbi_links.stand_in_accepted).
 
-"Today" is this computer's date, the same clock as signed_on: an exception counts through the end of its last day.
+A new decision is about lineage as it is with the ones that count, so a gap that only a link leads to can be answered too. Who may decide
+never comes from a decision: they don't change who owns a table.
 """
 
 from __future__ import annotations
@@ -23,30 +26,27 @@ import re
 from dataclasses import dataclass, field
 
 from . import ledger, lineage_decision as ld, lineage_rules, model_levels, pbi_links, rules, scan_store, snapshots
-from .fingerprint import fingerprint
 from .identity import IdentityError, Signer, identity_source
 from .items import Item
 from .ledger_store import ledger_store
-from .lineage_graph import BROKEN_END, RECORDED, UNKNOWN_END, Node, trace
-from .lineage_readers import PBI_TABLE, Warehouse
+from .lineage_decided import Places, exception_now, stop_at, stops, this_day, unread
+from .lineage_graph import Node
+from .lineage_readers import Warehouse
 from .lineage_rules import NO_OWNER, LineageReport, Row
-from .lineage_service import SCAN_TABLE
 from .pbip_model import models_from_settings
 from .project import Project
 from .repo_addresses import is_reserved
 from .service_rules import endorsement_of, level_of, load_rulebook
 from .service_scan import IdentityPatterns, identity_patterns_for
 from .settings import SettingsError, load_setting
-from .warehouse import COUNTED, DYNAMIC, MADE_UP, PERSONAL_DATABASE, PRESENT, SYNONYM, VIEW, Name
+from .warehouse import COUNTED, DYNAMIC, MADE_UP, PERSONAL_DATABASE, PRESENT, SYNONYM, VIEW
 from .warehouse_sql import OBJECTS
 
-DECLARABLE = ("table", "file", "web", "share", "reader")          # what lineage.declared_sources could declare too (lineage_graph.End.gap)
 PICKABLE = (*COUNTED, DYNAMIC, VIEW, SYNONYM)
 PERSONAL = ("this is a personal location. Move the file to a shared place, or accept it as an exception: a personal location can't be "
             "linked or explained")
 MADE_UP_DATA = "this data is made up, so nothing about it goes in a real ledger (test runs in a temporary project may sign it)"
 MADE_UP_SIGNER = "this signer is made up (an example address), and signs only in tests and practice copies, never here"
-NO_EFFECT = "it is recorded only: no decision changes a lineage result yet"
 SAMPLE = 6                                           # affected tables listed before "and n more"
 
 
@@ -81,7 +81,6 @@ class ToSign:
 class Decision:
     fact: ld.Fact
     entry: dict
-    definition: dict | None
 
 
 @dataclass
@@ -97,8 +96,7 @@ class State:
     rows: dict[str, Row] = field(default_factory=dict)                   # a Power BI table's node -> its row
     ends: dict[str, list[dict[str, str]]] = field(default_factory=dict)  # the same -> every place its chain stops
     reached_by: dict[str, list[Row]] = field(default_factory=dict)       # a node -> the tables that reach it
-    warehouses: dict[str, Warehouse] = field(default_factory=dict)
-    tables: dict[str, dict[str, Name | None]] = field(default_factory=dict)      # warehouse -> node -> the object there
+    places: Places | None = None
 
     @property
     def graph(self):
@@ -109,40 +107,24 @@ class State:
         return self.report.built.builder.safe
 
 
-def this_day(now: dt.datetime | None = None) -> dt.date:
-    """This computer's date, as signed_on has it. now: tests only; without a zone it is this computer's time."""
-    return dt.date.today() if now is None else now.astimezone().date()
-
-
 # ---------------------------------------------------------------- today's lineage
 
 def load(project: Project, now: dt.datetime | None = None) -> State:
     """Raises SettingsError on a broken setting. Reads files on disk only."""
     block = load_setting(project, "lineage")
-    report = lineage_rules.run(project, now.astimezone(dt.timezone.utc) if now else None)
+    report = lineage_rules.run(project, now.astimezone(dt.timezone.utc) if now else None, decisions=signatures(project))
     state = State(project, report, this_day(now), block["decisions"], block["owners"], _people(project), identity_patterns_for(project))
     if report.built is None:
         state.problem = report.problem or "lineage couldn't be worked out"
         return state
-    builder = report.built.builder
+    state.places = Places(report.built)
     for row in report.rows + report.scan_rows:
         if row.key is None:
             continue
         state.rows[row.key] = row
-        stops = {(r.node.key, r.end.state, r.end.gap) for r in trace(state.graph, row.key, block["max_hops"]).ends
-                 if r.end.state in (BROKEN_END, UNKNOWN_END)}
-        state.ends[row.key] = [dict(zip(("key", "state", "gap"), s)) for s in sorted(stops)]
-        for node in _behind(state, row.key):
+        state.ends[row.key] = stops(state.graph, row.key, block["max_hops"])
+        for node in state.places.behind(row.key):
             state.reached_by.setdefault(node, []).append(row)
-    for wh in builder.warehouses:
-        state.warehouses[wh.name] = wh
-        tables: dict[str, Name | None] = {}
-        for name in wh.read.objects if wh.read is not None else ():
-            tables[builder.node_key(wh, name)] = name
-        if wh.reader == "none":
-            for schema, name in {**wh.relations, **wh.loads}:
-                tables[builder.node_key(wh, Name("", schema, name))] = Name("", schema, name)
-        state.tables[wh.name] = tables
     return state
 
 
@@ -151,68 +133,6 @@ def _people(project: Project) -> dict[str, Signer]:
         return identity_source(project).people()
     except (IdentityError, OSError, ValueError):
         return {}                                     # a broken signers.yml stops signing, with its own message
-
-
-def _behind(state: State, key: str, more: dict[str, list[str]] | None = None) -> set[str]:
-    """Every node behind one, itself included. more: links people signed, which the graph doesn't hold."""
-    seen, waiting = {key}, [key]
-    while waiting:
-        one = waiting.pop()
-        for up in [*state.graph.upstream(one), *(more or {}).get(one, ())]:
-            if up not in seen:
-                seen.add(up)
-                waiting.append(up)
-    return seen
-
-
-def warehouse_of(state: State, key: str) -> Warehouse | None:
-    """The configured warehouse a node is in."""
-    for name in sorted(state.warehouses, key=len, reverse=True):
-        wh = state.warehouses[name]
-        if key.startswith((f"wh:{name}:", f"stage:{name}:", f"file:{name}:")) or key in state.tables[name] \
-                or key.startswith("dbt:") and any(state.report.built.builder._dbt_key(wh, uid) == key for uid in wh.nodes):
-            return wh
-    return None
-
-
-def _label(state: State, key: str) -> str:
-    """A name to show for a node, also for one that is gone."""
-    node = state.graph.nodes.get(key)
-    if node is not None:
-        return node.label
-    wh = warehouse_of(state, key)
-    name = state.tables[wh.name].get(key) if wh is not None else None
-    if name is not None:
-        return state.safe(f"{name.schema}.{name.name}")
-    return state.safe(key.split(":", 2)[2] if key.startswith(("wh:", "file:", "web:")) and key.count(":") >= 2 else key.partition(":")[2])
-
-
-@dataclass(frozen=True)
-class Stop:
-    """What a place looks like today."""
-    gap: str | None = None                           # one of DECLARABLE: a person can speak for it
-    personal: bool = False
-    recorded: bool = False                           # a system says what fills it
-    declared: bool = False                           # settings declare it
-    why: str = ""                                    # neither: why it can't be told
-
-
-def stop_at(state: State, node: Node) -> Stop:
-    ups = [state.graph.nodes[u] for u in state.graph.upstream(node.key)]
-    sources = [u for u in ups if u.kind != "declared source"]
-    if node.personal or any(u.personal for u in sources):
-        return Stop(personal=True)
-    bad = [e for e in node.ends if e.state in (BROKEN_END, UNKNOWN_END)]
-    if sources or any(e.state == RECORDED for e in node.ends):
-        return Stop(recorded=True, why=bad[0].reason if bad else "")
-    gaps = {e.gap for e in bad}
-    if node.kind in (PBI_TABLE, SCAN_TABLE) or node.kind.startswith("dbt") and node.kind != "dbt source":
-        return Stop(why="that isn't where a source is missing")
-    if len(gaps) == 1 and gaps <= set(DECLARABLE):
-        return Stop(gap=gaps.pop())
-    if bad:
-        return Stop(why=bad[0].reason)
-    return Stop(declared=bool(ups))
 
 
 # ---------------------------------------------------------------- who may decide
@@ -323,7 +243,7 @@ def _find_gap(state: State, typed: str) -> tuple[Node | None, str | None]:
         if key not in state.rows and _same(typed, key, ld.GAP_PREFIX + key, node.label, node.label.partition(" in ")[0]):
             found.append(node)
     if len(found) > 1:                                # the same name as something recorded: the gap is the one that was meant
-        found = [n for n in found if stop_at(state, n).gap or stop_at(state, n).personal] or found
+        found = [n for n in found if stop_at(state.graph, n).gap or stop_at(state.graph, n).personal] or found
     if len(found) > 1:
         return None, _ambiguous([f"{n.label} -> {n.key}" for n in found])
     if found:
@@ -332,7 +252,7 @@ def _find_gap(state: State, typed: str) -> tuple[Node | None, str | None]:
     if row is not None and row.personal:
         return None, PERSONAL
     if row is not None:
-        stops = [_label(state, e["key"]) for e in state.ends[row.key]]
+        stops = [state.places.label(e["key"]) for e in state.ends[row.key]]
         return None, "name the place where its chain stops, not the Power BI table" + (f": {'; '.join(stops)}" if stops else "")
     return None, "no table's chain reaches a place with that name (python scripts/scan_lineage.py --checks lists where each one stops)"
 
@@ -350,11 +270,11 @@ def _find_source(state: State, wh: Warehouse, typed: str) -> tuple[str | None, s
     if wh.reader != "none" and wh.read is None:
         return None, f"{wh.label} couldn't be read: {wh.read_problem}", True
     parts = [p.strip().strip('"`[]').casefold() for p in typed.split(".")]
-    tables = state.tables[wh.name]
+    tables = state.places.tables[wh.name]
     found = [k for k, n in tables.items() if typed.strip().casefold() == k.casefold()
              or n is not None and parts in ([n.schema.casefold(), n.name.casefold()], list(n.low))]
     if len(found) > 1:
-        return None, _ambiguous([f"{_label(state, k)} -> {k}" for k in found]), False
+        return None, _ambiguous([f"{state.places.label(k)} -> {k}" for k in found]), False
     if not found:
         unread = [d for d in wh.databases if wh.read.part(d, OBJECTS).state != PRESENT] if wh.read is not None else []
         if unread:
@@ -380,24 +300,6 @@ def _links_signed(project: Project, but: str) -> dict[str, list[str]]:
     return out
 
 
-def _makes_loop(state: State, wh: Warehouse, gap: str, sources: list[str], signed: dict[str, list[str]]) -> bool:
-    builder = state.report.built.builder
-    waiting, seen = list(sources), set()
-    while waiting:                                    # follow what is behind the tables picked, which no chain may reach yet
-        key = waiting.pop()
-        if key in seen:
-            continue
-        seen.add(key)
-        name = state.tables[wh.name].get(key)
-        if key not in state.graph.nodes and name is not None:
-            builder.relation(wh, name.schema, name.name, database=name.database or None)
-        for behind in _behind(state, key, signed) if key in state.graph.nodes else {key, *signed.get(key, ())}:
-            if behind == gap:
-                return True
-            waiting.append(behind)
-    return False
-
-
 # ---------------------------------------------------------------- may it be signed at all
 
 def _is_made_up(state: State, rows: list[Row]) -> bool:
@@ -407,8 +309,8 @@ def _is_made_up(state: State, rows: list[Row]) -> bool:
                                     or r.model_key not in folders and state.report.scanned and state.report.scanned.stand_in) for r in rows):
         return True
     names = {w["name"]: w for w in load_setting(state.project, "lineage.warehouses")}
-    for key in {k for r in rows for k in _behind(state, r.key)}:
-        wh = warehouse_of(state, key)
+    for key in {k for r in rows for k in state.places.behind(r.key)}:
+        wh = state.places.warehouse_of(key)
         if wh is None:
             continue
         entry = names[wh.name]
@@ -474,7 +376,7 @@ def _gap(state: State, wish: Wish, signer: Signer, result: ToSign) -> None:
         result.problems.append(why)
         return
     result.key, result.label = ld.GAP_PREFIX + node.key, node.label
-    stop, rows = stop_at(state, node), state.reached_by[node.key]
+    stop, rows = stop_at(state.graph, node), state.reached_by[node.key]
     if stop.personal:
         result.problems.append(PERSONAL)
     elif stop.recorded or stop.declared:
@@ -505,7 +407,7 @@ def _gap(state: State, wish: Wish, signer: Signer, result: ToSign) -> None:
 
 
 def _link(state: State, wish: Wish, node: Node, gap: str, result: ToSign) -> dict | None:
-    wh = warehouse_of(state, node.key)
+    wh = state.places.warehouse_of(node.key)
     if gap != "table" or wh is None:
         result.problems.append("only a table in a warehouse Countersign reads can be linked to other tables: explain how it's loaded instead")
         return None
@@ -520,16 +422,16 @@ def _link(state: State, wish: Wish, node: Node, gap: str, result: ToSign) -> dic
         elif key == node.key:
             result.problems.append("a table can't be filled from itself")
         elif key in sources:
-            result.problems.append(f"{_label(state, key)} is picked twice")
+            result.problems.append(f"{state.places.label(key)} is picked twice")
         else:
             sources.append(key)
     result.problems += text_problems(state, "the note", wish.words)
     if result.problems or result.not_checked:
         return None
-    if _makes_loop(state, wh, node.key, sources, _links_signed(state.project, result.key)):
+    if state.places.makes_loop(wh, node.key, sources, _links_signed(state.project, result.key)):
         result.problems.append("a table picked is itself built from this one, so the link would go round in a loop")
         return None
-    result.shown += [f"{node.label} is filled from {', '.join(_label(state, k) for k in sources)}", f"note: \"{wish.words}\""]
+    result.shown += [f"{node.label} is filled from {', '.join(state.places.label(k) for k in sources)}", f"note: \"{wish.words}\""]
     return ld.link_definition(node.key, node.kind, gap, sources, wish.words)
 
 
@@ -546,7 +448,7 @@ def _exception(state: State, wish: Wish, signer: Signer, result: ToSign) -> None
         result.problems.append("it passes, so there is nothing to accept")
     elif row.status == rules.NOT_CHECKED:
         result.problems.append("it couldn't be checked: only a table that failed can be accepted")
-    elif _unread(state, row):
+    elif unread(state.ends[row.key]):
         result.not_checked.append("part of its chain couldn't be read now, so nobody can say what would be accepted")
     else:
         scanned = _scanned(state, [row])
@@ -561,12 +463,8 @@ def _exception(state: State, wish: Wish, signer: Signer, result: ToSign) -> None
         return
     result.shown += [f"accept {row.subject} until {wish.until}: {row.lineage.lower()}, and it still counts as failed",
                      f"reason: \"{wish.words}\"", "it ends at the end of that day, by this computer's date: the same clock as the signing date"]
-    result.shown += [f"its chain stops at {_label(state, e['key'])}" for e in state.ends[row.key]]
-    result.item = Item(result.key, ld.EXCEPTION, row.subject, None, None, _exception_now(state, row, wish.words, wish.until), [])
-
-
-def _unread(state: State, row: Row) -> bool:
-    return any(e["gap"] == "read" for e in state.ends[row.key])
+    result.shown += [f"its chain stops at {state.places.label(e['key'])}" for e in state.ends[row.key]]
+    result.item = Item(result.key, ld.EXCEPTION, row.subject, None, None, exception_now(state.report.built, row, state.ends[row.key], wish.words, wish.until), [])
 
 
 def _until_problems(state: State, until: str) -> list[str]:
@@ -581,21 +479,6 @@ def _until_problems(state: State, until: str) -> list[str]:
         return [f"the end date must be from tomorrow to {(state.today + dt.timedelta(days=longest)).isoformat()} "
                 f"(lineage.decisions.exception_max_days: {longest})"]
     return []
-
-
-def _query(state: State, row: Row) -> str | None:
-    """A fingerprint of a table's own query; None for one with a personal location, or when there is no query to see."""
-    if row.personal or state.graph.nodes[row.key].personal:
-        return None
-    for _, model in state.report.built.models:
-        for t in model.tables if model.key == row.model_key else ():
-            if state.report.built.keys.get((model.key, t.name)) == row.key:
-                return fingerprint({"queries": list(t.m_fingerprints), "formulas": list(t.expressions)})
-    return state.graph.nodes[row.key].fingerprint     # a scanned table: its node's is of its query
-
-
-def _exception_now(state: State, row: Row, reason: str, until: str) -> dict:
-    return ld.exception_definition(row.key, row.lineage, _query(state, row), row.personal, state.ends[row.key], reason, until)
 
 
 def _beside_the_last(state: State, result: ToSign) -> None:
@@ -662,105 +545,32 @@ def _why_none_counts(project: Project) -> str | None:
     return None if load_setting(project, "lineage.decisions.enabled") else "decisions are switched off (lineage.decisions.enabled)"
 
 
-def decisions(project: Project, now: dt.datetime | None = None, state: State | None = None) -> tuple[str | None, int, list[Decision]]:
-    """(why none counts, how many that leaves out, every signed decision as it stands today). Raises SettingsError on a broken
-    setting. Lineage is worked out only when something is signed."""
+def signatures(project: Project) -> ld.Signatures:
+    """What is signed about lineage gaps, as plain values for lineage_rules.run. Raises SettingsError on a broken setting."""
     signed = {k: e for k, e in latest_entries(project).items() if e["action"] == "sign"}
-    problem = _why_none_counts(project)
-    if problem or not signed:
-        return problem, len(signed), []
-    state = state or load(project, now)
-    if state.problem:
-        return state.problem, len(signed), []
+    if problem := _why_none_counts(project):
+        return ld.Signatures(problem, len(signed))
     times: dict[str, int] = {}
-    for e in ledger.entries(ledger_store(project)):
+    for e in ledger.entries(ledger_store(project)) if signed else ():
         if e.get("action") == "sign" and ld.is_decision(e["item"]):
             times[e["item"]] = times.get(e["item"], 0) + 1
-    found = [_judged(state, item, entry, times[item]) for item, entry in signed.items()]
-    return None, 0, sorted(found, key=lambda d: (ld.STATES.index(d.fact.state), not d.fact.confirm, d.fact.label, d.fact.item))
+    found = []
+    for item, e in sorted(signed.items()):
+        definition, why = _signed_text(project, e)
+        found.append(ld.Signed(item, e["kind"], definition, why or "", e["signer_role"], e["signed_on"], times[item]))
+    return ld.Signatures(found=tuple(found))
+
+
+def decisions(project: Project, now: dt.datetime | None = None) -> tuple[ld.Facts, list[Decision]]:
+    """(the facts, each one beside its ledger entry). Raises SettingsError on a broken setting."""
+    found = facts(project, now)
+    entries = latest_entries(project) if found.found else {}
+    return found, [Decision(f, entries[f.item]) for f in found.found]
 
 
 def facts(project: Project, now: dt.datetime | None = None) -> ld.Facts:
-    problem, ignored, found = decisions(project, now)
-    return ld.Facts(problem, ignored, tuple(d.fact for d in found))
-
-
-def _judged(state: State, item: str, entry: dict, times: int) -> Decision:
-    key, definition, why = ld.about(item), *_signed_text(state.project, entry)
-    base = dict(item=item, kind=entry["kind"], label=state.rows[key].subject if key in state.rows else _label(state, key),
-                signer_role=entry["signer_role"], signed_on=entry["signed_on"], times=times)
-    if definition is None:
-        return Decision(ld.Fact(**base, state=ld.NEEDS_REVIEW, reasons=(why,)), entry, None)
-    notes: list[str] = []
-    if entry["kind"] == ld.EXCEPTION:
-        verdict, reasons = _exception_state(state, key, definition)
-        left = (dt.date.fromisoformat(definition["expires_on"]) - state.today).days
-        base |= dict(words=definition["reason"], expires_on=definition["expires_on"],
-                     ends_soon=verdict == ld.IN_USE and left <= state.settings["due_soon_days"])
-    else:
-        verdict, reasons = _gap_state(state, key, definition, notes)
-        age = (state.today - dt.date.fromisoformat(entry["signed_on"])).days
-        base |= dict(confirm=verdict == ld.IN_USE and age >= state.settings["confirm_after_days"])
-        if entry["kind"] == ld.LINK:
-            base |= dict(words=definition["note"], sources=tuple(_label(state, k) for k in definition["filled_from"]))
-        else:
-            base |= dict(words=definition["loaded_by"], source_kind=definition["source_kind"], team=definition["team"])
-    return Decision(ld.Fact(**base, state=verdict, reasons=tuple(reasons), notes=tuple(notes)), entry, definition)
-
-
-def _gap_state(state: State, key: str, signed: dict, notes: list[str]) -> tuple[str, list[str]]:
-    node = state.graph.nodes.get(key)
-    wh = warehouse_of(state, key)
-    if node is None or key not in state.reached_by:
-        if wh is not None and wh.reader != "none" and (wh.read is None or not wh.read.complete):
-            return ld.CANT_CHECK, [f"{wh.label} couldn't be read in full"]
-        return ld.NEEDS_REVIEW, ["no table's chain reaches it any more"]
-    stop = stop_at(state, node)
-    if stop.personal:
-        return ld.NEEDS_REVIEW, ["it is a personal location now, which nobody can speak for"]
-    if stop.recorded:
-        return ld.NEEDS_REVIEW, ["a system now records what fills it, and that is used instead"]
-    if stop.declared:
-        notes.append("settings declare it too")
-    elif stop.gap is None:
-        return ld.CANT_CHECK, [stop.why]
-    elif stop.gap != signed["gap"]["stops"] or node.kind != signed["gap"]["kind"]:
-        return ld.NEEDS_REVIEW, ["what is missing there has changed"]
-    if signed["kind"] == ld.LINK:
-        return _sources_state(state, wh, key, signed["filled_from"])
-    return ld.IN_USE, []
-
-
-def _sources_state(state: State, wh: Warehouse | None, gap: str, sources: list[str]) -> tuple[str, list[str]]:
-    if wh is None:
-        return ld.NEEDS_REVIEW, ["its warehouse isn't in settings any more"]
-    gone = [k for k in sources if k not in state.tables[wh.name]]
-    if gone and wh.reader != "none" and (wh.read is None or any(wh.read.part(d, OBJECTS).state != PRESENT for d in wh.databases)):
-        return ld.CANT_CHECK, [f"the list of tables in {wh.label} wasn't read in full"]
-    if gone:
-        return ld.NEEDS_REVIEW, [f"{_label(state, k)} is no longer in the warehouse" for k in gone]
-    if _makes_loop(state, wh, gap, sources, _links_signed(state.project, ld.GAP_PREFIX + gap)):
-        return ld.CANT_CHECK, ["its sources refer to each other in a loop"]
-    return ld.IN_USE, []
-
-
-def _exception_state(state: State, key: str, signed: dict) -> tuple[str, list[str]]:
-    if state.today > dt.date.fromisoformat(signed["expires_on"]):
-        return ld.ENDED, [f"its last day was {signed['expires_on']}"]
-    row = state.rows.get(key)
-    if row is None:
-        unread = any(r.key is None for r in state.report.rows + state.report.scan_rows) or key.startswith("svc:") and (
-            state.report.scanned is None or state.report.scanned.problem)
-        return (ld.CANT_CHECK, ["its model couldn't be read"]) if unread else (ld.NEEDS_REVIEW, ["the table isn't there any more"])
-    if row.status == rules.PASSED:
-        return ld.NOT_NEEDED, ["the table passes now: the exception can be withdrawn"]
-    if row.status == rules.NOT_CHECKED or _unread(state, row):
-        return ld.CANT_CHECK, ["the table's chain couldn't be read in full"]
-    now = _exception_now(state, row, signed["reason"], signed["expires_on"])["table"]
-    then = signed["table"]
-    if now == then:
-        return ld.IN_USE, []
-    reasons = [words for part, words in (("query", "its query changed"), ("stops_at", "its chain stops somewhere else"),
-                                         ("lineage", f"its status was {then['lineage'].lower()} and is {now['lineage'].lower()}"),
-                                         ("personal_location", "whether it uses a personal location changed")) if now[part] != then[part]]
-    return ld.NEEDS_REVIEW, reasons
+    """Lineage is worked out only when something is signed."""
+    signed = signatures(project)
+    if signed.problem or not signed.found:
+        return ld.Facts(signed.problem, signed.ignored)
+    return lineage_rules.run(project, now.astimezone(dt.timezone.utc) if now else None, decisions=signed).decisions

@@ -242,7 +242,20 @@ class SettingsTest(TempProject):
         self.set_setting("signing.bulk.roles", ["Business Owner"])
         load_settings(self.project)
         self.set_setting("signing.allowed_roles", ["Product Owner"])
-        self.assertProblem("signing.bulk.roles: Business Owner isn't in signing.allowed_roles")
+        self.set_setting("lineage.decisions.enabled", False)
+        self.set_setting("signing.bulk.enabled", True)
+        self.assertProblem("signing.bulk.roles: take out Business Owner, or add it to signing.allowed_roles")
+
+    def test_a_bulk_role_does_not_matter_while_bulk_sign_off_is_off(self):
+        self.set_setting("signing.allowed_roles", ["Product Owner"])
+        self.set_setting("lineage.decisions.enabled", False)
+        self.set_setting("signing.bulk.enabled", False)
+        for roles in (["Business Owner"], []):
+            with self.subTest(roles=roles):
+                self.set_setting("signing.bulk.roles", roles)
+                load_settings(self.project)
+        self.set_setting("signing.bulk.roles", ["Boss"])                  # a role that doesn't exist is still a mistake
+        self.assertProblem('signing.bulk.roles: unknown role "Boss"')
 
     def test_the_bulk_settings_are_required_and_the_template_lets_nobody_sign_in_bulk(self):
         template = yaml.safe_load(self.path(TEMPLATE).read_text(encoding="utf-8"))

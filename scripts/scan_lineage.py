@@ -21,7 +21,7 @@ Usage (from the project root):
                                                    committed. Any other model is refused
         --check                                    write nothing; exit 3 when the committed picture is out of date
     python scripts/scan_lineage.py --decisions     what owners signed about gaps (R-099), and whether each counts today. Never who
-                                                   signed. No decision changes a result above yet
+                                                   signed. The runs above use the ones that count (docs/lineage_decisions.md)
     python scripts/scan_lineage.py --list          saved graphs, newest first
     python scripts/scan_lineage.py --if-configured for the pipeline: with no model configured, say so and exit 0
 
@@ -39,7 +39,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from countersign_core import lineage_draw, lineage_outside, lineage_rules, lineage_store, lineage_view, model_levels, rules, scan_store  # noqa: E402
+from countersign_core import lineage_decision, lineage_draw, lineage_outside, lineage_rules, lineage_store, lineage_view, model_levels, rules, scan_store  # noqa: E402
 from countersign_core.pbip_model import models_from_settings  # noqa: E402
 from countersign_core.project import Project  # noqa: E402
 from countersign_core.quiet_write import write_text_if_changed  # noqa: E402
@@ -55,22 +55,26 @@ def _links(project: Project):
     return pbi_links.facts(project)
 
 
+def _signed(project: Project):
+    """What owners signed about lineage gaps: the same."""
+    from countersign_core import lineage_signing
+    return lineage_signing.signatures(project)
+
+
 def decisions(project: Project) -> int:
-    """What was signed about gaps, read from the ledger: like the metric links, loaded only here."""
-    from countersign_core import lineage_decision, lineage_signing
+    """What was signed about gaps, and whether it counts today. Lineage is worked out only when something is signed."""
     try:
-        found = lineage_signing.facts(project)
+        signed = _signed(project)
+        found = lineage_rules.run(project, decisions=signed).decisions if signed.found else lineage_decision.Facts(signed.problem, signed.ignored)
     except SettingsError as e:
         print(f"Settings problem, nothing checked:\n{e}")
         return 1
     print("What owners signed about lineage gaps (read only)")
     for f in found.found:
-        print(f"  {f.state}: {lineage_decision.WORDS[f.kind]}: {f.label}" + (f" from {', '.join(f.sources)}" if f.sources else "")
-              + f". Signed by a {f.signer_role} on {f.signed_on}" + (f", until {f.expires_on}" if f.expires_on else ""))
-        for line in (*f.reasons, *f.notes, *([lineage_decision.CONFIRM] if f.confirm else ()), *(["it ends soon"] if f.ends_soon else ())):
+        print(f"  {f.line()}. Signed by a {f.signer_role} on {f.signed_on}")
+        for line in f.remarks():
             print(f"    {line}")
     print("\n".join(found.lines()))
-    print("No decision changes a lineage result yet.")
     return 1 if found.problem else 0
 
 
@@ -114,7 +118,7 @@ def lineage_days(s) -> str:
 
 def scan_counts(project: Project, run_id: str | None) -> int:
     try:
-        report = lineage_rules.run(project, scan_run=run_id)
+        report = lineage_rules.run(project, scan_run=run_id, decisions=_signed(project))
     except SettingsError as e:
         print(f"Settings problem, nothing counted:\n{e}")
         return 1
@@ -137,7 +141,7 @@ def public_models(project: Project, report) -> set[str]:
 
 def view(project: Project, where: str | None) -> int:
     try:
-        report = lineage_rules.run(project, links=_links(project))
+        report = lineage_rules.run(project, links=_links(project), decisions=_signed(project))
     except SettingsError as e:
         print(f"Settings problem, nothing drawn:\n{e}")
         return 1
@@ -167,7 +171,7 @@ def view(project: Project, where: str | None) -> int:
 def svg(project: Project, name: str, check: bool) -> int:
     """The one picture that may be committed."""
     try:
-        report = lineage_rules.run(project)
+        report = lineage_rules.run(project, decisions=_signed(project))
     except SettingsError as e:
         print(f"Settings problem, nothing drawn:\n{e}")
         return 1
@@ -207,7 +211,7 @@ def run(project: Project, checks: bool, where: str | None, if_configured: bool, 
     if guard is not None:
         return guard
     try:
-        report = lineage_rules.run(project, where=where, links=_links(project))
+        report = lineage_rules.run(project, where=where, links=_links(project), decisions=_signed(project))
         keep = load_setting(project, "lineage.keep_runs")
     except SettingsError as e:
         print(f"Settings problem, nothing traced:\n{e}")
@@ -235,6 +239,7 @@ def run(project: Project, checks: bool, where: str | None, if_configured: bool, 
             if m.key in shown:
                 print("  " + lineage_rules.model_line(m.label, 0, report.scan_rows, m.key))
         print(report.rollup_line(scan=True))
+    print(report.decisions.counts_line())
     if not where:
         print("What uses each model")
         for usage in report.usage.values():
@@ -251,6 +256,8 @@ def run(project: Project, checks: bool, where: str | None, if_configured: bool, 
                 print(row.line())
                 for line in row.builders + row.remarks:
                     print(f"    {line}")
+                for f in row.decisions:
+                    print("    Decision, " + "; ".join([f.line(), *f.remarks()]))
             if where:
                 print(f"    Owner: {row.owner}" + (f". Comes from: {', '.join(row.sources)}" if row.sources else ""))
                 for card in row.todo:

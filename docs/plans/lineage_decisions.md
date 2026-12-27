@@ -1,8 +1,8 @@
 # R-099: owners act on a lineage gap
 
 **Status: approved on 2026-12-26 with four changes** (the withdraw form, a made-up signer in the practice copy, a yearly reminder for links and
-explanations, and which clock ends an exception), all worked in below. Three commits. **Commit 1 is built**; section 18 says what differs from the plan.
-Commit 2 waits until the owner says the 28 December import is done.
+explanations, and which clock ends an exception), all worked in below. Three commits. **Commits 1 and 2 are built**; section 18 says what differs from the plan.
+Commit 2 no longer waits for the 28 December import: the owner lifted that wait on 2026-12-26, with the safeguards in section 11.
 
 Today a table that fails lineage shows three to-do cards made of words. This plan turns them into three signed decisions:
 
@@ -47,9 +47,9 @@ So the three actions need a real screen in the review app. The HTML view can onl
 
 | | Last recorded | After commit 1 | After commit 2 | After commit 3 |
 | --- | --- | --- | --- | --- |
-| Safety checks | 213 | **218** | 222 | 225 |
+| Safety checks | 213 | **218** | **222** | 225 |
 | of which `lineage` | 29 | 34 | 38 | 41 |
-| Tests ("Ran N tests") | 2,260 just before this step | **2,322** (62 more) | about 55 more | about 50 more |
+| Tests ("Ran N tests") | 2,260 just before this step | **2,322** (62 more) | **2,375** (53 more) | about 50 more |
 
 The owner's four changes moved no safety check count: Withdraw and the made-up signer go into checks that were already planned. They add tests.
 
@@ -472,7 +472,20 @@ Decisions: 3 in use, 1 needs review, 0 end in the next 14 days
 The lineage code still never reads the ledger. The caller looks the decisions up and passes them in, as it does for signed metric links.
 
 **The Snowflake import on 28 December.** The plan needs no change to the warehouse reader, the export SQL or `scans/warehouse_files/`. Commit 2 changes
-`lineage_readers.py`, which joins a warehouse read to the graph, so **commit 2 starts after the import is done**. Commit 1 can start before.
+`lineage_readers.py`, which joins a warehouse read to the graph, so this plan first made it wait until the import was done.
+
+**The owner lifted that wait on 2026-12-26, with four safeguards instead:**
+
+1. **Before any code changes,** the owner runs read-only commands that print the lineage and warehouse counts for the real project and the import already
+   there, and saves the output as `Requirements\r099-before.txt` (git-ignored). Building starts once the owner says it is saved.
+2. **When the build is finished,** the owner runs the same commands on the same import and saves `Requirements\r099-after.txt`. The real project has no
+   signed decisions, so every number that was there before must be the same. New lines about decisions may appear, and must show zero. Any other difference
+   is a bug to fix before the commit.
+3. The warehouse reader, the export SQL, the import code and `scans/warehouse_files/` stay untouched. If one of them must change, work stops and the
+   owner is told.
+4. If commit 2 isn't finished, tested and committed by the evening of Sunday 27 December, it is set aside on a local branch, so that `main` is at `5361b60`
+   for Monday's import. Nothing is moved without asking the owner first, because their local lines in `organization.yml` and
+   `docs/plans/service_scan.md` must survive.
 
 ## 12. Not checked, never a quiet pass
 
@@ -517,7 +530,7 @@ organizations, and the screens end to end through Streamlit's own test tool. Dat
 | | What | You can then |
 | --- | --- | --- |
 | **1** | Ledger format, fingerprints, rules, settings, `sign.py`, tests | Sign and revoke by command, in tests only: no decision affects lineage yet |
-| **2** | Lineage results, coverage, downstream, counts, marks in the HTML view. After 28 December | See decisions in the results |
+| **2** | Lineage results, coverage, downstream, counts, marks in the HTML view, and the two role checks below | See decisions in the results |
 | **3** | The Lineage screen, signing from it, the practice copy, the Decisions tab | **Demo it** |
 
 Each commit gets one full pipeline run, with your Snowflake trial block commented out and put back after. `governance/organization.yml` holds your local
@@ -525,6 +538,17 @@ lines, so I stage only the new `decisions` block.
 
 **Left for the platform step:** real sign-in for each signature, a second approver, who can see which table, reminders by Teams or email, decisions on
 non-public models (they need a home outside git), and general waivers for other rules (the rest of R-086).
+
+**Added to commit 2 by the owner (2026-12-26): the role check follows the switch.** Today, a role under `lineage.decisions.roles` that isn't in
+`signing.allowed_roles` stops the settings from loading, even with decisions switched off. An organization that allows one signing role would be stopped by
+a feature it doesn't use, because the template lists all three roles.
+
+- The check applies only when `lineage.decisions.enabled` is true. The rest of the block is still checked either way.
+- Its message names the setting to fix, for example: "lineage.decisions.roles.link: take out Business Analyst, or add it to signing.allowed_roles".
+- **Bulk sign-off's role check gets the same fix:** `signing.bulk.roles` is checked against `signing.allowed_roles` only when `signing.bulk.enabled` is true,
+  with a message that names the setting and the fix. Tests cover it switched off and on.
+- Tests: one signing role with decisions off loads and can sign a metric; the same with decisions on is refused with that message; and the template, cut to
+  one role, loads.
 
 ## 15. Risks
 
@@ -580,3 +604,18 @@ non-public models (they need a home outside git), and general waivers for other 
 - **For commit 3:** made-up data can only be signed in a test run today. The practice copy isn't one, so commit 3 needs a rule of its own that lets it sign,
   which the real project must never meet.
 - **`sign.py status` and `sign.py verify` have a line about decisions**, and `verify --strict-ledger` warns about one that needs a look, without failing.
+
+**Commit 2:**
+
+- **`lineage_readers.py` didn't change.** Decisions are used in a file of their own, `lineage_decided.py`, after the graph is built. So the code that joins a
+  warehouse read to the graph is the same as before the 28 December import.
+- **No decision changes who owns a table.** The owner is worked out from the chain as it is without any decision. Otherwise a link to another team's table
+  could give that team a say.
+- **A gap can be signed about when a link leads to it.** Exceptions and new gaps are judged with the links and explanations in use. The gap a decision is about
+  is judged without that decision, or nobody could renew it.
+- **A link or explanation that can't be checked** makes its gap "couldn't check", not "broken", when the gap itself is still there.
+- **The third to-do card has new words.** "Not built yet" was no longer true. It now says the owner can sign, and points to the docs. Nothing else in the
+  output changes when nothing is signed, apart from the new lines about decisions.
+- **The view points to the sign command,** not to the review app, because the screen comes in commit 3.
+- **The decisions line always has numbers** where counts are printed ("0 in use, 0 needs review, ..."), so that a before-and-after comparison shows zeros. The
+  `--decisions` command still says "none signed".

@@ -1,4 +1,5 @@
-"""An owner's signed decision about a lineage gap (R-099, commit 1): what may be signed, by whom, and whether it counts today. Every
+"""An owner's signed decision about a lineage gap (R-099): what may be signed, by whom, and whether it counts today. What a decision
+changes in the results is in test_lineage_decided.py. Every
 test signs in a temporary copy, as made-up people, into a ledger of its own (tests/fake_decisions.py)."""
 
 from __future__ import annotations
@@ -118,12 +119,6 @@ class Signing(Decisions):
         signing.commit(found)
         fact, = ls.facts(self.project).found
         self.assertEqual((fact.kind, fact.times), (ld.LOAD, 2))
-
-    def test_no_lineage_result_changes_yet(self):
-        before = [(r.key, r.lineage, r.status) for r in lr.run(self.project).rows]
-        for name in ("price-list", "door-counts", "scorecard"):
-            sign(self.project, name)
-        self.assertEqual([(r.key, r.lineage, r.status) for r in lr.run(self.project).rows], before)
 
     def test_what_changed_between_the_plan_and_the_write_stops_it(self):
         changes = {"the setting": lambda: put(self.project, "lineage.decisions.enabled", False),
@@ -348,7 +343,7 @@ class States(Decisions):
         sign(self.project, "scorecard", days=15)
         fact = self.fact(SCORECARD)
         self.assertEqual((fact.ends_soon, fact.times), (False, 2))
-        self.assertIn("0 end soon", ls.facts(self.project).lines()[0])
+        self.assertIn("0 end in the next 14 days", ls.facts(self.project).lines()[0])
 
     def test_the_yearly_reminder_and_signing_again(self):
         now = dt.datetime.now().astimezone()
@@ -509,8 +504,30 @@ class Settings(ScanProject):
                 self.project.settings.write_bytes(before)
 
     def test_a_role_must_be_one_that_may_sign(self):
+        put(self.project, "signing.bulk.enabled", False)
+        put(self.project, "lineage.decisions.enabled", True)
         put(self.project, "signing.allowed_roles", ["Business Owner"])
-        self.assertIn("isn't in signing.allowed_roles", self.problems("lineage.decisions.roles.link", ["Business Analyst"]))
+        for kind in ("load", "exception"):
+            put(self.project, f"lineage.decisions.roles.{kind}", ["Business Owner"])
+        self.assertEqual(self.problems("lineage.decisions.roles.link", ["Business Analyst"]),
+                         "lineage.decisions.roles.link: take out Business Analyst, or add it to signing.allowed_roles")
+
+    def test_the_roles_do_not_matter_while_decisions_are_off(self):
+        """One signing role, and all three still listed under decisions and bulk sign-off, as the template has them."""
+        for key in ("signing.bulk.enabled", "lineage.decisions.enabled"):
+            put(self.project, key, False)
+        for kind in ("link", "load", "exception"):
+            put(self.project, f"lineage.decisions.roles.{kind}", ["Business Analyst", "Business Owner"])
+        put(self.project, "signing.bulk.roles", ["Business Analyst"])
+        self.assertEqual(self.problems("signing.allowed_roles", ["Business Owner"]), "")
+        self.assertIn("lineage.decisions.roles.link", self.problems("lineage.decisions.roles.link", ["Boss"]))      # still a mistake
+
+    def test_the_template_cut_to_one_role_loads(self):
+        self.project.settings.write_bytes((ROOT / "governance" / "templates" / "organization.yml").read_bytes())
+        before = settings.settings_problems(self.project.settings, self.project)
+        put(self.project, "signing.allowed_roles", ["Business Owner"])
+        self.assertEqual(settings.settings_problems(self.project.settings, self.project), before)
+        self.assertNotIn("allowed_roles", "; ".join(before))
 
     def test_a_team_never_names_a_person(self):
         signer, person = next(iter(yaml.safe_load(self.project.signers.read_text(encoding="utf-8"))["signers"].items()))
@@ -568,7 +585,6 @@ class Commands(Decisions):
                 code, said = self.run_sign("sign", *args, "--signer", OWNER, "--dry-run")
                 self.assertEqual(code, 0, said)
                 self.assertIn("Dry run: nothing written.", said)
-                self.assertIn(ls.NO_EFFECT, said)
                 self.assertNotIn("tests passed", said)
                 before = len(self.entries())
                 code, said = self.run_sign("sign", *args, "--signer", OWNER, "--yes")

@@ -9,10 +9,28 @@ say why. A person can. There are three decisions, and each is signed like everyt
 | Explanation | "No system records it, and this is how it is loaded" | `RAW.DOOR_COUNTS` is a monthly upload by the Stores team |
 | Exception | "We know, and it's fine until this date" | Supplier Scorecard, until 26 March 2027 |
 
-**So far a decision is only recorded.** It is signed, checked and listed, and it changes no lineage result, count or picture. That comes next, and so does a
-screen to do it on ([the plan](plans/lineage_decisions.md)).
+A person's word is never shown as a system's record. An exception never turns "failed" into "passed". A screen to decide on comes next
+([the plan](plans/lineage_decisions.md)); for now it is done by command.
 
-A person's word is never shown as a system's record. An exception never turns "failed" into "passed".
+## What a decision changes
+
+What fills a table is taken in this order: what a system recorded, then an owner's signed decision, then a declared source in settings, or else it is a gap.
+
+| Decision in use | The table | Counted as |
+| --- | --- | --- |
+| Link or explanation | Declared source, marked "by an owner" once every other branch ends well. Never Traced | passed, and "2 declared by an owner" beside the count |
+| Exception | keeps its status, marked "accepted until 26 Mar 2027" | failed, and "1 accepted until 26 Mar 2027" beside the count |
+
+- A link leads on to the table it names. If that one is a gap too, the gap has only moved, until someone speaks for it as well.
+- **"Failed" always includes the accepted ones.** Tables built outside dbt are counted the same with or without a decision.
+- **What uses an accepted table** shows as "accepted risk until" the earliest last day. One failed table that nobody accepted keeps it at risk. When
+  Countersign can't tell which tables something uses, it is "possibly at risk" unless every failed table in the model is accepted.
+- A decision that doesn't count changes nothing, and is still listed with why. A link or explanation that can't be checked makes its gap "couldn't check".
+- **No decision changes who owns a table,** so signing one never gives anybody a say they didn't have.
+- If nobody looked the decisions up, the line reads "Decisions: not checked", never "none".
+
+In the view (`scan_lineage.py --view`) an owner's link is a dotted line, an accepted gap keeps its box and says until when, and each table's page has what was
+decided, by which role and when. It has no buttons and names no signer.
 
 ## Before anyone can decide
 
@@ -21,7 +39,7 @@ Settings are in `governance/organization.yml`, under `lineage.decisions`:
 | Setting | What it does | Default |
 | --- | --- | --- |
 | `enabled` | `false`: nothing can be signed, and nothing signed counts | `false` in the template |
-| `roles` | who may make each kind: `link`, `load` (an explanation), `exception` | exceptions: Business Owner and Product Owner |
+| `roles` | who may make each kind: `link`, `load` (an explanation), `exception`. When decisions are on, each must also be in `signing.allowed_roles` | exceptions: Business Owner and Product Owner |
 | `teams` | the signers who may decide for each team | `{}`: nobody |
 | `exception_max_days` | the longest exception, 1 to 365 | 90 |
 | `confirm_after_days` | when a link or explanation asks to be confirmed again, 30 to 1095 | 365 |
