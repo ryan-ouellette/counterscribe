@@ -12,7 +12,7 @@ import yaml
 
 from tests.support import ROOT, demo_copy
 
-from countersign_core import lineage_signing as ls, settings_edit
+from countersign_core import lineage_signing as ls, practice, settings_edit
 from countersign_core.identity import GitIdentity
 from countersign_core.signing import commit, plan_decision
 
@@ -53,9 +53,7 @@ def wish(name_or_entry, now: dt.datetime | None = None, **changes) -> ls.Wish:
     entry = name_or_entry if isinstance(name_or_entry, dict) else next(
         e for e in [*PLANNED["accepted"], PLANNED["goes_stale"]] if e["id"] == name_or_entry)
     entry = {**entry, **changes}
-    until = (ls.this_day(now) + dt.timedelta(days=entry["days"])).isoformat() if entry.get("days") is not None else entry.get("until", "")
-    return ls.Wish(entry["kind"], entry["place"], tuple(entry.get("sources", ())), entry["words"], entry.get("source_kind", ""),
-                   entry.get("team", ""), until)
+    return practice.wish(entry, ls.this_day(now))
 
 
 def plan(project, asked, who: str = OWNER, now: dt.datetime | None = None, **changes):
@@ -86,4 +84,4 @@ def answers(project, change) -> None:
 
 def list_staging(database: dict) -> None:
     """As the warehouse was when dbo.Customer was linked: staging.stg_customers was still there."""
-    database["objects"]["rows"].append(["staging", "stg_customers", "U"] + [None] * (len(database["objects"]["columns"]) - 3))
+    practice.list_table(database, *PLANNED["goes_stale"]["sources"])

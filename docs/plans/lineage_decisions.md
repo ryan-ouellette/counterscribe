@@ -18,6 +18,9 @@ with a temporary ledger.
 **What I checked for the plan.** I read the code, plans, requirements, mockups and made-up data. I ran no tests, pipeline, scan or `sign.py` command, so
 the "last recorded" counts are the ones written down before.
 
+> **Commit 3 is replaced by the web app** (`docs/plans/web_app.md`, approved 2026-12-26). Where this plan says "review app" or Streamlit, read "web app". The
+> sketches in section 7 still hold. Signing on a screen works in a practice copy only, until real sign-in exists.
+
 ## 0. What I found
 
 **What the review app can do today.**

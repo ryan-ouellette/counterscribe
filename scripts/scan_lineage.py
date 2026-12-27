@@ -262,6 +262,8 @@ def run(project: Project, checks: bool, where: str | None, if_configured: bool, 
                 print(f"    Owner: {row.owner}" + (f". Comes from: {', '.join(row.sources)}" if row.sources else ""))
                 for card in row.todo:
                     print("    To do: " + card.replace("\n", "\n        "))
+                for card in row.in_settings:
+                    print("    Settings that would also do it: " + card.replace("\n", "\n        "))
         if where:
             for usage in report.usage.values():
                 print_usage(usage)

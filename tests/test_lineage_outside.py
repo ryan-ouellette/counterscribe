@@ -203,10 +203,13 @@ class Questions(Base):
         self.snow({})
         self.assertEqual({a for a, _ in list(self.asked().values())[1:]}, {"Not checked"})
 
-    def test_a_branch_that_ends_well_is_asked_about_too(self):
+    def test_a_branch_that_ends_well_is_asked_about_only_when_no_branch_is_bad(self):
         self.snow(fw.account(["dbo.S", "dbo.N"], {"dbo.T": ["dbo.S", "dbo.N"]}, loads=STAGE))
         table = lv.build(lr.run(self.project)).models[0].tables[0]
-        self.assertEqual([name for name, _ in table.asked], ["dbo.N", "dbo.S"], "where a branch stops comes first")
+        self.assertEqual([name for name, _ in table.asked], ["dbo.N"], "only the place that has the gap")
+        self.snow(fw.account(["dbo.S"], {"dbo.T": ["dbo.S"]}, loads=STAGE))
+        table = lv.build(lr.run(self.project)).models[0].tables[0]
+        self.assertEqual([name for name, _ in table.asked], ["dbo.S"], "nothing is bad, so the good one")
 
     def test_a_possible_builder_is_words_on_the_gap_box(self):
         self.sql(fw.database(["dbo.T"], procedures={"dbo.p": ["dbo.T"], "dbo.q": {"error": 2020}}))

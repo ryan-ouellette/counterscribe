@@ -248,6 +248,66 @@ class Section8(unittest.TestCase):
         self.assertIn("accepted", users)
         self.assertNotIn("risk", users)
 
+    def test_accepted_and_at_risk_differ_by_shape_icon_and_words(self):
+        p = self.picture("Contoso Supply", "Supplier Scorecard")
+        for box in (b for k, b in p.boxes.items() if k in p.down):
+            self.assertEqual(box.mark, self.filled("accepted until UNTIL"))
+        accepted = lineage_draw.picture(p)
+        none = lv.build(self.none)
+        table = next(t for m in none.models if m.name.startswith("Contoso Supply") for t in m.tables if t.row.table == "Supplier Scorecard")
+        risk = lineage_draw.picture(table.picture)
+        for look, svg, other, corners in (("accepted", accepted, "risk", 2), ("risk", risk, "accepted", 1)):
+            with self.subTest(look):
+                groups = re.findall(rf'<g class="{look}".*?</g>', svg, re.S)
+                self.assertTrue(groups)
+                self.assertNotIn(f'<g class="{other}"', svg)
+                for g in groups:
+                    self.assertEqual(g.count("<rect"), corners)
+                    self.assertIn(lineage_draw.RISK_ICONS[look], g)
+                    self.assertEqual('rx="0"' in g, look == "risk")
+        self.assertIn("at risk: ", risk)
+        self.assertNotIn("until", risk)
+        self.assertNotIn("accepted", lineage_draw.DECIDED_CSS, "the committed picture would change")
+
+    def test_a_group_shows_the_worst_or_the_first_date(self):
+        graph, rows = lg.Graph(), {}
+        for key, until in (("a", "2027-03-26"), ("b", "2027-02-01")):
+            graph.add(lg.Node(key, "Power BI table", f"M / {key}"))
+            rows[key] = lr.Row("M", "m", key, key, lg.BROKEN, rules.FAILED, accepted_until=until)
+        for i in range(lv.MAX_USERS + 3):
+            graph.add(lg.Node(f"x{i:02}", "measure", f"M / x{i:02}"))
+            for key in ("a", "b"):
+                graph.link(key, f"x{i:02}", "uses", lg.BY_QUERY, "test")
+
+        def group() -> lv.Box:
+            p = lv.Picture("", zero={"a"})
+            maker = lv._Maker(graph, rows, {})
+            maker.add(p, "a")
+            maker.users(p, ["a"])
+            return p.boxes["more:measure"]
+        self.assertEqual((group().look, group().mark), ("accepted", "accepted until 1 Feb 2027"))
+        rows["b"].accepted_until = ""
+        self.assertEqual((group().look, group().mark), ("risk", ""))
+
+    def test_an_accepted_tables_cards_start_with_the_date_and_settings_come_last(self):
+        row = next(r for r in self.report.rows if r.subject == SCORES)
+        self.assertTrue(row.todo[0].startswith(self.filled("Accepted until UNTIL, by a Business Owner")), row.todo[0])
+        self.assertEqual(row.todo[1], lr.FOR_GOOD + "its owner signs how scores.contoso.example is loaded")
+        self.assertFalse([c for c in row.todo if "organization.yml" in c])
+        self.assertEqual(len(row.in_settings), 1)
+        self.assertIn("lineage.declared_sources", row.in_settings[0])
+        self.assertFalse([r.subject for r in self.report.rows if r.in_settings and not r.accepted_until])
+        self.assertIn("<summary>Settings that would also do it</summary>", self.page)
+
+    def test_what_built_explains_the_place_that_has_the_gap(self):
+        table = next(t for m in self.view.models for t in m.tables if t.row.subject == SCORES)
+        (name, answers), = table.asked
+        self.assertEqual(name, "scores.contoso.example")
+        self.assertEqual([a for _, a, _ in answers], ["Not checked", "No", "No", "Yes"])
+        self.assertIn(self.filled("UNTIL"), answers[-1][2])
+        never = next(t for m in lv.build(self.not_asked).models for t in m.tables if t.row.subject == SCORES)
+        self.assertEqual([a for _, a, _ in never.asked[0][1]], ["Not checked", "No", "Not checked", "Not checked"], "nobody looked up what was signed")
+
     def test_a_picture_with_no_decision_draws_as_it_always_did(self):
         for key in ("contoso-stores", "contoso-supply"):
             with self.subTest(key):

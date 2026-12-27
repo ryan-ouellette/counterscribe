@@ -31,6 +31,9 @@ only signed metadata counts. This repo is the reference implementation on public
   to 127.0.0.1 with usage statistics off (`.streamlit/config.toml`, and the same flags in `run_app.ps1`).
   `countersign_core` never imports Streamlit, and the app imports nothing from the AI side. Safety checks
   enforce all three.
+- **A practice copy is the one place outside tests where made-up decisions are signed** (R-099): `scripts/practice_copy.py` makes a throwaway
+  project outside the repo and signs its planted examples as the made-up `contoso-owner`. The permission is held in that process's memory only
+  (`countersign_core/practice.py`): no setting, environment variable or file can give it, and it covers lineage decisions only.
 - **AI only drafts. The AI never signs.** Only a person signs. The MCP server (`scripts/mcp_server.py`)
   has no tool to apply, certify, sign, revoke or change a signing policy, and must stay that way. Every
   MCP tool is registered through `governed_tool`. `governance/signers.yml` lists people only.
@@ -231,6 +234,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/countersign_core/lineage_graph.py`, `lineage_readers.py`, `lineage_rules.py`, `lineage_store.py` | Behind it: nodes, edges, the walk and the six statuses; the readers (a table's query, a formula, dbt manifests, load and export records through `read_record`, the one place a record is opened) and the matching (warehouse, schema, name; a same-named dbt model is never a match); the rows, owners (teams and roles only) and to-do cards; the store. A personal location is never named, hashed, labelled or declared. `lineage.py` is older and feeds signed fingerprints: leave it alone |
 | `scripts/countersign_core/lineage_decision.py`, `lineage_signing.py` + `docs/lineage_decisions.md` | An owner's signed decision about a lineage gap (R-099, commit 1): a link or an explanation (`lineagegap:<node>`, section `metadata`) or an exception until a date (`lineageexception:<table>`, section `waivers`), with `sign.py sign --gap` or `--exception`. `lineage_decision.py` is the shape and plain `Facts`, which any part may load; `lineage_signing.py` is a person's side: who may decide (`lineage.decisions` in `organization.yml`), refusals, whether each still counts, and who may withdraw. It reads the ledger, so no lineage or AI module may load it, except one function in `scan_lineage.py` (and `scan_warehouse.py`) that hands them on as plain values. Public models only |
 | `scripts/countersign_core/lineage_decided.py` | What a decision changes (R-099, commit 2): whether each still counts today, the ones that count put in the graph, exceptions judged once every table has its row. Plain values in; never the ledger |
+| `scripts/practice_copy.py` + `scripts/countersign_core/practice.py` | The practice copy (web app, commit 1): a throwaway project with the Contoso data of the last commit, an empty ledger, the made-up signers, its own git identity and no remote; `--with-examples` signs the planted decisions. It refuses to open when a file names a real signer. Only `lineage_signing.py` asks `made_here` |
 | `scripts/countersign_core/lineage_service.py`, `lineage_usage.py`, `report_files.py` | Commit 3: the scanned models' tables through the same reader, and the reports, dashboards, apps and activity counts a scan and its captures hold; what is built on, declared for and seen using each model (never added together), what is at risk, and what the lists can't include; and report files on disk, field names only, never a filter's value (allow-list in `model_files.py`) |
 | `scripts/countersign_core/lineage_view.py`, `lineage_layout.py`, `lineage_draw.py` | Commit 4, the view: what each picture shows (every bad branch gets a gap box), where boxes and lines go (same input, same numbers), and the drawing: the HTML page (left to right, zoom and pan) and the committed picture (`story`, top to bottom, at most 980 px wide). Nothing in `DOWNSTREAM` is ever placed in a source column. Every color is in `lineage_draw.PALETTE`, once. Every name goes through `esc()` and none enters the script; the content policy names the script and style by hash. The layout and view data hold no HTML, so a web front end can use them |
 | `fixtures/lineage/contoso/`, `fixtures/lineage/second_org/` | Made-up lineage records, the models Contoso Supply and Contoso Stores (read by lineage only) and the report Supply Overview, and a second organization, Contoso Coffee, that works from its settings alone |
@@ -245,7 +249,16 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
 
-## Current work: R-099, owners decide about a lineage gap
+## Current work: the web app, first slice (R-099, R-046)
+
+`docs/plans/web_app.md` (approved 2026-12-26 with the owner's four changes; five commits; it replaces commit 3 of the lineage decisions plan). **Commit 1 is
+built:** the practice copy, and three fixes in the HTML view: at risk and accepted risk differ by shape and icon and show the end date; an accepted table's
+to-do cards start with its date, then what closes the gap for good, with the settings apart (`Row.in_settings`); and "What built it?" explains the place that
+has the gap, whatever kind it is. 223 safety checks. On the real project the web app will only read until real sign-in exists. From commit 2 on: the owner's new
+colors and mark, and screenshots of every screen in `Requirements/web-app/commit-N/` before each commit. Next: commit 2 (remind the owner about Node.js, and show
+the install commands first).
+
+## Beside it: R-099, owners decide about a lineage gap
 
 `docs/plans/lineage_decisions.md` (approved 2026-12-26 with the owner's four changes; three commits). **Commit 2 is built:** decisions change results,
 counts, downstream and the view (`lineage_decided.py`): a link or explanation gives Declared source "by an owner", never Traced; an exception leaves the table
@@ -257,9 +270,9 @@ kinds, the `waivers` section for lineage exceptions only, and `rule` and `expire
 `lineage.decisions`, signing and withdrawing by command, and each decision's state today (`docs/lineage_decisions.md`). An exception's last day is a whole
 day by this computer's date, as `signed_on` is. A link or explanation asks to be confirmed after `confirm_after_days`, and signing it again resets that.
 Whoever signed it, or anyone who may decide for the team today, may withdraw it. The demo's `teams` is empty, so nobody can decide on the real project yet,
-and FEC has no gap. Next: commit 3 (the screens and the practice copy).
+and FEC has no gap. Commit 3 is now the web app, above.
 
-## Beside it: L2, what a warehouse says about itself
+## Also beside it: L2, what a warehouse says about itself
 
 `docs/plans/lineage_warehouse.md` (approved 2026-12-25 with all 13 recommendations; four commits). **Commit 1 is built:** the SQL Server reader on
 recorded, made-up answers (`docs/lineage_warehouse.md`). **Commit 2 is built:** the Snowflake reader, also on made-up answers only

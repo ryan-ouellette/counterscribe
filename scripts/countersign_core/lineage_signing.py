@@ -13,7 +13,8 @@ lineage_decided.py, which gets the signed text handed in.
 A decision is signed only when all of this holds, checked in this order: decisions are switched on; the person's role may make this kind;
 the place is one a person can speak for (never a personal location, never a query that couldn't be read); they may decide for its team;
 the table can be read in full right now; and every model that reaches it is public and real. Signed text is kept in git, so a model that
-isn't public can't have one. Made-up data is accepted in a test run in a temporary project only (pbi_links.stand_in_accepted).
+isn't public can't have one. Made-up data is accepted in two places only (_made_up_accepted): a test run in a temporary project, and a
+practice copy that this same process made (practice.py).
 
 A new decision is about lineage as it is with the ones that count, so a gap that only a link leads to can be answered too. Who may decide
 never comes from a decision: they don't change who owns a table.
@@ -25,7 +26,7 @@ import datetime as dt
 import re
 from dataclasses import dataclass, field
 
-from . import ledger, lineage_decision as ld, lineage_rules, model_levels, pbi_links, rules, scan_store, snapshots
+from . import ledger, lineage_decision as ld, lineage_rules, model_levels, pbi_links, practice, rules, scan_store, snapshots
 from .identity import IdentityError, Signer, identity_source
 from .items import Item
 from .ledger_store import ledger_store
@@ -45,7 +46,7 @@ from .warehouse_sql import OBJECTS
 PICKABLE = (*COUNTED, DYNAMIC, VIEW, SYNONYM)
 PERSONAL = ("this is a personal location. Move the file to a shared place, or accept it as an exception: a personal location can't be "
             "linked or explained")
-MADE_UP_DATA = "this data is made up, so nothing about it goes in a real ledger (test runs in a temporary project may sign it)"
+MADE_UP_DATA = "this data is made up, so nothing about it goes in a real ledger (tests and practice copies may sign it)"
 MADE_UP_SIGNER = "this signer is made up (an example address), and signs only in tests and practice copies, never here"
 SAMPLE = 6                                           # affected tables listed before "and n more"
 
@@ -302,6 +303,12 @@ def _links_signed(project: Project, but: str) -> dict[str, list[str]]:
 
 # ---------------------------------------------------------------- may it be signed at all
 
+def _made_up_accepted(project: Project) -> bool:
+    """Whether made-up data and a made-up signer may be used for a decision about a lineage gap. For nothing else: the made-up catalog and
+    stand-in build results have their own rule, which a practice copy doesn't change."""
+    return pbi_links.stand_in_accepted(project) or practice.made_here(project)
+
+
 def _is_made_up(state: State, rows: list[Row]) -> bool:
     fixtures = (state.project.root / "fixtures").resolve()
     folders = {m.key: m.folder.resolve() for _, m in state.report.built.models}
@@ -343,7 +350,7 @@ def _content_problem(state: State, rows: list[Row], scanned: dict[str, dict]) ->
         more = f" and {len(private) - 3} more" if len(private) > 3 else ""
         return (f"it is used by {', '.join(private[:3])}{more}, which {'is' if len(private) == 1 else 'are'}n't public: signed text is kept in "
                 "git, so only decisions about public models can be signed for now")
-    return MADE_UP_DATA if _is_made_up(state, rows) and not pbi_links.stand_in_accepted(state.project) else None
+    return MADE_UP_DATA if _is_made_up(state, rows) and not _made_up_accepted(state.project) else None
 
 
 # ---------------------------------------------------------------- one decision
@@ -357,7 +364,7 @@ def to_sign(state: State, wish: Wish, signer: Signer | None) -> ToSign:
         result.not_checked.append(state.problem)
     elif signer is None:
         result.problems.append("who is signing isn't confirmed")
-    elif is_reserved(signer.email.rpartition("@")[2]) and not pbi_links.stand_in_accepted(state.project):
+    elif is_reserved(signer.email.rpartition("@")[2]) and not _made_up_accepted(state.project):
         result.problems.append(MADE_UP_SIGNER)
     elif role := _role_problem(state, wish.kind, signer.role):
         result.problems.append(role)

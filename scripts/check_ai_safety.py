@@ -532,7 +532,7 @@ def _():
 # signing, signed definitions, the person's screens, and the ledger store (the only thing that can append)
 PERSON_MODULES = {"signing", "lineage_signing", "snapshots", "inbox", "review", "ledger_store", "pbi_items", "pbi_links",
                   "pbi_review", "model_writeback", "catalog_entries", "catalog_writes", "catalog_shells",
-                  "catalog_approvals"}
+                  "catalog_approvals", "practice"}
 AI_SCRIPTS = ("ai_gateway", "draft_catalog", "draft_metric", "draft_model", "mcp_server")
 
 
@@ -1080,7 +1080,7 @@ IDENTITY_MODULE = "scripts/countersign_core/identity.py"
 # Names only identity.py, tests and the core callers use. The person's entry points and the AI side never do.
 IDENTITY_INTERNALS = {"Identity", "GitIdentity", "GitSigners", "IdentitySource", "SOURCES", "identity_source",
                       "acting", "current"}
-NO_IDENTITY_FILES = ("scripts/sign.py", "scripts/review_model.py", "scripts/apply_model.py", "scripts/review_catalog.py",
+NO_IDENTITY_FILES = ("scripts/sign.py", "scripts/review_model.py", "scripts/apply_model.py", "scripts/review_catalog.py", "scripts/practice_copy.py",
                      "scripts/apply_catalog.py", "scripts/mcp_server.py", "scripts/draft_metric.py",
                      "scripts/draft_model.py", "scripts/draft_catalog.py", "scripts/ai_gateway.py",
                      *sorted(f"scripts/review_app/{p.name}" for p in (SCRIPTS / "review_app").glob("*.py")))
@@ -1415,11 +1415,11 @@ def _():
     assert known == gateway_providers, (f"settings.AI_PROVIDERS ({', '.join(sorted(known))}) must match "
                                         f"ai_gateway.PROVIDERS ({', '.join(sorted(gateway_providers))})")
     providers = loaded.get("adapters.ai_providers")
-    # settings_edit changes throwaway copies for tests and these checks; nothing else may use it, and it refuses the
+    # settings_edit changes throwaway copies for tests, these checks and practice copies; nothing else may use it, and it refuses the
     # real file.
     users = [p.relative_to(PROJECT_ROOT).as_posix() for p in SCRIPTS.rglob("*.py")
-             if p.name not in ("check_ai_safety.py", "settings_edit.py") and "settings_edit" in p.read_text(encoding="utf-8")]
-    assert not users, f"only tests and the safety checks may use settings_edit: {', '.join(users)}"
+             if p.name not in ("check_ai_safety.py", "settings_edit.py", "practice.py") and "settings_edit" in p.read_text(encoding="utf-8")]
+    assert not users, f"only tests, the safety checks and the practice copy may use settings_edit: {', '.join(users)}"
     try:
         settings_edit.set_value(Project().settings, "adapters.service_scanner", "fixture")
         raise AssertionError("settings_edit changed the real organization.yml")
@@ -1604,7 +1604,8 @@ def _():
     from countersign_core.settings import SENSITIVITY_KEYS
     # Where the file's name may appear (outside docstrings), and why; none of these read it.
     may_name = {"countersign_core/project.py": "the path itself",
-                "ai_gateway.py": "DEFAULT_POLICY, handed to load_policy"}
+                "ai_gateway.py": "DEFAULT_POLICY, handed to load_policy",
+                "countersign_core/practice.py": "one of the files a practice copy takes from git, as they are"}
     offenders = []
     for f in sorted(SCRIPTS.rglob("*.py")):
         rel = f.relative_to(SCRIPTS).as_posix()
@@ -8532,6 +8533,52 @@ def _():
     assert clear[0] == clear[1], "accepting a table made something no known risk"
     assert f"{len(accepted)} accepted" in after.line(), f"the count hides them: {after.line()}"
     return f"{len(accepted)} items accepted until a date, none of them no known risk; a second, unaccepted table keeps an item at risk"
+
+
+@check("lineage", "a practice copy is outside the repo, has no remote, holds nothing real, and signs only as the made-up signer, whom the real project refuses")
+def _():
+    import os
+    import subprocess
+    from countersign_core import ledger, practice, signing
+    from countersign_core.ledger_store import ledger_store
+    from countersign_core.project import Project
+    fd, _ = _decisions("practice_refused")
+    real = Project(PROJECT_ROOT)
+    before = ledger_store(real).head()
+    # the permission is one set in memory: only make() adds to it, and nothing in the file reads an environment variable or a marker
+    tree = ast.parse((SCRIPTS / "countersign_core" / "practice.py").read_text(encoding="utf-8"))
+    adds = [f.name for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) for n in ast.walk(f)
+            if isinstance(n, ast.Call) and ast.unparse(n.func) == "_MADE.add"]
+    assert adds == ["make"], f"_MADE is added to in {adds}"
+    elsewhere = [p.name for p in SCRIPTS.rglob("*.py") if p.name not in ("practice.py", "check_ai_safety.py") and "_MADE" in p.read_text(encoding="utf-8")]
+    assert not elsewhere and not any(ast.unparse(n) in ("os.environ", "os.getenv") for n in ast.walk(tree) if isinstance(n, ast.Attribute)), \
+        f"the permission can be reached from {elsewhere or 'the environment'}"
+    asks = [p.name for p in SCRIPTS.rglob("*.py") if p.name not in ("practice.py", "check_ai_safety.py") and "made_here" in p.read_text(encoding="utf-8")]
+    assert asks == ["lineage_signing.py"], f"the permission is asked by {asks}"
+    listed = (yaml.safe_load((PROJECT_ROOT / "governance" / "signers.yml").read_text(encoding="utf-8")) or {})["signers"]
+    with _test_run(False), practice.make(real) as copy:              # as a person runs it: this isn't a test run
+        root = copy.project.root
+        assert not root.is_relative_to(PROJECT_ROOT.resolve()), "it is inside the repo"
+        git = lambda *a: subprocess.run(["git", *a], cwd=root, capture_output=True, text=True, timeout=60).stdout.strip()      # noqa: E731
+        assert git("remote") == "" and git("config", "--local", "user.name") == fd.PLANNED["signers"][fd.OWNER]["name"], "a remote, or another identity"
+        assert not (root / ".env").exists() and not (root / "powerbi").exists() and ledger_store(copy.project).head() == ledger.GENESIS, "it holds something real"
+        text = "\n".join(p.read_bytes().decode("utf-8", errors="replace") for p in root.rglob("*") if p.is_file()).casefold()
+        assert not any(str(v).casefold() in text for who, e in listed.items() for v in (who, e["name"], e["email"])), "it names a real signer"
+        plan = signing.plan_decision(copy.project, fd.wish("scorecard"), practice.SIGNER)
+        assert plan.ok, fd.why(plan)
+        entry, = signing.commit(plan)
+        assert entry["signer"] == practice.SIGNER
+        for who in listed:                                          # a real signer can't sign there
+            assert not signing.plan_decision(copy.project, fd.wish("price-list"), who).ok, "a real signer signed in a practice copy"
+        other = subprocess.run([sys.executable, "-c", "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); "
+                                "from countersign_core import practice; from countersign_core.project import Project; "
+                                "print(practice.made_here(Project(Path(sys.argv[2]))))", str(SCRIPTS), str(root)],
+                               capture_output=True, text=True, timeout=120, env={**os.environ, "COUNTERSIGN_ROOT": str(root)})
+        assert other.stdout.strip() == "False", f"another process may sign in it: {other.stdout} {other.stderr[-200:]}"
+        said = fd.why(signing.plan_decision(real, fd.wish("scorecard"), practice.SIGNER, identity=fd.WHO[fd.OWNER]))
+        assert said and not practice.made_here(real), "the real project takes the made-up signer"
+    assert not practice.made_here(copy.project) and not root.exists() and ledger_store(real).head() == before
+    return "one made and deleted: signed as the made-up signer only; refused for a real signer, for another process and in the real project"
 
 
 def main() -> None:

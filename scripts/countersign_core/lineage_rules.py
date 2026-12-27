@@ -63,6 +63,8 @@ class Row:
     native: bool = False
     personal: bool = False
     todo: list[str] = field(default_factory=list)
+    in_settings: list[str] = field(default_factory=list)  # an accepted gap only: the settings that would close it too
+    reached: tuple = ()                 # where its branches end (Reached), for the to-do cards
     ends: tuple = ()                    # how its branches end (End), for the counts
     builders: list[str] = field(default_factory=list)     # what could fill a table nothing builds: notes, never evidence
     remarks: list[str] = field(default_factory=list)      # what the warehouse says beside the branches (dbt and the warehouse differ)
@@ -276,6 +278,26 @@ def _decision_cards(row: Row) -> list[str]:
     return out
 
 
+FOR_GOOD = "To close the gap for good: "
+_IN_SETTINGS = ("lineage.declared_sources", "lineage.warehouses", "model_source.folders")
+
+
+def _accepted_cards(row: Row) -> None:
+    """An accepted table's cards: until when, then what would close the gap for good. The settings that would do it too come last, apart."""
+    signed = next(f for f in row.decisions if f.kind == ld.EXCEPTION and f.counts)
+    out = [f"Accepted until {ld.day_words(row.accepted_until)}, by a {signed.signer_role}. It still counts as failed, and after that day it is an open "
+           "problem again", *_decision_cards(row)]
+    for r in row.reached:
+        name = r.node.label
+        how = {"table": f"its owner signs what fills {name} (the missing link, or how it's loaded), or a dbt model or a load record names it",
+               "personal": "move the file to a shared location, and point the table there",
+               "model": "let Countersign read the other model"}.get(r.end.gap, f"its owner signs how {name} is loaded")
+        if r.end.state in (BROKEN_END, UNKNOWN_END):
+            out.append(FOR_GOOD + how)
+    row.in_settings = [c for c in row.todo if any(s in c for s in _IN_SETTINGS)]
+    row.todo = list(dict.fromkeys(out + [c for c in row.todo if c.startswith("Set an owner")]))
+
+
 # ---------------------------------------------------------------- the rows
 
 def _result(lineage: str, personal: bool, checks: dict) -> str:
@@ -310,7 +332,7 @@ def _row(built: Built, model: str, model_key: str, table: str, key: str, block: 
                                       and r.node.key in possible))
     row.remarks = [line for n in behind for line in built.builder.remarks.get(n.key, ())]
     row.todo = cards(traced.ends, owner, possible)
-    row.ends = tuple(ends)
+    row.ends, row.reached = tuple(ends), traced.ends
     row.by_owner = lineage == DECLARED and bool(traced.spoken)
     if owner == NO_OWNER and lineage != NO_SOURCE and not row.todo:
         row.todo = ["Set an owner: add a line under lineage.owners, so someone is asked"]
@@ -387,7 +409,10 @@ def run(project: Project, now: dt.datetime | None = None, where: str | None = No
     decided.tables(all_rows + scan_rows, any(r.key is None for r in all_rows + scan_rows), bool(scanned.problem))
     for r in all_rows + scan_rows:
         if r.decisions:
-            r.todo = _decision_cards(r) + [c for c in r.todo if not (r.accepted_until and c.startswith(EXCEPTION))]
+            if r.accepted_until:
+                _accepted_cards(r)
+            else:
+                r.todo = _decision_cards(r) + r.todo
     max_bytes = int(load_setting(project, "model_source.max_file_kb")) * 1024
     usage, notes = work_out(project, built, scanned, all_rows, scan_rows, block, max_bytes, links)
     if catalog_problem and any(r.owner == NO_OWNER for r in all_rows):

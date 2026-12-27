@@ -10,7 +10,18 @@ say why. A person can. There are three decisions, and each is signed like everyt
 | Exception | "We know, and it's fine until this date" | Supplier Scorecard, until 26 March 2027 |
 
 A person's word is never shown as a system's record. An exception never turns "failed" into "passed". A screen to decide on comes next
-([the plan](plans/lineage_decisions.md)); for now it is done by command.
+([the web app's plan](plans/web_app.md)); for now it is done by command.
+
+## Try it on a practice copy
+
+```powershell
+python scripts/practice_copy.py --with-examples
+```
+
+This makes a throwaway project outside this one, with the made-up Contoso models, an empty ledger and four decisions signed as the made-up Contoso Owner.
+It draws the lineage page there, prints where it is, and deletes the copy when you press Enter. It takes about half a minute. Without
+`--with-examples` nothing is signed yet. Nothing in it can reach your ledger. Made-up decisions can be signed only by the command that made the copy: this
+project refuses them, and so does a copy that is left behind.
 
 ## What a decision changes
 
@@ -30,7 +41,8 @@ What fills a table is taken in this order: what a system recorded, then an owner
 - If nobody looked the decisions up, the line reads "Decisions: not checked", never "none".
 
 In the view (`scan_lineage.py --view`) an owner's link is a dotted line, an accepted gap keeps its box and says until when, and each table's page has what was
-decided, by which role and when. It has no buttons and names no signer.
+decided, by which role and when. An accepted table's to-do list starts with its last day, then what would close the gap for good. The settings that would also
+do it are folded away below. The page has no buttons and names no signer.
 
 ## Before anyone can decide
 

@@ -1,0 +1,210 @@
+"""The practice copy (R-099): a throwaway project with made-up data, where a made-up person may sign decisions about lineage gaps.
+
+    with make(Project(...), examples=True) as copy:     a new folder outside the repo, deleted again at the end
+        copy.project                                    the project in it
+    made_here(project)                                  whether this process made that folder: the only thing that lets made-up data be
+                                                        signed outside a test run (lineage_signing.py asks, and nothing else does)
+
+The permission is a set in this process's memory. No setting, environment variable, file or folder name is looked at, so none can turn it
+on: the real project refuses, and so does a copy that another process made, or one that is left behind.
+
+What goes in: the Contoso fixtures, the settings, the rubric and the AI policy as they were last committed (FILES), never the working files,
+so no local line of anyone's comes along. The settings name the AI policy, so it has to be there, but no provider is allowed and a copy
+calls no AI. The FEC parts of the settings are taken out, the ledger is empty, the signers are the made-up people of
+fixtures/lineage/contoso/decisions.json, and the copy has its own git identity and no remote. Before anyone gets to see it, every file is
+searched for the name, ID and address of the real project's signers.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import datetime as dt
+import io
+import json
+import os
+import shutil
+import stat
+import subprocess
+import tarfile
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Iterator
+
+import yaml
+
+from . import scan_store, service_scan, settings_edit
+from .identity import _git_env
+from .project import Project
+
+SIGNER = "contoso-owner"
+BANNER = "Practice copy. Made-up data. Nothing here reaches your real ledger."
+PLANNED = "fixtures/lineage/contoso/decisions.json"
+FILES = ("fixtures/lineage/contoso", "fixtures/powerbi_model/contoso", "fixtures/powerbi_service/contoso", "fixtures/warehouse/contoso",
+         "governance/organization.yml", "governance/rubric.yml", "governance/ai_policy.yml", ".gitignore")
+MODELS = ("fixtures/powerbi_model/contoso/Contoso Sales.SemanticModel", "fixtures/lineage/contoso/Contoso Supply.SemanticModel",
+          "fixtures/lineage/contoso/Contoso Stores.SemanticModel")
+REPORTS = ("fixtures/lineage/contoso/Supply Overview.Report",)
+BECAUSE = "Made up, for practice"
+SALES_ANSWERS = "fixtures/warehouse/contoso/sales/answers.json"
+
+_MADE: set[Path] = set()                                  # the folders this process made, and nothing else ever adds to it
+
+
+class PracticeError(RuntimeError):
+    """The copy couldn't be made. The message never repeats a name or an address."""
+
+
+@dataclass
+class Copy:
+    project: Project
+    commit: str                                           # the commit its files come from
+    signed: list[dict] = field(default_factory=list)      # the examples, when they were asked for
+    left_behind: bool = False                             # Windows still held a file when it was deleted
+
+
+def made_here(project: Project) -> bool:
+    return project.root.resolve() in _MADE
+
+
+@contextlib.contextmanager
+def make(repo: Project, examples: bool = False) -> Iterator[Copy]:
+    """A new copy, ready to use. At the end its permission is gone and its folder is deleted."""
+    root = Path(tempfile.mkdtemp(prefix="countersign-practice-")).resolve()
+    copy = Copy(Project(root), "")
+    try:
+        if root.is_relative_to(repo.root.resolve()):
+            raise PracticeError("the temporary folder is inside the project, so no practice copy is made. Check the TEMP variable")
+        copy.commit = _files(repo.root, root)
+        planned = json.loads((root / PLANNED).read_text(encoding="utf-8"))
+        _settings(copy.project, planned)
+        _git(root, planned["signers"][SIGNER])
+        _scan(copy.project)
+        _nobody_real(repo, root)
+        _MADE.add(root)
+        if examples:
+            copy.signed = _examples(copy.project, planned)
+            _nobody_real(repo, root)
+        yield copy
+    finally:
+        _MADE.discard(root)
+        copy.left_behind = not _delete(root)
+
+
+# ---------------------------------------------------------------- what goes in
+
+def _run(where: Path, *args: str) -> bytes:
+    done = subprocess.run(["git", *args], cwd=where, env=_git_env(), capture_output=True, timeout=120)
+    if done.returncode:
+        raise PracticeError(f"git {next(a for a in args if not a.startswith('-') and '=' not in a)} failed, so no practice copy is made")
+    return done.stdout
+
+
+def _files(repo: Path, root: Path) -> str:
+    """The listed files of the last commit. Returns that commit."""
+    commit = _run(repo, "rev-parse", "HEAD").decode("ascii").strip()
+    with tarfile.open(fileobj=io.BytesIO(_run(repo, "archive", "--format=tar", commit, "--", *FILES))) as tar:
+        tar.extractall(root, filter="data")
+    return commit
+
+
+def _settings(project: Project, planned: dict) -> None:
+    """The committed settings, with the Contoso parts only and every Contoso model public."""
+    settings = yaml.safe_load(project.settings.read_text(encoding="utf-8"))
+    lineage = settings["lineage"]
+    scanned = [team for e in settings["service_rules"]["owning_teams"] for team in e["groups"]]     # so a certified model there says why it is refused
+
+    def contoso(entries: list[dict], name: str) -> list[dict]:
+        return [e for e in entries if str(e[name]).removeprefix("pbi:").startswith("contoso-")]
+    for key, value in {
+        "adapters.ai_providers": [], "adapters.governance_catalog": "none", "adapters.service_scanner": "fixture",
+        "adapters.model_source": "pbip_folder",
+        "model_source.folders": [{"folder": f, "sensitivity": "public", "lowered_because": BECAUSE} for f in MODELS],
+        "lineage.extra_folders": [], "lineage.report_folders": list(REPORTS), "lineage.same_model": [],
+        "lineage.warehouses": contoso(lineage["warehouses"], "name"),
+        "lineage.declared_sources": contoso(lineage["declared_sources"], "id"),
+        "lineage.consumers": contoso(lineage["consumers"], "id"),
+        "lineage.owners": [*contoso(lineage["owners"], "match"), *planned["owners"]],
+        "lineage.decisions.enabled": True,
+        "lineage.decisions.teams": {**planned["teams"], **{team: [SIGNER] for team in scanned}},
+    }.items():
+        settings_edit.set_value(project.settings, key, value)
+    project.signers.write_text(yaml.safe_dump({"signers": planned["signers"]}, sort_keys=False), encoding="utf-8", newline="\n")
+
+
+def _git(root: Path, person: dict) -> None:
+    """A repository of its own, with the made-up person's identity, no hooks and no remote."""
+    _run(root, "init", "-q", "--template=")
+    for key, value in (("user.name", person["name"]), ("user.email", person["email"]), ("user.useConfigOnly", "true"),
+                       ("commit.gpgsign", "false"), ("core.hooksPath", ".git/no-hooks")):
+        _run(root, "config", "--local", key, value)
+
+
+def _scan(project: Project) -> None:
+    """A scan of the made-up tenant, so the practice copy has reports and dashboards that are at risk."""
+    saved = service_scan.run_scan(service_scan.FixtureScanner(project.root / service_scan.FIXTURE_DIR), {o: True for o in service_scan.OPTIONS},
+                                  {f: True for f in service_scan.WORKSPACE_FILTERS})
+    scan_store.save(project, saved)
+
+
+def _nobody_real(repo: Project, root: Path) -> None:
+    """Refuse a copy that holds the name, ID or address of a real signer. Never says which, or repeats it."""
+    listed = [repo.signers.read_bytes(), _run(repo.root, "show", "HEAD:governance/signers.yml")]
+    made_up = {SIGNER, *yaml.safe_load((root / "governance" / "signers.yml").read_text(encoding="utf-8"))["signers"]}
+    people = {str(v).casefold().encode("utf-8") for text in listed for who, entry in (yaml.safe_load(text) or {}).get("signers", {}).items()
+              if who not in made_up for v in (who, entry.get("name"), entry.get("email")) if v}
+    for path in sorted(p for p in root.rglob("*") if p.is_file()):
+        data = path.read_bytes().decode("utf-8", errors="replace").casefold().encode("utf-8")
+        if any(p in data for p in people):
+            raise PracticeError(f"{path.relative_to(root).as_posix()} names a real signer, so the practice copy isn't opened")
+
+
+# ---------------------------------------------------------------- the examples
+
+def wish(entry: dict, today: dt.date):
+    """One planned decision, as a person would type it. days: how long an exception runs, from today."""
+    from . import lineage_signing
+    until = (today + dt.timedelta(days=entry["days"])).isoformat() if entry.get("days") is not None else entry.get("until", "")
+    return lineage_signing.Wish(entry["kind"], entry["place"], tuple(entry.get("sources", ())), entry["words"], entry.get("source_kind", ""),
+                                entry.get("team", ""), until)
+
+
+def list_table(database: dict, name: str) -> None:
+    """As a made-up warehouse was when one of its tables was linked to this one: it was still there."""
+    schema, table = name.split(".")
+    database["objects"]["rows"].append([schema, table, "U"] + [None] * (len(database["objects"]["columns"]) - 3))
+
+
+def _examples(project: Project, planned: dict) -> list[dict]:
+    """Sign the planned decisions the way sign.py does. The last one's table is taken away again, so it needs review."""
+    answers = project.root / SALES_ANSWERS
+    kept = answers.read_bytes()
+    changed, stale = json.loads(kept), planned["goes_stale"]
+    linked = stale["place"].split(".")
+    list_table(next(d for d in changed["databases"].values() if any(row[:2] == linked for row in d["objects"]["rows"])), *stale["sources"])
+    answers.write_text(json.dumps(changed), encoding="utf-8")
+    try:
+        signed = [_sign(project, stale)]
+    finally:
+        answers.write_bytes(kept)
+    return signed + [_sign(project, entry) for entry in planned["accepted"]]
+
+
+def _sign(project: Project, entry: dict) -> dict:
+    from . import signing                                 # only here: nothing else in this file signs
+    from .lineage_decided import this_day
+    plan = signing.plan_decision(project, wish(entry, this_day()), SIGNER)
+    if not plan.ok:
+        raise PracticeError(f"the example {entry['id']} couldn't be signed: "
+                            + "; ".join([*plan.problems, *(p for c in plan.checks for p in (*c.problems, *c.not_checked))]))
+    written, = signing.commit(plan)
+    return written
+
+
+def _delete(root: Path) -> bool:
+    def again(remove, path, _):
+        with contextlib.suppress(OSError):
+            os.chmod(path, stat.S_IWRITE)
+            remove(path)
+    shutil.rmtree(root, onerror=again)
+    return not root.exists()

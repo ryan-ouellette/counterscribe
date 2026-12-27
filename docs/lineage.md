@@ -50,7 +50,11 @@ This writes `scans/lineage/view.html`. Open it in a browser. Add `--where MODEL`
 - **Zoom and move:** every map has **-**, **+**, **Fit** and **100%** (25% to 300%). Ctrl with the mouse wheel, or a trackpad pinch, zooms where
   you point, and dragging the background moves the map. With the map selected, `+`, `-` and `0` (fit) and the arrow keys work too. The
   plain wheel still scrolls the page, and each map keeps its own zoom.
-- **"What built it?"** is asked about the warehouse table each branch stops at or starts from: built by a dbt model, a view, written by
+- **At risk and accepted risk look different without color.** At risk has square corners, a thick line and a warning triangle. Accepted risk has
+  round ends, a double line, a clock and its date. A box that stands for several shows the first date to end.
+- **"What built it?"** is asked about each place that has a gap; about a good branch only when no branch is bad. For a web address, a file or a
+  place Countersign can't follow, it asks whether a system records what loads it, whether it's declared in settings, whether an owner explained it
+  and whether its gap was accepted. For a warehouse table it asks: built by a dbt model, a view, written by
   recorded SQL, loaded from files and, for Snowflake, from a share. It says No only where Countersign looked. SQL Server never records
   what writes a table, so that answer is always "Not checked" there, and so is most of it for a warehouse with no reader.
 - **A possible builder** is only words, on the gap box and under "What built it?", with how many procedures were read. It is never a box or a line.

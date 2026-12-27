@@ -84,7 +84,7 @@ class TableView:
     detail: str
     query: str
     branches: list[list[tuple[str, str, str]]] = field(default_factory=list)      # (name, what it is, look), upstream first
-    asked: list[tuple[str, list[tuple[str, str, str]]]] = field(default_factory=list)      # what built it? Where a branch stops comes first
+    asked: list[tuple[str, list[tuple[str, str, str]]]] = field(default_factory=list)      # what built it? The places that have a gap; the others only when none has
     maybe: dict[str, str] = field(default_factory=dict)  # one of those names -> what could fill it: a note, never evidence
     picture: Picture | None = None
     good: int = 0                                        # branches that end well
@@ -186,6 +186,10 @@ class Story:
 
 def plural(n: int, what: str) -> str:
     return f"{n} {what}{'' if n == 1 else 's'}"
+
+
+def _until(day: str) -> str:
+    return f"accepted until {ld.day_words(day)}"
 
 
 def _listed(names: list[str], most: int = 2) -> str:
@@ -321,7 +325,7 @@ class _Maker:
                         if b in self.rows:
                             spoiled.append(self.rows[b].accepted_until)
             if spoiled and all(spoiled):
-                box.mark = f"accepted until {ld.day_words(min(spoiled))}"
+                box.mark = _until(min(spoiled))
 
     # ---- the pictures
     def model(self, name: str, rows: list[Row]) -> Picture:
@@ -396,15 +400,22 @@ class _Maker:
         for a, b in found:                               # nearest first
             if a in at_risk:
                 at_risk.add(b)
-        accepted = {k for k in at_risk - set(tables) if self.all_accepted(k)}
-        at_risk -= accepted
+        accepted = {k: until for k in at_risk - set(tables) if (until := self.all_accepted(k))}
+        at_risk -= set(accepted)
         p.down = {instead.get(k, k) for k in p.down}
-        for look, those in (("accepted", accepted), ("risk", at_risk)):          # a box for several things shows the worst
-            for k in sorted(those & set(instead)):
-                p.boxes[instead[k]].look = look
+        for more in sorted(set(instead.values())):       # a box for several things shows the worst, and the first date to run out
+            rest = {k for k, m in instead.items() if m == more}
+            if rest & at_risk:
+                p.boxes[more].look = "risk"
+            elif rest & set(accepted):
+                p.boxes[more].look, p.boxes[more].mark = "accepted", _until(min(accepted[k] for k in rest & set(accepted)))
         for k in p.down:
             if k in self.g.nodes:
                 self.add(p, k, "risk" if k in at_risk else "accepted" if k in accepted else "used")
+                if k in accepted:
+                    p.boxes[k].mark = _until(accepted[k])
+                elif k in at_risk and p.boxes[k].status:  # it shows its status where the others say "at risk"
+                    p.boxes[k].mark = "at risk"
         for a, b in found:
             a, b = instead.get(a, a), instead.get(b, b)
             if a != b:
@@ -413,10 +424,11 @@ class _Maker:
     def bad(self, table: str) -> bool:
         return self.rows[table].status != rules.PASSED or self.rows[table].personal
 
-    def all_accepted(self, key: str) -> bool:
-        """Whether an owner accepted every bad table something uses, also the ones that aren't in the picture."""
+    def all_accepted(self, key: str) -> str:
+        """Until when an owner accepted every bad table something uses, also the ones that aren't in the picture: the first day to run
+        out. Nothing when one of them isn't accepted."""
         if key in self.rows:
-            return bool(self.rows[key].accepted_until)
+            return self.rows[key].accepted_until
         waiting, seen, found = [key], {key}, []
         while waiting:
             for up in self.up.get(waiting.pop(), ()):
@@ -425,7 +437,7 @@ class _Maker:
                 elif up not in seen and self.g.nodes[up].kind in DOWNSTREAM and self.g.nodes[up].kind != MODEL:
                     seen.add(up)
                     waiting.append(up)
-        return bool(found) and all(found)
+        return min(found) if found and all(found) else ""
 
     def known_users(self, key: str) -> set[str]:
         p = Picture("", {key: self.box(key)}, zero={key})
@@ -546,7 +558,30 @@ def _users_words(users: dict[str, int]) -> str:
     return " and ".join([", ".join(parts[:-1]), parts[-1]] if len(parts) > 1 else parts)
 
 
-def _table(maker: _Maker, table_id: str, row: Row, usage: Usage | None, looked: dict) -> TableView:
+def _asked_of(maker: _Maker, row: Row, way: list[Box], unseen: str | None) -> list[tuple[str, str, str]]:
+    """The same kind of answers for a place no warehouse table's questions fit: a web address, a file, or a step that couldn't be
+    followed. unseen: why the signed decisions couldn't be looked up."""
+    key = (way[1] if len(way) > 1 else way[0]).key
+    node = maker.g.nodes[key]
+    end = next((e for e in node.ends if e.reason == way[0].full and e.state in (BROKEN_END, UNKNOWN_END)), None) or \
+        next((e for e in node.ends if e.state in (BROKEN_END, UNKNOWN_END)), None)
+    gap = end.gap if end else ""
+    accepted = ("Has its gap been accepted?", *(("Yes", f"until {ld.day_words(row.accepted_until)}") if row.accepted_until else
+                                                ("Not checked", unseen) if unseen else ("No", "no exception counts for this table")))
+    if node.personal or gap == "personal":
+        return [("Is it a shared place?", "No", "a personal location can't be linked, explained or declared"), accepted]
+    if gap not in ("web", "file"):
+        reason = end.reason if end else way[0].full or way[0].sub
+        return [("Could it be followed?", "Not checked" if way[0].look == "unknown" else "No", reason), accepted]
+    signed = next((f for f in row.decisions if f.kind in ld.GAP_KINDS and ld.about(f.item) == key), None)
+    return [("Does a system record what loads it?", "Not checked", f"a {'web address' if gap == 'web' else 'file'} has no load history Countersign can read"),
+            ("Is it declared in settings?", "No", "nothing under lineage.declared_sources matches it"),
+            ("Has an owner explained it?", *(("Not checked", unseen) if unseen else
+                                             ("No", f"what was signed doesn't count now: {signed.state}") if signed else
+                                             ("No", "nobody signed how it is loaded"))), accepted]
+
+
+def _table(maker: _Maker, table_id: str, row: Row, usage: Usage | None, looked: dict, unseen: str | None = None) -> TableView:
     reason = (row.reasons or row.notes or [""])[0]
     if row.key is None:
         return TableView(table_id, row, "Couldn't be read", reason, "Not known",
@@ -565,11 +600,15 @@ def _table(maker: _Maker, table_id: str, row: Row, usage: Usage | None, looked: 
                      "Native SQL" if row.native else "Typed in or generated" if typed else
                      "Formula (DAX)" if readers == {"formula"} else "Power Query",
                      [[(b.lines[0], b.sub or "Power BI table", b.look) for b in w] for w in ways], picture=fold(p), good=len(ways) - len(bad))
-    stops = [w[1] if len(w) > 1 else w[0] for w in bad]
-    found = [b for w in ways if w not in bad for b in [next((b for b in w if b.key in looked), None)] if b is not None]
-    for at in {b.key: b for b in stops + found if b.key in looked}.values():
+    # the places that have the gap, whatever kind they are; a branch that ends well only when no branch is bad
+    stops = [(w[1] if len(w) > 1 else w[0], w) for w in bad]
+    found = [(b, w) for w in ways if not bad for b in [next((b for b in w if b.key in looked), None)] if b is not None]
+    first: dict[str, tuple[Box, list[Box]]] = {}
+    for at, way in stops + found:
+        first.setdefault(at.key, (at, way))
+    for at, way in first.values():
         name = at.lines[0] if at.lines[0] not in [n for n, _ in view.asked] else maker.g.nodes[at.key].label
-        view.asked.append((name, looked[at.key]))
+        view.asked.append((name, looked[at.key] if at.key in looked else _asked_of(maker, row, way, unseen)))
         if at.key in maker.possible:
             view.maybe[name] = maker.possible[at.key].line
     exact = maker.known_users(row.key)
@@ -640,7 +679,7 @@ def build(report: LineageReport, only: str | None = None) -> View:
     models, drawn = [], 0
     for n, ((scanned, key, name), rows) in enumerate(groups.items()):
         usage = report.usage.get(key if scanned else f"pbi:{key}")
-        tables = [_table(maker, i, r, usage, looked) for i, r in rows]
+        tables = [_table(maker, i, r, usage, looked, report.decisions.problem) for i, r in rows]
         for t in tables:
             if t.picture is not None:
                 drawn += 1

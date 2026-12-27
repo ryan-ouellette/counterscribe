@@ -48,6 +48,7 @@ PAIRS = [(text, fill) for _, text, fill in LOOKS.values()] + [
     ("text", "paleslate"), ("text", "paleclay"), ("darkclay", "white"), ("brick", "white"), ("darksage", "white"),
     ("amber", "white"), ("slate", "white"), ("darkteal", "white")]
 # each icon in a 12 by 12 square
+RISK_ICONS = {"risk": "M6 1.4 11.2 10.6H.8ZM6 4.8V7.2M6 8.9V9", "accepted": "M6 .9a5.1 5.1 0 1 0 .01 0M6 3.2V6.2L8 7.4"}
 ICONS = {TRACED: "M2.5 6.5 5 9 9.5 3.5", PARTLY: "M2.5 9.5 9.5 2.5", DECLARED: "M1.5 7q2.25-4 4.5-1t4.5-1", BROKEN: "M3 3 9 9M9 3 3 9",
          NO_SOURCE: "M2.5 6H9.5", COULDNT: "M4 4.4a2 2 0 1 1 2.8 1.8Q6 6.6 6 7.6M6 9.6V9.7"}
 WORDS = {TRACED: "to a recorded original source", PARTLY: "one branch ends badly", DECLARED: "a source somebody declared",
@@ -91,12 +92,19 @@ SVG_CSS = Template(f"""
 # What a signed decision adds. Apart, so a picture without one keeps the bytes it had
 DECIDED_CSS = Template("""
 .lin .k{font-size:11.5px;font-weight:600;fill:$text}
-.lin .accepted rect{stroke:$amber;stroke-width:2}
 .lin .e.dotted{stroke:$teal;stroke-width:2.6;stroke-linecap:round;stroke-dasharray:.1 6}
 .lin .a.dotted{fill:$teal}
 """).substitute(PALETTE)
 
-PAGE_CSS = SVG_CSS + DECIDED_CSS + Template(f"""
+# At risk or accepted: they differ by shape and icon, not only by color. Only the page draws these, so the committed picture keeps its bytes
+RISK_CSS = Template("""
+.lin .risk>rect{stroke:$clay;stroke-width:3}
+.lin .accepted>rect{stroke:$amber;stroke-width:1.4}
+.lin .risk>.i{stroke:$darkclay}
+.lin .accepted>.i{stroke:$amber}
+""").substitute(PALETTE)
+
+PAGE_CSS = SVG_CSS + DECIDED_CSS + RISK_CSS + Template(f"""
 *{{box-sizing:border-box}}
 [hidden]{{display:none!important}}
 body{{margin:0;background:$panel;color:$text;font:15px/1.45 {FONT}}}
@@ -164,6 +172,8 @@ td button{{border:0;background:none;padding:0;font-weight:600;text-align:left;co
 .card h3:first-child{{margin-top:0}}
 .owner{{margin-top:16px}}
 .card .owner:first-child{{margin-top:0}}
+.apart{{margin-top:10px}}
+.apart summary{{cursor:pointer;color:$teal;font-weight:600;margin-bottom:6px}}
 .todo{{white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit;margin:0 0 10px}}
 ul{{margin:4px 0;padding-left:20px}}
 .legend{{display:flex;flex-wrap:wrap;gap:8px 22px;margin:12px 2px;font-size:13px;color:$muted;align-items:center}}
@@ -371,6 +381,14 @@ def _icon(status: str, x: float = 0, y: float = 0) -> str:
     return f'<path class="i" transform="translate({x:g} {y:g})" d="{ICONS[status]}"/>'
 
 
+def _outline(look: str, x: float, y: float, wide: float, tall: float) -> str:
+    """At risk: square corners and one thick line. Accepted: round ends and a double line. Everything else: as it was."""
+    if look != "accepted":
+        return f'<rect x="{x}" y="{y}" width="{wide}" height="{tall}" rx="{0 if look == "risk" else 7}"/>'
+    round_ = min(18, tall / 2)
+    return "".join(f'<rect x="{x + i:g}" y="{y + i:g}" width="{wide - 2 * i:g}" height="{tall - 2 * i:g}" rx="{round_ - i:g}"/>' for i in (0, 3.5))
+
+
 def _pill(status: str, x: int, y: int) -> str:
     return (f'<g class="st-{LOOKS[status][0]}"><rect x="{x}" y="{y}" width="{PILL}" height="20" rx="10"/>{_icon(status, x + 6, y + 4)}'
             f'<text class="p" x="{x + 22}" y="{y + 14}">{esc(status)}</text></g>')
@@ -428,12 +446,12 @@ def _line(points: list[tuple[int, int]], look: str, down: bool = False) -> str:
 def _words(b: Box, aside: bool) -> tuple[list[str], list[str]]:
     """A box's name and the smaller words under it, wrapped to its width. The steps of a chain have an arrow between them."""
     room = BOX - 22
-    names = _wrap([f"{s} \u2192" for s in b.lines[:-1]] + b.lines[-1:], room, 12.5)
+    names = _wrap([f"{s} \u2192" for s in b.lines[:-1]] + b.lines[-1:], room - 18 * (b.look in RISK_ICONS), 12.5)       # room for its icon
     if b.native and not (b.status and not aside):
         return names, ["Native SQL"]
     if b.status and not aside:
         return names, []
-    return names, _wrap({"risk": "at risk: ", "accepted": "accepted risk: "}.get(b.look, "") + b.sub, room, 11.5) if b.sub else []
+    return names, _wrap(("at risk: " if b.look == "risk" else "") + b.sub, room, 11.5) if b.sub else []
 
 
 def _mark(b: Box, aside: bool) -> list[str]:
@@ -498,7 +516,9 @@ def picture(p: Picture) -> str:
         names, subs = words[k]
         link = f' data-open="{b.row}"' if b.row else ""
         out.append(f'<g class="{b.look}{" gap" if b.look in GAP_LOOKS else ""}"{link}><title>{esc(b.full or b.lines[0])}</title>'
-                   f'<rect x="{x}" y="{y}" width="{BOX}" height="{heights[k]}" rx="7"/>')
+                   + _outline(b.look, x, y, BOX, heights[k]))
+        if b.look in RISK_ICONS:
+            out.append(f'<path class="i" transform="translate({x + BOX - 22} {y + 9})" d="{RISK_ICONS[b.look]}"/>')
         out += [f'<text class="n" x="{x + 11}" y="{y + 19 + i * LINE_HEIGHT}">{esc(s)}</text>' for i, s in enumerate(names)]
         below = y + 17 + len(names) * LINE_HEIGHT
         out += [f'<text class="{"q" if b.native else "s"}" x="{x + 11}" y="{below + i * 14}">{esc(s)}</text>' for i, s in enumerate(subs)]
@@ -676,8 +696,10 @@ def _legend() -> str:
                     for look, words in LEGEND)
     gaps = "".join(f'<span><svg class="lin" width="30" height="16" aria-hidden="true"><g class="{look}"><rect x="1" y="1" width="28" '
                    f'height="14" rx="3"/></g></svg>{words}</span>' for look, words in
-                   (("broken", "gap in the chain"), ("none", "no source at all"), ("unknown", "couldn't be checked"), ("risk", "at risk"),
-                    ("accepted", "accepted risk, until a date")))
+                   (("broken", "gap in the chain"), ("none", "no source at all"), ("unknown", "couldn't be checked")))
+    gaps += "".join(f'<span><svg class="lin" width="48" height="22" aria-hidden="true"><g class="{look}">{_outline(look, 2, 2, 44, 18)}'
+                    f'<path class="i" transform="translate(18 5)" d="{RISK_ICONS[look]}"/></g></svg>{words}</span>' for look, words in
+                    (("risk", "at risk"), ("accepted", "accepted risk, until its date")))
     return f'<div class="legend">{lines}{gaps}<span><span class="sql">Native SQL</span> logic written inside the model</span></div>'
 
 
@@ -694,7 +716,9 @@ def _seen(usage: Usage | None) -> str:
 
 
 def _todo(row) -> str:
-    return "".join(f'<p class="todo">{esc(card)}</p>' for card in row.todo) or "<p>Nothing to do.</p>"
+    also = "".join(f'<p class="todo">{esc(card)}</p>' for card in row.in_settings)
+    return ("".join(f'<p class="todo">{esc(card)}</p>' for card in row.todo) or "<p>Nothing to do.</p>") + (
+        f'<details class="apart"><summary>Settings that would also do it</summary>{also}</details>' if also else "")
 
 
 SHORT_OWNER = {IN_CATALOG: "Set in catalog"}             # in a column, where the whole sentence would fill every row
@@ -890,14 +914,17 @@ def _table_page(m: ModelView, t: TableView) -> str:
             + "</div></div></section>")
 
 
-def page(view: View, public: bool = False) -> str:
-    """The whole file. public: every model in it is public, so the warning about sharing isn't needed."""
+def page(view: View, public: bool = False, banner: str = "") -> str:
+    """The whole file. public: every model in it is public, so the warning about sharing isn't needed. banner: a practice copy's, which is
+    all made up, so it takes that warning's place."""
     policy = (f"default-src 'none'; style-src '{_hash(PAGE_CSS)}'; script-src '{_hash(SCRIPT)}'; base-uri 'none'; form-action 'none'")
     models = [("all", "Every model")] + [(m.id, m.name + (" (Service)" if m.scanned else "")) for m in view.models]
     tables = "".join(f'<optgroup label="{esc(m.name + (" (Service)" if m.scanned else ""))}">' + _options([(t.id, t.row.table) for t in m.tables])
                      + "</optgroup>" for m in view.models)
     notes = "".join(f'<p class="notice">{esc(x)}</p>' for x in view.left_out)
-    if not public:
+    if banner:
+        notes = f'<p class="notice"><b>{esc(banner)}</b></p>' + notes
+    elif not public:
         notes = ('<p class="notice"><b>Before you share this file:</b> it can name your organization\'s tables, reports and systems. Git ignores '
                  "it, but it is one file and easy to email.</p>") + notes
     said = "".join(f'<p class="muted small">Note: {esc(n)}</p>' for n in view.notes)
