@@ -13,7 +13,7 @@
 .lin .l{font-weight:600}
 .lin .q{font-size:11.5px;font-weight:600;fill:#174c5a}
 .lin .p{font-size:12px;font-weight:600}
-.lin rect{fill:#ffffff;stroke:#e2dfd8;stroke-width:1.2}
+.lin rect{fill:#ffffff;stroke:#a9b4b6;stroke-width:1.2}
 .lin .table rect{stroke:#174c5a;stroke-width:1.8}
 .lin .focus rect{fill:#e4f1f4;stroke:#174c5a;stroke-width:2.4}
 .lin .risk rect{stroke:#8a4b12;stroke-width:2}

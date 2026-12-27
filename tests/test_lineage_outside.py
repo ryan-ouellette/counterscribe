@@ -191,7 +191,7 @@ class Questions(Base):
         self.assertEqual(answers(tables=["dbo.T"], writes=[("dbo.T", None)]), ["No", "No", "Yes", "No", "No"])
         self.assertIn("nothing says from where", self.asked()["Written by recorded SQL?"][1])
         self.assertEqual(answers(tables=["dbo.T"], writes=[("dbo.T", fw.USER, "Stage")])[3], "Yes")
-        self.assertEqual(self.asked()["Loaded from files?"][1], "stage a personal location")
+        self.assertEqual(self.asked()["Loaded from files?"][1], "a stage in a personal location")
 
     def test_a_share_and_answers_that_are_missing(self):
         self.snow(fw.account(["SHARED.dbo.T"]), {"T": fw.sf("T", database="SHARED")})

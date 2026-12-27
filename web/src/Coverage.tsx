@@ -1,43 +1,41 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ask, isStopped, words, type List, type Model, type Models, type Table } from './api'
+import { asProblem, isStopped, read, type List, type Model, type Models, type Problem, type Table } from './api'
 import { ACCEPTED_ICON, FILTERS } from './generated/core'
-import { Failed, Icon, plural, Status, when } from './parts'
+import { toMap, toTable } from './go'
+import { Failed, Icon, plural, Status, Title, upper, Working } from './parts'
 
 const FILTER_WORDS: Record<string, string> = { all: 'All', attention: 'Needs attention', accepted: 'Accepted as an exception' }
 
-export function Coverage() {
+/** What Coverage was asked to show. It is kept in memory only: a search text can be a name, so it never goes in the address. */
+export interface Wanted { model: string; status: string; text: string }
+export const EVERYTHING: Wanted = { model: '', status: 'all', text: '' }
+
+export function Coverage({ wanted, setWanted }: { wanted: Wanted; setWanted: (w: Wanted) => void }) {
   const [models, setModels] = useState<Models>()
-  const [problem, setProblem] = useState('')
-  const [picked, setPicked] = useState('')
-  const [status, setStatus] = useState('all')
-  const [text, setText] = useState('')
-  const heading = useRef<HTMLHeadingElement>(null)
+  const [problem, setProblem] = useState<Problem>()
+  const { status, text } = wanted
   const find = useRef<HTMLInputElement>(null)
 
   // again: work lineage out now. Without it, the numbers of the newest reading.
   const load = useCallback((again: boolean, signal?: AbortSignal) => {
     setModels(undefined) // old numbers never stay up as if they were current
-    setProblem('')
-    ask<Models>('/api/lineage/models', again ? { again: 'true' } : {}, signal).then(setModels, (e) => isStopped(e) || setProblem(words(e)))
+    setProblem(undefined)
+    read<Models>('/api/lineage/models', {}, again, signal).then(setModels, (e) => isStopped(e) || setProblem(asProblem(e)))
   }, [])
   useEffect(() => {
     const stop = new AbortController()
-    load(true, stop.signal)
+    load(false, stop.signal)
     return () => stop.abort()
   }, [load])
-  // the button that was pressed goes away, so the keyboard's place moves to the heading
-  const readAgain = () => { heading.current?.focus(); load(true) }
+  const readAgain = () => load(true)
   const otherReading = useCallback(() => load(false), [load])
 
-  const model = models?.items.find((m) => m.id === picked) ?? models?.items[0]
+  const model = models?.items.find((m) => m.id === wanted.model) ?? models?.items[0]
   return (
     <>
-      <div className="title">
-        <h1 ref={heading} tabIndex={-1}>Coverage</h1>
-        {models && <p className="muted">{when(models.read_at)} <button type="button" className="quiet" onClick={readAgain}>Read again</button></p>}
-      </div>
+      <Title page="Coverage" readAt={models?.read_at} readAgain={readAgain}>Coverage</Title>
       <p className="muted">Where each Power BI table's data comes from, and where the trail stops.</p>
-      <p role="status" className={models || problem ? 'unseen' : 'card'}>{models || problem ? '' : 'Working out lineage…'}</p>
+      <Working on={!models && !problem} />
       {problem && <Failed title="Lineage couldn't be worked out" problem={problem} again={readAgain} />}
       {models && !model && <p className="card">No models are set up for lineage. Add one under <code>model_source.folders</code>.</p>}
       {models && model && (
@@ -45,25 +43,25 @@ export function Coverage() {
           <form className="filters" onSubmit={(e) => e.preventDefault()}>
             <label>
               Model
-              <select value={model.id} onChange={(e) => setPicked(e.target.value)}>
+              <select value={model.id} onChange={(e) => setWanted({ ...wanted, model: e.target.value })}>
                 <Choices title="Model files" models={models.items.filter((m) => !m.scanned)} />
                 <Choices title="Scanned models (Service)" models={models.items.filter((m) => m.scanned)} />
               </select>
             </label>
             <label>
               Status
-              <select value={status} onChange={(e) => setStatus(e.target.value)}>
+              <select value={status} onChange={(e) => setWanted({ ...wanted, status: e.target.value })}>
                 {FILTERS.map((f) => <option key={f} value={f}>{FILTER_WORDS[f] ?? f}</option>)}
               </select>
             </label>
             <label>
               Find
-              <input ref={find} type="search" value={text} maxLength={200} autoComplete="off" onChange={(e) => setText(e.target.value)} />
+              <input ref={find} type="search" value={text} maxLength={200} autoComplete="off" onChange={(e) => setWanted({ ...wanted, text: e.target.value })} />
             </label>
           </form>
           <Summary model={model} scan={models.scan} />
-          <Tables key={models.read} model={model} read={models.read} status={status} text={text} otherReading={otherReading}
-            clear={() => { setStatus('all'); setText(''); find.current?.focus() }} />
+          <Tables key={models.read} model={model} at={models.read} status={status} text={text} otherReading={otherReading}
+            clear={() => { setWanted({ ...wanted, status: 'all', text: '' }); find.current?.focus() }} />
           {models.notes.map((note) => <p key={note} className="muted small">Note: {note}</p>)}
         </>
       )}
@@ -91,33 +89,34 @@ function Summary({ model, scan }: { model: Model; scan: string }) {
       </ul>
       {model.by_owner > 0 && <p className="small">{plural(model.by_owner, 'table')} passed because an owner declared the source.</p>}
       {model.accepted > 0 && <p className="small">An accepted table still counts as needing attention.</p>}
+      <p className="small"><a href={toMap(model.id)}>See its map</a></p>
     </section>
   )
 }
 
-interface Wanted { model: Model; read: string; status: string; text: string; otherReading: () => void; clear: () => void }
+interface Listed { model: Model; at: string; status: string; text: string; otherReading: () => void; clear: () => void }
 
-function Tables({ model, read, status, text, otherReading, clear }: Wanted) {
+function Tables({ model, at, status, text, otherReading, clear }: Listed) {
   const [list, setList] = useState<List<Table>>()
-  const [problem, setProblem] = useState('')
+  const [problem, setProblem] = useState<Problem>()
   const [tries, setTries] = useState(0)
 
   const get = useCallback((start: number, signal?: AbortSignal) =>
-    ask<List<Table>>('/api/lineage/tables', { model: model.id, status, text, start: String(start) }, signal), [model.id, status, text])
+    read<List<Table>>('/api/lineage/tables', { model: model.id, status, text, start: String(start) }, false, signal), [model.id, status, text])
 
   useEffect(() => {
     const stop = new AbortController()
-    setProblem('')
+    setProblem(undefined)
     // a short wait, so typing a word asks once
     const wait = setTimeout(() => get(0, stop.signal).then(
-      (found) => (found.read === read ? setList(found) : otherReading()),
-      (e) => { if (!isStopped(e)) { setList(undefined); setProblem(words(e)) } }), text ? 200 : 0)
+      (found) => (found.read === at ? setList(found) : otherReading()),
+      (e) => { if (!isStopped(e)) { setList(undefined); setProblem(asProblem(e)) } }), text ? 200 : 0)
     return () => { clearTimeout(wait); stop.abort() }
-  }, [get, read, text, tries, otherReading])
+  }, [get, at, text, tries, otherReading])
 
   const more = () => get(list!.next!).then(
-    (found) => (found.read === read ? setList({ ...found, items: [...list!.items, ...found.items] }) : otherReading()),
-    (e) => { setList(undefined); setProblem(words(e)) })
+    (found) => (found.read === at ? setList({ ...found, items: [...list!.items, ...found.items] }) : otherReading()),
+    (e) => { setList(undefined); setProblem(asProblem(e)) })
 
   if (problem) return <Failed title="The tables couldn't be listed" problem={problem} again={() => setTries(tries + 1)} />
   return (
@@ -142,17 +141,17 @@ function TableRow({ t }: { t: Table }) {
   const accepted = t.attention && t.decision
   return (
     <tr role="row">
-      <th role="rowheader" scope="row">{t.table}</th>
+      <th role="rowheader" scope="row"><a href={toTable(t.id)}>{t.table}</a></th>
       <td role="cell" data-head="Status"><Status status={t.status} /></td>
       <td role="cell" data-head="Stops at">
         {t.stops_at.map((s) => <span key={s} className="place">{s}</span>)}
         {t.comes_from && <span className="muted">Doesn't stop. Comes from {t.comes_from}</span>}
-        <small>{t.status === "Couldn't check" ? `Couldn't check: ${t.reason}` : t.reason}</small>
+        <small>{t.status === "Couldn't check" ? `Couldn't check: ${t.reason}` : upper(t.reason)}</small>
       </td>
       <td role="cell" data-head="Owner">{t.owner}</td>
       <td role="cell" data-head="Decision">
-        {t.decision && <span className="decision">{accepted && <Icon path={ACCEPTED_ICON} />}{t.decision[0]!.toUpperCase() + t.decision.slice(1)}</span>}
-        {t.not_counted.map((n) => <span key={n} className="decision">{n[0]!.toUpperCase() + n.slice(1)}</span>)}
+        {t.decision && <span className="decision">{accepted && <Icon path={ACCEPTED_ICON} />}{upper(t.decision)}</span>}
+        {t.not_counted.map((n) => <span key={n} className="decision">{upper(n)}</span>)}
         {!t.decision && !t.not_counted.length && <span className="muted">None</span>}
       </td>
     </tr>

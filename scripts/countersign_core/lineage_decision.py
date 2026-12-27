@@ -36,6 +36,7 @@ CANT_CHECK = "can't be checked now"
 ENDED = "ended"
 NOT_NEEDED = "no longer needed"
 STATES = (NEEDS_REVIEW, CANT_CHECK, ENDED, NOT_NEEDED, IN_USE)          # the ones to look at first, first
+WITHDRAWN = "withdrawn"                              # taken back: no decision any more, only shown on the Decisions screen
 CONFIRM = "please confirm this is still true"
 
 

@@ -1,3 +1,5 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+
 // The service's answers, and the one way to ask for them. What a status means and what may be done is decided there, never here.
 
 export interface Session {
@@ -32,18 +34,104 @@ export interface Table {
   not_counted: string[]
 }
 
-export interface List<Item> {
+/** One piece of a drawn map: where it goes is worked out in Python (lineage_scene.py). */
+export type Part =
+  | { is: 'words'; look: string; x: number; y: number; text: string }
+  | { is: 'rect'; x: number; y: number; wide: number; tall: number; round: number }
+  | { is: 'icon'; x: number; y: number; path: string }
+  | { is: 'line'; look: string; path: string; head: string }
+  | { is: 'group'; look: string; title: string; opens: string; says: string; parts: Part[] }
+
+export interface Scene { title: string; width: number; height: number; parts: Part[] }
+
+export interface Box {
+  name: string
+  what: string
+  native: boolean
+  status: string
+  gap: boolean
+  risk: string
+  mark: string
+  opens: string
+  fed_by: string[]
+}
+
+export interface Drawn { scene: Scene; columns: { heading: string; boxes: Box[] }[]; empty: boolean }
+
+/** Which reading an answer is from. Every answer about lineage has it. */
+export interface Read { read: string; read_at: string; decisions: number | null }
+
+export interface MapAnswer extends Read {
+  choices: { id: string; group: string; name: string }[]
+  id: string
+  name: string
+  picture: Drawn | null
+  unread: string
+}
+
+export interface Decision {
+  id: string
+  kind: string
+  about: string
+  filled_from: string[]
+  words: string
+  source_kind: string
+  team: string
+  state: string
+  counts: boolean
+  role: string
+  signed_on: string
+  until: string
+  times: number
+  remarks: string[]
+  tables: { id: string; name: string; model: string }[]
+  withdraw: string[] | null
+  again: string[] | null
+}
+
+export interface TablePage extends Table, Read {
+  model: string
+  model_id: string
+  picture: Drawn | null
+  unread: string
+  why: string[]
+  sources: string[]
+  remarks: string[]
+  matters: string
+  uses: { words: string; items: string[] }[]
+  todo: string[]
+  in_settings: string[]
+  built: { name: string; maybe: string; answers: { question: string; answer: string; why: string }[] }[]
+  signed: Decision[]
+  nobody: string
+  cant_accept: string
+  actions: { name: string; why_not: string[] }[]
+}
+
+export interface DecisionsAnswer extends Read {
+  groups: { name: string; means: string; items: Decision[] }[]
+  nobody: string
+  problem: string
+}
+
+export interface List<Item> extends Read {
   items: Item[]
   total: number
   next: number | null
-  read: string
-  read_at: string
 }
 
 export type Models = List<Model> & { scan: string; notes: string[] }
 
 /** What went wrong, in words for a person. */
-export class Problem extends Error {}
+export class Problem extends Error {
+  details: string
+  gone: boolean
+  constructor(words: string, details = '', gone = false) {
+    super(words)
+    this.details = details
+    this.gone = gone
+  }
+}
 
 export async function ask<Answer>(path: string, values: Record<string, string> = {}, signal?: AbortSignal): Promise<Answer> {
   const query = new URLSearchParams(values).toString()
@@ -55,9 +143,41 @@ export async function ask<Answer>(path: string, values: Record<string, string> =
     throw new Problem("The app isn't answering. Check that it is still running in the window you started it from.")
   }
   const body = await answer.json().catch(() => null)
-  if (!answer.ok || body === null) throw new Problem(body?.problem ?? 'The app gave an answer that can’t be read.')
+  if (!answer.ok || body === null) throw new Problem(body?.problem ?? 'The app gave an answer that can’t be read.', body?.details, answer.status === 404)
   return body as Answer
 }
 
 export const isStopped = (e: unknown) => e instanceof DOMException && e.name === 'AbortError'
-export const words = (e: unknown) => (e instanceof Problem ? e.message : 'Something went wrong on this page.')
+export const asProblem = (e: unknown) => (e instanceof Problem ? e : new Problem('Something went wrong on this page.'))
+
+let first = true
+let hear: (found: Read) => void = () => {}
+/** Who is told about every reading: the menu, which shows how many decisions there are. */
+export const whenRead = (tell: typeof hear) => { hear = tell }
+
+/** Ask about lineage. The first time after the app opens, or with again, it is worked out now; after that, every screen shows the same reading. */
+export async function read<Answer extends Read>(path: string, values: Record<string, string> = {}, again = false, signal?: AbortSignal): Promise<Answer> {
+  const answer = await ask<Answer>(path, again || first ? { ...values, again: 'true' } : values, signal)
+  first = false
+  hear(answer)
+  return answer
+}
+
+/** One answer for a screen. before: the last one, for what may stay up while the next is worked out (a heading, the choices), never results. */
+export function useRead<Answer extends Read>(path: string, which = '') {
+  const [answer, setAnswer] = useState<Answer>()
+  const [before, setBefore] = useState<Answer>()
+  const [problem, setProblem] = useState<Problem>()
+  const [again, setAgain] = useState(0)
+  const done = useRef(0)
+  useEffect(() => {
+    const stop = new AbortController()
+    setAnswer(undefined)
+    setProblem(undefined)
+    read<Answer>(path, which ? { which } : {}, again !== done.current, stop.signal).then(
+      (found) => { done.current = again; setAnswer(found); setBefore(found) },
+      (e) => isStopped(e) || setProblem(asProblem(e)))
+    return () => stop.abort()
+  }, [path, which, again])
+  return { answer, before, problem, readAgain: useCallback(() => setAgain((n) => n + 1), []) }
+}

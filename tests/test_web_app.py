@@ -11,22 +11,25 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
 import yaml
 
+from tests import fake_decisions
 from tests.fake_decisions import put
 from tests.support import ROOT, demo_copy
 from tests.test_practice import not_a_test_run
 from tests.web_server import build_web, changed, service, serving
 
-from countersign_core import lineage_draw, lineage_rules, lineage_screens, lineage_view, practice, product, settings, settings_edit, web_rules
+from countersign_core import lineage_decision as ld, lineage_draw, lineage_rules, lineage_screens, lineage_signing, lineage_view, practice, product, settings, settings_edit, web_rules
 from countersign_core.identity import GitIdentity
 from countersign_core.project import Project
 
 PAGES = {"index.html": b"<p>page</p>", "assets/a.js": b"1"}
-CALLS = ("/api/session", "/api/lineage/models")
+CALLS = ("/api/session", "/api/lineage/models", "/api/lineage/map", "/api/lineage/decisions")
+NOT_BUILT = "Signing on this screen is not built yet."
 
 
 class Service(unittest.TestCase):
@@ -109,7 +112,7 @@ class Service(unittest.TestCase):
 
     def test_a_personal_location_is_never_named(self):
         row, = self.tables("Contoso Stores", text="staff uploads")["items"]
-        self.assertEqual((row["personal"], row["stops_at"]), (True, ["a personal location"]))
+        self.assertEqual((row["personal"], row["stops_at"]), (True, ["A personal location"]))
 
     def test_no_answer_names_who_signed_or_holds_an_address(self):
         text = json.dumps([self.app.json("/api/lineage/models")] + [self.tables(m["name"]) for m in self.app.json("/api/lineage/models")["items"]])
@@ -123,6 +126,125 @@ class Service(unittest.TestCase):
             self.assertRegex(found, r"^[0-9a-f]{12}$")
         self.app.json("/api/lineage/models", again="true")
         self.assertEqual(self.tables("Contoso Stores")["items"], rows)
+
+    def test_files_from_a_person_s_stage_are_said_in_plain_words(self):
+        answers = {a["question"]: a for b in self.table("Contoso Stores", "Staff Uploads")["built"] for a in b["answers"]}
+        self.assertEqual((answers["Loaded from files?"]["answer"], answers["Loaded from files?"]["why"]), ("Yes", "a stage in a personal location"))
+
+    # ---- one table
+
+    def table(self, model: str, name: str, app=None) -> dict:
+        which = next(r["id"] for r in self.tables(model)["items"] if r["table"] == name)
+        return (app or self.app).json(f"/api/lineage/tables/{which}")
+
+    def actions(self, model: str, name: str) -> list[str]:
+        return [" ".join(a["why_not"]) for a in self.table(model, name)["actions"]]
+
+    def test_a_table_says_what_coverage_says_and_more(self):
+        for model in ("Contoso Stores", "Contoso Supply", "Marketing Sandbox / Marketing Model"):
+            for row in self.tables(model)["items"]:
+                with self.subTest(row["table"]):
+                    page = self.app.json(f"/api/lineage/tables/{row['id']}")
+                    self.assertEqual({k: page[k] for k in row}, row)
+                    self.assertEqual(page["model"], model)
+                    self.assertTrue(page["picture"] or page["unread"])
+                    self.assertEqual([a["name"] for a in page["actions"]], ["Add the missing link", "Explain how it's loaded", "Accept as an exception"])
+
+    def test_every_action_has_a_reason_and_the_core_s_comes_first(self):
+        link, load, accept = self.actions("Contoso Stores", "Staff Uploads")
+        self.assertIn("Not available: this is a personal location", link)
+        self.assertEqual((link, accept), (load, NOT_BUILT))
+        self.assertIn("so there is nothing to accept", self.actions("Contoso Stores", "Store Sales")[2])
+        self.assertEqual(self.actions("Contoso Supply", "Sales Customers"), [NOT_BUILT] * 3)
+
+    def test_a_table_that_couldn_t_be_checked_says_why_it_can_t_be_accepted_and_what_to_do(self):
+        for name in ("Old Promotions", "Postcodes"):
+            page = self.table("Contoso Stores", name)
+            self.assertIn("nobody can say what would be accepted", page["cant_accept"])
+            self.assertIn("To do says how", page["cant_accept"])
+            self.assertIn("lineage.declared_sources", page["todo"][0])
+        self.assertTrue(self.table("Contoso Stores", "Postcodes")["todo"][1].startswith("Or decide: "))      # the core lets it be explained
+        self.assertEqual(len(self.table("Contoso Stores", "Old Promotions")["todo"]), 1)                      # and not this one
+        self.assertEqual(self.table("Contoso Stores", "Staff Uploads")["cant_accept"], "")
+
+    def test_a_table_with_no_step_says_so_and_sends_nobody_to_to_do(self):
+        page = self.table("Marketing Sandbox / Marketing Model", "(the whole model)")
+        self.assertNotIn("To do", page["cant_accept"])
+        self.assertIn("There is no step for this one", page["todo"][0])
+
+    def test_the_real_project_gives_the_core_s_reason_first(self):
+        only_here = "Signing on this screen works in a practice copy only. Use sign.py, or wait for sign-in."
+        with serving(self.copy.project, pages=PAGES) as app:
+            pages = [self.table("Contoso Stores", n, app) for n in ("Staff Uploads", "Price List", "Old Promotions")]
+            decided = [d for g in app.json("/api/lineage/decisions")["groups"] for d in g["items"]]
+            here = [self.table("Contoso Stores", p["table"]) for p in pages]
+        for real, practice_copy in zip(pages, here):                     # the same reasons as a practice copy, but for what the core allows
+            for a, b in zip(real["actions"], practice_copy["actions"]):
+                self.assertEqual(a["why_not"], [only_here] if b["why_not"] == [NOT_BUILT] else b["why_not"])
+        link, load, accept = (a["why_not"] for a in pages[0]["actions"])
+        self.assertIn("Not available: this is a personal location", link[0])
+        self.assertEqual((link, accept), (load, [only_here]))
+        self.assertEqual([d["withdraw"] for d in decided] + [d["again"] for d in decided if d["again"] is not None], [[only_here]] * 5)
+
+    def test_when_nobody_can_sign_one_line_says_why(self):
+        with mock.patch("countersign_core.identity.GitSigners.current", return_value=GitIdentity("Somebody Else", "else@contoso.example")):
+            page, listed = self.table("Contoso Stores", "Price List"), self.app.json("/api/lineage/decisions")
+        for answer in (page, listed):
+            self.assertIn("does not match anyone listed", answer["nobody"])
+        self.assertEqual([a["why_not"] for a in page["actions"]], [[], [], []])
+        self.assertEqual(page["signed"][0]["withdraw"], [])
+
+    def test_an_accepted_table_shows_its_decision_and_keeps_failing(self):
+        page = self.table("Contoso Supply", "Supplier Scorecard")
+        one, = page["signed"]
+        self.assertEqual((one["kind"], one["role"], one["counts"], one["again"]), ("Exception", "Business Owner", True, None))
+        self.assertEqual((page["attention"], page["decision"]), (True, f"accepted until {one['until']}"))
+
+    # ---- maps
+
+    def test_every_map_can_be_opened_and_no_key_leaves(self):
+        choices = self.app.json("/api/lineage/map")["choices"]
+        self.assertEqual({c["group"] for c in choices}, set(lineage_screens.GROUPS.values()))
+        self.assertEqual(len({c["id"] for c in choices}), len(choices))
+        tables = {r["id"] for m in self.app.json("/api/lineage/models")["items"] for r in self.tables(m["name"])["items"]}
+        opened = set()
+        for c in choices:
+            answer = self.app.json("/api/lineage/map", which=c["id"])
+            self.assertEqual((answer["id"], answer["name"]), (c["id"], c["name"]))
+            self.assertTrue(answer["picture"] or answer["unread"])
+            for key in ('"wh:', '"pbi:', '"svc:', '"gap:', '"personal:', '"key"'):
+                self.assertNotIn(key, json.dumps(answer))
+            if answer["picture"]:
+                drawn = {p["opens"] for p in answer["picture"]["scene"]["parts"] if p["is"] == "group" and p["opens"]}
+                self.assertEqual(drawn, {b["opens"] for col in answer["picture"]["columns"] for b in col["boxes"] if b["opens"]})
+                opened |= drawn
+        self.assertTrue(opened)
+        self.assertLessEqual(opened, tables)
+
+    def test_a_map_shows_what_is_at_risk_and_what_was_accepted(self):
+        def marks(model: str) -> set[tuple[str, str]]:
+            answer = self.app.json("/api/lineage/map", which=self.app.model(model)["id"])
+            return {(b["risk"], b["mark"].split(" until")[0]) for c in answer["picture"]["columns"] for b in c["boxes"] if b["risk"]}
+        self.assertEqual(marks("Contoso Sales"), {("risk", "at risk")})
+        self.assertEqual(marks("Contoso Supply"), {("accepted", "accepted")})
+
+    def test_a_model_that_couldn_t_be_read_has_its_reason_and_no_empty_map(self):
+        answer = self.app.json("/api/lineage/map", which=self.app.model("Marketing Sandbox / Marketing Model")["id"])
+        self.assertIsNone(answer["picture"])
+        self.assertIn("couldn't read", answer["unread"])
+
+    # ---- decisions
+
+    def test_the_decisions_are_grouped_with_what_to_look_at_first(self):
+        answer = self.app.json("/api/lineage/decisions")
+        self.assertEqual([(g["name"], len(g["items"])) for g in answer["groups"]], [("Needs review", 1), ("In use", 3)])
+        self.assertEqual(answer["decisions"], 4)
+        stale, = answer["groups"][0]["items"]
+        self.assertEqual((stale["again"], stale["withdraw"]), ([NOT_BUILT], [NOT_BUILT]))
+        self.assertEqual([t["name"] for t in stale["tables"]], ["Customers", "Sales Customers"])
+        for one in answer["groups"][1]["items"]:
+            self.assertIsNone(one["again"])
+            self.assertTrue(one["tables"])
 
     # ---- one reading, and when it can't be made
 
@@ -138,7 +260,10 @@ class Service(unittest.TestCase):
         with changed(self.copy.project.settings, "lineage: [\n"):
             status, _, body = self.app.ask("/api/lineage/models", again="true")
             self.assertEqual(status, 503)
-            self.assertIn("organization.yml", json.loads(body)["problem"])
+            self.assertEqual(json.loads(body), {"problem": "governance/organization.yml can't be read. Look at line 2. Nothing that uses it will start until it is fixed.",
+                                                "details": "expected the node content, but found '<stream end>'"})
+            for path in ("/api/lineage/map", "/api/lineage/decisions", "/api/lineage/tables/0"):
+                self.assertEqual(self.app.ask(path)[0], 503)
             self.assertEqual(self.app.ask("/api/lineage/tables", model=model)[0], 503)
         self.assertEqual(self.app.model("Contoso Stores")["tables"], 8)
 
@@ -175,6 +300,8 @@ class Service(unittest.TestCase):
         for path, values, want in (("/api/lineage/tables", {"model": "planted"}, 404), ("/api/lineage/tables", {}, 400),
                                    ("/api/lineage/tables", {"model": self.app.model("Contoso Stores")["id"], "status": "planted"}, 404),
                                    ("/api/lineage/tables", {"model": "planted" * 20}, 400), ("/api/lineage/tables", {"model": "a", "start": "planted"}, 400),
+                                   ("/api/lineage/tables/planted", {}, 404), ("/api/lineage/tables/" + "planted" * 20, {}, 400),
+                                   ("/api/lineage/map", {"which": "planted"}, 404), ("/api/lineage/map", {"which": "planted" * 20}, 400),
                                    ("/planted", {}, 404), ("/api/planted", {}, 404), ("/docs", {}, 404), ("/openapi.json", {}, 404), ("/redoc", {}, 404),
                                    ("/../governance/signers.yml", {}, 404), ("/assets/..%2f..%2fpackage.json", {}, 404), ("/build.json", {}, 404)):
             with self.subTest(path=path, values=values):
@@ -199,7 +326,38 @@ class Service(unittest.TestCase):
         before = files()
         self.app.json("/api/lineage/models", again="true")
         self.tables("Contoso Stores")
+        self.table("Contoso Stores", "Price List")
+        self.app.json("/api/lineage/map")
+        self.app.json("/api/lineage/decisions")
         self.assertEqual(files(), before)
+
+
+class DecisionGroups(unittest.TestCase):
+    """Every group, in a temporary project whose decisions the made-up people sign and take back."""
+
+    def test_each_state_has_its_group_and_a_withdrawn_one_can_t_be_withdrawn(self):
+        with mock.patch.dict("os.environ", {"CI": "true"}):
+            project = fake_decisions.ready(Path(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))))
+            fake_decisions.sign(project, "price-list")
+            fake_decisions.sign(project, "scorecard", days=3)
+            state = lineage_signing.load(project)
+            view = lineage_view.build(state.report)
+            fact = {f.kind: f for f in state.report.decisions.found}
+            asked = lambda f: lineage_screens.Asked(["no"], None, lineage_signing.tables_of(state, f.item))  # noqa: E731
+            soon, link = fact[ld.EXCEPTION], fact[ld.LINK]
+            self.assertTrue(soon.ends_soon)
+            with mock.patch("countersign_core.identity.GitSigners.current", return_value=fake_decisions.WHO[fake_decisions.OWNER]):
+                self.assertEqual(lineage_signing.about_decision(state, soon), ("", ""))
+            found = [soon, replace(link, confirm=True), *(replace(link, item=f"lineagegap:{s}", state=s) for s in (ld.NEEDS_REVIEW, ld.CANT_CHECK, ld.ENDED, ld.NOT_NEEDED))]
+            answer = lineage_screens.decisions(view, ld.Facts(found=tuple(found)), [replace(link, item="lineagegap:w", state=ld.WITHDRAWN)], "", asked)
+        self.assertEqual([g["name"] for g in answer["groups"]], ["Needs review", "Ends soon", "Please confirm", "In use", "Couldn't be checked", "Ended", "No longer needed", "Withdrawn"])
+        self.assertEqual([len(g["items"]) for g in answer["groups"]], [1] * 8)
+        self.assertEqual([g["items"][0]["withdraw"] for g in answer["groups"]], [["no"]] * 7 + [None])
+
+    def test_when_no_decision_counts_the_screen_says_so(self):
+        view = lineage_view.View([], [], [], [], [], "", [], "")
+        answer = lineage_screens.decisions(view, ld.Facts("the ledger has a problem", 4), [], "", lambda f: None)
+        self.assertEqual((answer["groups"], answer["problem"]), ([], "the ledger has a problem. 4 signed decisions can't be shown, and none counts"))
 
 
 class Empty(unittest.TestCase):
@@ -375,6 +533,14 @@ class Rules(unittest.TestCase):
     def test_a_web_framework_elsewhere_and_the_ai_side_here_are_found(self):
         (self.root / "scripts" / "other.py").write_text("from fastapi import FastAPI\nimport uvicorn\n", encoding="utf-8")
         self.finds(web_rules.import_problems, "scripts/web_app/session.py", "import threading", "import ai_gateway\nimport threading", "other.py imports fastapi.*uvicorn.*AI side")
+
+    def test_text_that_would_become_page_or_code_is_found(self):
+        (self.root / "web" / "src").mkdir()
+        for text in ("<p dangerouslySetInnerHTML={{ __html: t.name }} />", "box.innerHTML = name", "new Function(name)", "<a href={t.name}>", '<a href="https://x.example">'):
+            with self.subTest(text):
+                (self.root / "web" / "src" / "a.tsx").write_text(text, encoding="utf-8")
+                self.assertTrue(web_rules.source_problems(self.root / "web"))
+        self.assertEqual(web_rules.source_problems(ROOT / "web"), [])
 
     def test_loose_versions_and_install_scripts_are_found(self):
         rule, package, lock, ci = web_rules.package_problems, "web/package.json", "web/package-lock.json", ".github/workflows/checks.yml"

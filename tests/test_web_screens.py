@@ -1,10 +1,11 @@
-"""The web app's screens in a real browser (web app, commit 2): the Edge or Chrome already on this computer, against a practice copy.
+"""The web app's screens in a real browser (web app, commits 2 and 3): the Edge or Chrome already on this computer, against a practice copy.
 
 These fail, never skip, when neither browser is there: a test that didn't run would look like one that passed. axe-core (pinned in
 web/package-lock.json) checks accessibility on every screen and state."""
 
 from __future__ import annotations
 
+import re
 import time
 import unittest
 
@@ -46,7 +47,7 @@ class Screens(unittest.TestCase):
         self.asked, self.trouble = [], []
 
     def page(self, size=LAPTOP, url: str = "", ready: bool = True):
-        page = self.browser.new_page(viewport=size, service_workers="block")
+        page = self.browser.new_page(viewport=size, service_workers="block", locale="en-US")
         self.addCleanup(page.close)
         page.set_default_timeout(20_000)
         page.add_init_script(path=AXE)
@@ -75,8 +76,9 @@ class Screens(unittest.TestCase):
 
     def test_coverage(self):
         page = self.page()
-        self.assertEqual(page.title(), product.NAME)
+        self.assertEqual(page.title(), f"Coverage | {product.NAME}")
         expect(page.get_by_text(practice.BANNER)).to_be_visible()
+        expect(page.get_by_text(re.compile(r"Read today at [1-9]\d?:\d\d [AP]M"))).to_be_visible()
         expect(page.locator(".name")).to_have_text(product.NAME)
         expect(page.locator(".motto")).to_have_text(product.MOTTO)
         expect(page.locator(".signer")).to_have_text("Signing as: Contoso Owner, Business Owner")
@@ -171,11 +173,11 @@ class Screens(unittest.TestCase):
     def test_the_keyboard_reaches_everything_in_order(self):
         page = self.page()
         order = []
-        for _ in range(6):
+        for _ in range(8):
             page.keyboard.press("Tab")
             order.append(page.evaluate("() => { const e = document.activeElement; return e.labels?.[0]?.firstChild.textContent.trim() || e.textContent }"))
             self.assertNotEqual(page.evaluate("() => getComputedStyle(document.activeElement).outlineStyle"), "none")
-        self.assertEqual(order, ["Skip to content", "Coverage", "Read again", "Model", "Status", "Find"])
+        self.assertEqual(order, ["Skip to content", "Coverage", "Map", "Decisions (4)", "Read again", "Model", "Status", "Find"])
         page.reload()
         page.get_by_role("table").wait_for()
         page.keyboard.press("Tab")
@@ -192,6 +194,171 @@ class Screens(unittest.TestCase):
     def test_no_screen_offers_to_sign(self):
         page = self.page()
         self.assertEqual([b for b in page.get_by_role("button").all_inner_texts() if b != "Read again"], [])
+
+    # ---- the other screens
+
+    def go(self, page, name: str) -> None:
+        page.locator("nav").get_by_role("link", name=name).click()
+        page.get_by_role("heading", level=1, name=name).wait_for()
+
+    def open_table(self, page, model: str, name: str) -> None:
+        self.pick(page, model)
+        page.get_by_role("link", name=name, exact=True).click()
+        page.get_by_role("heading", level=1, name=name).wait_for()
+
+    def show_map(self, page, name: str) -> None:
+        self.go(page, "Map")
+        page.locator(".filters select").select_option(label=name)
+        page.get_by_role("heading", level=2).filter(has_text=name).wait_for()
+
+    def test_coverage_to_a_table_and_back_keeps_what_was_asked(self):
+        page = self.page()
+        self.pick(page, "Contoso Stores")
+        page.get_by_label("Status").select_option("attention")
+        page.get_by_label("Find").fill("staff")
+        expect(page.get_by_role("rowheader")).to_have_count(1)
+        page.get_by_role("link", name="Staff Uploads").click()
+        heading = page.get_by_role("heading", level=1, name="Staff Uploads")
+        expect(heading).to_be_focused()
+        self.assertEqual(page.title(), f"Table | {product.NAME}")
+        self.assertRegex(page.url, r"#/table/[0-9a-f]{12}$")
+        page.go_back()
+        expect(page.get_by_role("rowheader")).to_have_count(1)
+        self.assertEqual((page.get_by_label("Status").input_value(), page.get_by_label("Find").input_value()), ("attention", "staff"))
+        expect(page.locator("#model")).to_contain_text("Contoso Stores")
+        expect(page.get_by_role("heading", level=1)).to_be_focused()
+        self.assertNotIn("staff", page.url.lower())
+
+    def test_a_table_s_actions_can_be_reached_say_why_and_do_nothing(self):
+        page = self.page()
+        self.open_table(page, "Contoso Stores", "Staff Uploads")
+        for name, why in (("Add the missing link", "personal location"), ("Explain how it's loaded", "personal location"), ("Accept as an exception", "not built yet")):
+            button = page.get_by_role("button", name=name)
+            expect(button).to_have_attribute("aria-disabled", "true")
+            expect(button).to_have_accessible_description(re.compile(why))
+            button.focus()
+            expect(button).to_be_focused()
+        before = len(self.asked)
+        page.keyboard.press("Enter")
+        self.assertEqual(len(self.asked), before)
+        self.accessible(page)
+        self.assertEqual(self.trouble, [])
+
+    def test_every_kind_of_table_page_is_accessible_and_offers_nothing_ready(self):
+        page = self.page()
+        for model, name, said in (("Contoso Supply", "Supplier Scorecard", "Accepted until"), ("Contoso Stores", "Old Promotions", "nobody can say what would be accepted"),
+                                  ("Marketing Sandbox / Marketing Model", "(the whole model)", "Couldn't check: ")):
+            with self.subTest(name):
+                self.open_table(page, model, name)
+                expect(page.locator("main")).to_contain_text(said)
+                self.accessible(page)
+                self.assertEqual(page.locator("button:not([aria-disabled])").filter(has_text=re.compile("link|loaded|Accept|Withdraw|Sign")).count(), 0)
+                self.go(page, "Coverage")
+                page.get_by_role("table").wait_for()
+
+    def test_a_table_that_is_gone(self):
+        page = self.page(url=f"{self.app.url}/#/table/0123456789ab", ready=False)
+        expect(page.get_by_role("alert")).to_contain_text("This table is no longer in the model.")
+        self.accessible(page)
+        page.get_by_role("link", name="Back to Coverage").click()
+        page.get_by_role("table").wait_for()
+
+    def test_the_map_as_a_picture_and_as_a_list_have_the_same_links(self):
+        page = self.page()
+        self.show_map(page, "Contoso Supply")
+        drawn = [a.get_attribute("href") for a in page.locator(".lin a").all()]
+        self.assertGreater(len(drawn), 7)
+        expect(page.get_by_role("link", name=re.compile("^Supplier Scorecard, Partly traced"))).to_have_count(1)
+        self.accessible(page)
+        page.get_by_role("button", name="List").click()
+        self.assertEqual([a.get_attribute("href") for a in page.locator(".columns a").all()], drawn)
+        expect(page.locator(".columns")).to_contain_text("Fed by:")
+        self.accessible(page)
+        page.get_by_role("link", name="Supplier Scorecard").click()
+        expect(page.get_by_role("heading", level=1, name="Supplier Scorecard")).to_be_focused()
+
+    def test_zoom_and_fit(self):
+        page = self.page()
+        self.show_map(page, "Contoso Supply")
+        drawing, frame = page.locator(".frame svg"), page.locator(".frame")
+        wide = drawing.bounding_box()["width"]
+        page.get_by_role("button", name="Zoom in").click()
+        page.wait_for_function("w => document.querySelector('.frame svg').getBoundingClientRect().width > w", arg=wide)
+        page.get_by_role("button", name="Fit").click()
+        page.wait_for_function("() => document.querySelector('.frame svg').getBoundingClientRect().width <= document.querySelector('.frame').clientWidth")
+        self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth"), LAPTOP["width"])
+        frame.focus()
+        expect(frame).to_be_focused()
+
+    def test_picking_another_map_leaves_the_keyboard_on_the_picker(self):
+        page = self.page()
+        self.go(page, "Map")
+        picker = page.locator(".filters select")
+        picker.wait_for()
+        picker.focus()
+        picker.select_option(label="Contoso Stores")
+        page.get_by_role("heading", level=2).filter(has_text="Contoso Stores").wait_for()
+        expect(picker).to_be_focused()
+
+    def test_a_model_that_couldn_t_be_read_shows_a_question_mark_and_why(self):
+        page = self.page()
+        self.show_map(page, "Marketing Sandbox / Marketing Model")
+        expect(page.locator(".unread")).to_contain_text("Couldn't check: ")
+        self.assertTrue(page.locator(".unread svg path").get_attribute("d"))
+        self.accessible(page)
+
+    def test_the_decisions(self):
+        page = self.page()
+        self.go(page, "Decisions")
+        expect(page.get_by_role("heading", level=2)).to_have_text(["Needs review (1)", "In use (3)"])
+        expect(page.locator("nav")).to_contain_text("Decisions (4)")
+        expect(page.get_by_text("What owners signed about a gap. The ones that need a look come first. Signers' names are never shown.")).to_be_visible()
+        for button in page.get_by_role("button", name=re.compile("Withdraw|Sign again")).all():
+            expect(button).to_have_attribute("aria-disabled", "true")
+            expect(button).to_have_accessible_description("Signing on this screen is not built yet.")
+        self.assertNotIn("Contoso Owner", page.locator("main").inner_text())
+        self.accessible(page)
+        page.get_by_role("link", name="Open Price List").click()
+        page.get_by_role("heading", level=1, name="Price List").wait_for()
+
+    def test_no_decision_yet(self):
+        kept = {p: p.read_bytes() for p in [self.copy.project.root / "governance" / "signoffs.jsonl"]}
+        with changed(next(iter(kept)), ""):
+            page = self.page()
+            self.go(page, "Decisions")
+            expect(page.get_by_text("No decisions yet. Open a table that needs attention on Coverage.")).to_be_visible()
+            self.accessible(page)
+
+    def test_the_new_screens_in_a_narrow_window_and_at_400_percent(self):
+        for size in (NARROW, ZOOMED):
+            page = self.page(size)
+            self.open_table(page, "Contoso Supply", "Supplier Scorecard")
+            for name in ("", "Map", "Decisions"):
+                with self.subTest(width=size["width"], screen=name or "Table"):
+                    if name:
+                        self.go(page, name)
+                    if name != "Decisions":
+                        expect(page.get_by_role("button", name="List")).to_have_attribute("aria-pressed", "true")
+                    self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth"), size["width"])
+                    self.accessible(page)
+
+    def test_the_real_project_gives_the_core_s_reason_or_its_own(self):
+        with serving(self.copy.project) as app:
+            page = self.page(url=app.url)
+            self.open_table(page, "Contoso Stores", "Staff Uploads")
+            for name, why in (("Add the missing link", "personal location"), ("Explain how it's loaded", "personal location"), ("Accept as an exception", "practice copy only")):
+                expect(page.get_by_role("button", name=name)).to_have_accessible_description(re.compile(why))
+            self.accessible(page)
+
+    def test_the_settings_error_folds_its_details(self):
+        page = self.page()
+        with changed(self.copy.project.settings, "lineage: [\n"):
+            page.get_by_role("button", name="Read again").click()
+            expect(page.get_by_role("alert")).to_contain_text("governance/organization.yml can't be read. Look at line 2. Nothing that uses it will start until it is fixed.")
+            details = page.get_by_text("expected the node content")
+            expect(details).to_be_hidden()
+            page.get_by_text("Technical details").click()
+            expect(details).to_be_visible()
 
 
 if __name__ == "__main__":

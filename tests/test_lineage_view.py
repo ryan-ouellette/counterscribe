@@ -22,7 +22,7 @@ from tests.test_lineage import BAD, FEED, GOOD, TYPED, UNKNOWN, WEB, both
 from tests.test_lineage_downstream import CONSUMER, NOW, Downstream, other_model, work
 
 import scan_lineage
-from countersign_core import (lineage_draw as ld, lineage_graph as lg, lineage_rules as lr, lineage_store as ls,
+from countersign_core import (lineage_draw as ld, lineage_graph as lg, lineage_rules as lr, lineage_scene as scene, lineage_store as ls,
                               lineage_view as lv, pbi_links, status)
 from countersign_core.lineage_layout import SPACE, lay_out
 
@@ -166,18 +166,18 @@ class Pictures(Viewed):
         self.set_up({"Zed": GOOD, "Good": GOOD, "Part": both(GOOD, BAD), "Broken": BAD, "Typed": TYPED, "Odd": UNKNOWN, "Web": WEB},
                     declared_sources=[FEED])
         p = self.view().models[0].picture
-        _, _, placed = ld.place(p)
+        _, _, placed = scene.place(p)
         self.assertEqual([p.boxes[k].lines[0] for k in sorted(p.zero, key=placed.y.get)],
                          ["Good", "Zed", "Web", "Part", "Broken", "Typed", "Odd"])
 
     def never_a_source(self, view: lv.View) -> None:
         """Nothing that uses data stands where data comes from, and whoever a picture is about is at the right."""
         for label, p in view.consumers:
-            _, _, placed = ld.place(p)
+            _, _, placed = scene.place(p)
             self.assertEqual(placed.column[next(iter(p.zero))], placed.columns - 1, label)
         for p in [q for _, q in view.sources + view.consumers] + [m.picture for m in view.models if m.picture] + \
                 [t.picture for m in view.models for t in m.tables if t.picture]:
-            _, _, placed = ld.place(p)
+            _, _, placed = scene.place(p)
             for k, b in p.boxes.items():
                 if placed.column[k] == 0:
                     self.assertNotIn(b.kind, lv.DOWNSTREAM, f"{p.title}: {b.full}")
@@ -210,10 +210,10 @@ class Pictures(Viewed):
         name = "A_very_long_table_name_that_goes_on_" * 2 + "x" * 45
         self.set_up({name: GOOD})
         p = self.view().models[0].tables[0].picture
-        words, _, placed = ld.place(p)
+        words, _, placed = scene.place(p)
         focus, = p.zero
         self.assertEqual("".join(words[focus][0]), name)
-        self.assertTrue(all(ld._long(line.removesuffix(" \u2192"), 12.5) <= ld.BOX - 22 for lines, _ in words.values() for line in lines))
+        self.assertTrue(all(scene._long(line.removesuffix(" \u2192"), 12.5) <= scene.BOX - 22 for lines, _ in words.values() for line in lines))
         self.assertEqual(min(placed.y.values()), 0, "no empty room above")
 
     def test_too_many_pictures_are_left_out_out_loud(self):
@@ -381,7 +381,7 @@ class Colors(unittest.TestCase):
 
     def test_every_color_is_in_one_place(self):
         used = set()
-        for name in ("lineage_draw.py", "lineage_view.py", "lineage_layout.py"):
+        for name in ("lineage_draw.py", "lineage_scene.py", "lineage_view.py", "lineage_layout.py"):
             used |= set(re.findall(r"#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b", (CORE / name).read_text(encoding="utf-8")))
         self.assertEqual(used, set(ld.PALETTE.values()))
 
@@ -487,7 +487,8 @@ class Demo(unittest.TestCase):
                         "draw it again: python scripts/scan_lineage.py --svg FEC")
 
     def test_the_new_colors_changed_only_its_colors(self):
-        """Web app, commit 2: with every color taken out, the picture is byte for byte the one drawn in the old palette (commit 77b130c).
+        """Web app, commits 2 and 3 (the palette, then a darker outline): with every color taken out, the picture is byte for byte the one drawn
+        in the old palette (commit 77b130c).
         Pinned: a change to the FEC model, its report or its sources draws another picture, and updates this in the same commit."""
         text = (ROOT / "docs" / "lineage" / "fec_lineage.svg").read_bytes().replace(b"\r\n", b"\n")
         without = re.sub(rb"#[0-9a-fA-F]{6}\b", b"#", text)

@@ -25,7 +25,7 @@ header { background: var(--white); border-bottom: 1px solid var(--border); }
 .brand img { display: block; }
 .name { color: var(--brand); font-size: 1.3rem; font-weight: 700; }
 .motto { color: var(--muted); padding-top: 0.25rem; font-size: 0.9rem; }
-nav { display: flex; align-items: center; gap: 0.75rem; }
+nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
 nav .group { color: var(--muted); font-size: 0.9rem; }
 nav a { padding: 0.35rem 0.2rem; text-decoration: none; font-weight: 600; }
 nav a[aria-current] { box-shadow: inset 0 -3px var(--brand); }
@@ -57,10 +57,51 @@ tbody th, tbody td { border-top: 1px solid var(--border); }
 thead th { color: var(--muted); font-size: 0.85rem; font-weight: 600; }
 tbody th { font-weight: 600; min-width: 8rem; }
 thead th:nth-child(4), thead th:nth-child(5) { min-width: 9.5rem; }
-td small::first-letter { text-transform: uppercase; }
 td small { display: block; color: var(--muted); margin-top: 0.15rem; }
 .place { display: block; font-weight: 600; }
 .decision { display: flex; align-items: center; gap: 0.4rem; font-size: 0.9rem; font-weight: 600; }
+
+.button { display: inline-block; border: 1px solid var(--brand); border-radius: 8px; padding: 0.4rem 0.75rem; font-weight: 600; text-decoration: none; background: var(--white); overflow-wrap: anywhere; }
+.button:hover { background: var(--selected); }
+.buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+/* An action that isn't available looks like it: no solid outline, no hand, no change under the mouse */
+button[aria-disabled='true'], button[aria-disabled='true']:hover { color: var(--muted); background: var(--page); border: 1px dashed var(--muted); cursor: not-allowed; }
+.blocked { display: grid; gap: 0.35rem; margin-top: 0.75rem; }
+.facts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; }
+.pair { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); align-items: start; }
+section.card { display: grid; gap: 0.5rem; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+section.card ul:not(.counts), details ul { padding-left: 1.25rem; }
+h3 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+summary { cursor: pointer; color: var(--brand); font-weight: 600; }
+details p { margin-top: 0.4rem; }
+dl { margin: 0; display: grid; gap: 0.5rem; }
+dt { color: var(--muted); font-size: 0.85rem; }
+dd { margin: 0; }
+.said { border-left: 4px solid var(--brand); padding: 0.1rem 0 0.1rem 0.9rem; margin-top: 0.5rem; display: grid; gap: 0.3rem; }
+.said.off { border-left: 4px dashed var(--unknown); }
+.unread { background: var(--on-unknown); border: 2px dashed var(--unknown); display: grid; gap: 0.4rem; }
+
+.picture { background: var(--white); border: 1px solid var(--border); border-radius: 10px; }
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding: 0.7rem 1.25rem; border-bottom: 1px solid var(--border); }
+.tools h2 { margin-right: auto; font-size: 1.05rem; }
+.tools button { padding: 0.25rem 0.75rem; }
+.switch { display: inline-flex; }
+.switch button:first-child { border-radius: 8px 0 0 8px; }
+.switch button:last-child { border-radius: 0 8px 8px 0; margin-left: -1px; }
+button[aria-pressed='true'] { background: var(--brand); color: var(--white); }
+.frame { overflow: auto; max-height: 75vh; padding: 0.5rem; }
+.frame svg { display: block; margin: 0 auto; }
+.frame:focus-visible { outline-offset: -3px; }
+.lin a .n { text-decoration: underline; text-underline-offset: 2px; }
+.lin a:hover > g > rect { fill: var(--selected); }
+.lin a:focus-visible { outline: 3px solid var(--brand); outline-offset: 3px; }
+.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1.4rem; list-style: none; padding: 0.6rem 1.25rem; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.85rem; }
+.legend li { display: flex; align-items: center; gap: 0.45rem; }
+.sql { color: var(--brand); }
+.columns { display: grid; gap: 1rem; padding: 1rem 1.25rem; }
+.columns ul { list-style: none; padding: 0; margin-top: 0.4rem; display: grid; gap: 0.5rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); }
+.columns li { border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem 0.8rem; display: grid; gap: 0.25rem; align-content: start; overflow-wrap: anywhere; }
+.columns li.gap { border: 1.6px dashed var(--muted); }
 
 /* A narrow window, or 400% zoom: no motto, and each row is a card with its headings beside the values */
 @media (max-width: 48rem) {

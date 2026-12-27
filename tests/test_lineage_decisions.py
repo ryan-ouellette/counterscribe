@@ -10,6 +10,7 @@ import io
 import os
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -638,6 +639,67 @@ class RealSigners(unittest.TestCase):
                 signing.commit(found)
             self.assertEqual((project.root / "governance" / "signoffs.jsonl").read_bytes(), before)
             self.assertEqual(ls.facts(project).lines(), ["Decisions: none signed"])
+
+
+class Buttons(Decisions):
+    """What a screen's buttons say (web app, commit 3) is what signing says: both ask the same checks."""
+
+    def acting(self, who: str = OWNER):
+        return mock.patch("countersign_core.identity.GitSigners.current", return_value=WHO[who])
+
+    def test_a_button_and_a_signature_never_disagree(self):
+        state, until = ls.load(self.project), (dt.date.today() + dt.timedelta(days=5)).isoformat()
+        compared = {True: 0, False: 0}
+        for who in (OWNER, ANALYST, PRODUCT):
+            with self.acting(who):
+                shown = {k: ls.actions(state, k) for k in state.rows}
+            for key, (nobody, actions) in shown.items():
+                self.assertEqual((nobody, [a.kind for a in actions]), ("", list(ld.KINDS)))
+                for a in actions:
+                    self.assertEqual(a.allowed, not a.why_not())
+                    for c in a.choices if a.kind != ld.LINK else ():
+                        asked = ls.Wish(a.kind, c.label, words=GOOD, source_kind="file upload", team="Stores team", until=until)
+                        if a.kind == ld.LOAD and ls._find_gap(state, c.label)[0] is None:
+                            continue                     # a typed name can fit several places; a button is about one
+                        found = ls.to_sign(state, asked, state.people[who])
+                        said = [*found.problems, *found.not_checked]
+                        compared[not c.no] += 1
+                        with self.subTest(who=who, table=state.rows[key].subject, kind=a.kind):
+                            if c.no:
+                                self.assertEqual(said, [c.no])
+                            elif a.kind == ld.EXCEPTION:
+                                self.assertEqual(said, [])
+        self.assertGreater(min(compared.values()), 5, compared)
+
+    def test_what_is_signed_can_be_withdrawn_or_signed_again_by_who_may(self):
+        sign(self.project, "price-list")
+        state = ls.load(self.project)
+        fact, = state.report.decisions.found
+        with self.acting():
+            self.assertEqual(ls.about_decision(state, fact), ("", None))
+            self.assertEqual(ls.about_decision(state, replace(fact, confirm=True)), ("", ""))
+        with self.acting(PRODUCT):
+            self.assertIn("only the person who signed it", ls.about_decision(state, fact)[0])
+            self.assertFalse(ls.may_withdraw(self.project, ls.latest_entries(self.project)[PRICES], PRODUCT))
+        with mock.patch("countersign_core.identity.GitSigners.current", return_value=GitIdentity("Somebody Else", "else@contoso.example")):
+            nobody, actions = ls.actions(state, state.report.rows[0].key)
+            self.assertTrue(nobody)
+            self.assertEqual({a.no for a in actions}, {nobody})
+        self.withdraw(PRICES)
+        with self.acting():
+            self.assertIn("withdrawn since", ls.about_decision(state, fact)[0])
+        taken_back, = ls.withdrawn(ls.load(self.project))
+        self.assertEqual((taken_back.item, taken_back.state, taken_back.words), (PRICES, ld.WITHDRAWN, "The job was switched off for good"))
+        self.assertNotIn(OWNER, str(taken_back))
+
+    def test_asking_writes_nothing_and_a_missing_model_allows_nothing(self):
+        state = ls.load(self.project)
+        with self.acting():
+            for key in state.rows:
+                ls.actions(state, key)
+            self.assertEqual(self.entries(), [])
+            _, actions = ls.actions(state, None)
+        self.assertFalse(any(a.allowed for a in actions))
 
 
 # The classes above share Decisions' set-up; it has no test of its own.

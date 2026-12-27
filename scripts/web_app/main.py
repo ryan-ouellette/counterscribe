@@ -22,7 +22,7 @@ for folder in (SCRIPTS, Path(__file__).resolve().parent):
         sys.path.insert(0, str(folder))
 
 import uvicorn  # noqa: E402
-from fastapi import FastAPI, Query, Request  # noqa: E402
+from fastapi import FastAPI, Path as PathValue, Query, Request  # noqa: E402
 from fastapi.exceptions import RequestValidationError  # noqa: E402
 from fastapi.responses import JSONResponse, Response  # noqa: E402
 from starlette.exceptions import HTTPException  # noqa: E402
@@ -32,7 +32,7 @@ from countersign_core import lineage_screens, practice  # noqa: E402
 from countersign_core.product import NAME as PRODUCT  # noqa: E402
 from countersign_core.project import DEFAULT_ROOT, Project  # noqa: E402
 from guard import HOST, PORT, Guard  # noqa: E402
-from session import CantRead, Session  # noqa: E402
+from session import CantRead, Reading, Session  # noqa: E402
 
 KINDS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
 
@@ -54,12 +54,12 @@ def make_app(session: Session, pages: dict[str, bytes], port: int = PORT) -> Gua
         return problem(e.status_code, "There is nothing at this address")
 
     @app.exception_handler(lineage_screens.Gone)
-    async def gone(_: Request, __: lineage_screens.Gone):
-        return problem(404, "That model isn't here any more")
+    async def gone(_: Request, e: lineage_screens.Gone):
+        return problem(404, str(e))
 
     @app.exception_handler(CantRead)
     async def cant_read(_: Request, e: CantRead):
-        return problem(503, str(e))
+        return JSONResponse({"problem": str(e), **({"details": e.details} if e.details else {})}, 503)
 
     @app.exception_handler(Exception)
     async def broke(_: Request, e: Exception):
@@ -69,16 +69,36 @@ def make_app(session: Session, pages: dict[str, bytes], port: int = PORT) -> Gua
     def about():
         return session.about()
 
+    def about_reading(now: Reading) -> dict:
+        """Which reading an answer is from, and how many decisions are signed: the menu shows it. None when that couldn't be looked up."""
+        facts = now.state.report.decisions
+        return {"read": now.id, "read_at": now.at, "decisions": None if facts.problem else len(facts.found)}
+
     @app.get("/api/lineage/models")
     def models(again: bool = False):
         now = session.reading(again)
-        return {"read": now.id, "read_at": now.at, **lineage_screens.models(now.view)}
+        return {**about_reading(now), **lineage_screens.models(now.view)}
 
     @app.get("/api/lineage/tables")
     def tables(model: str = Query(max_length=40), status: str = Query(lineage_screens.ALL, max_length=40), text: str = Query("", max_length=200),
                start: int = Query(0, ge=0), most: int = Query(lineage_screens.MOST, ge=1, le=lineage_screens.MOST)):
         now = session.reading()
-        return {"read": now.id, "read_at": now.at, **lineage_screens.tables(now.view, model, status, text, start, most)}
+        return {**about_reading(now), **lineage_screens.tables(now.view, model, status, text, start, most)}
+
+    @app.get("/api/lineage/tables/{which}")
+    def table(which: str = PathValue(max_length=40), again: bool = False):
+        now = session.reading(again)
+        return {**about_reading(now), **session.table(now, which)}
+
+    @app.get("/api/lineage/map")
+    def a_map(which: str = Query("", max_length=40), again: bool = False):
+        now = session.reading(again)
+        return {**about_reading(now), **lineage_screens.a_map(now.view, which)}
+
+    @app.get("/api/lineage/decisions")
+    def decisions(again: bool = False):
+        now = session.reading(again)
+        return {**about_reading(now), **session.decisions(now)}
 
     @app.get("/{path:path}")
     def page(path: str):

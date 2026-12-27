@@ -3,6 +3,7 @@
     import_problems(scripts)         only scripts/web_app/ loads a web framework, and it loads nothing from the AI side
     listen_problems(scripts)         one fixed address, 127.0.0.1, with no option or setting for it
     page_problems(built files)       the built pages load nothing from another address, and run no text as code
+    source_problems(web)             the pages' own source gives every name to the browser as text, and links only inside the app
     package_problems(root)           browser packages: exact versions, checksums, one registry, and no package runs code of its own
 
 Reads files only. Imports no web library, and nothing from the AI side.
@@ -85,6 +86,19 @@ def page_problems(files: dict[str, bytes]) -> list[str]:
             problems.append(f"{name} loads something that isn't one of the app's own files")
         if name.endswith(".js") and re.search(r"\beval\s*\(|\bnew Function\b|\bimportScripts\b|\bserviceWorker\b", text):
             problems.append(f"{name} runs text as code, or keeps running in the background")
+    return problems
+
+
+AS_CODE = re.compile(r"dangerouslySetInnerHTML|\b(?:innerHTML|outerHTML|insertAdjacentHTML|srcDoc|srcdoc|DOMParser|createContextualFragment|eval)\b|document\.write|new Function")
+OWN_LINKS = re.compile(r'\{(?:to|COVERAGE|DECISIONS|toMap\([\w.]*\)|toTable\([\w.]+\))\}|"#content"')
+
+
+def source_problems(web: Path) -> list[str]:
+    problems = []
+    for path in sorted(p for p in (web / "src").rglob("*") if p.suffix in (".ts", ".tsx")):
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            problems += [f"{path.name}:{number} turns text into page or code ({word})" for word in AS_CODE.findall(line)]
+            problems += [f"{path.name}:{number} links to something other than the app's own pages" for link in re.findall(r"\bhref=(\{[^}]*\}|\S+)", line) if not OWN_LINKS.match(link)]
     return problems
 
 

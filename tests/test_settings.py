@@ -35,6 +35,20 @@ class SettingsTest(TempProject):
         self.assertTrue(any(fragment in p for p in problems), f"{fragment!r} not in {problems}")
         return problems
 
+    def test_a_file_that_isn_t_yaml_says_the_line_and_never_repeats_the_file(self):
+        for text, line, details in (("lineage: [\n", 2, "expected the node content"), ("a: b: secret\n", 1, "mapping values"), ("a: 1\nb: @secret\n", 2, ""),
+                                    ("a: *secret\n", 1, ""), ("a: !secret x\n", 1, ""), ("a: %secret\n", 1, "")):
+            with self.subTest(text):
+                self.project.settings.write_text(text, encoding="utf-8")
+                for ask in (lambda: load_settings(self.project), lambda: S.load_setting(self.project, "lineage")):
+                    with self.assertRaises(S.UnreadableSettings) as raised:
+                        ask()
+                    e = raised.exception
+                    self.assertEqual(str(e), f"{DEMO} can't be read. Look at line {line}. Nothing that uses it will start until it is fixed.")
+                    self.assertIn(details, e.details)
+                    self.assertEqual(bool(details), bool(e.details))
+                    self.assertNotIn("secret", f"{e} {e.details} {e.problems}")
+
     # 1
     def test_demo_file_loads_with_the_planned_values(self):
         s = load_settings(self.project)

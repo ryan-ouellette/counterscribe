@@ -7173,7 +7173,7 @@ def _():
 LINEAGE_MODULES = ("countersign_core/lineage_graph.py", "countersign_core/lineage_readers.py", "countersign_core/lineage_rules.py",
                    "countersign_core/lineage_store.py", "countersign_core/lineage_service.py", "countersign_core/lineage_usage.py",
                    "countersign_core/lineage_outside.py", "countersign_core/report_files.py", "countersign_core/lineage_layout.py", "countersign_core/lineage_view.py",
-                   "countersign_core/lineage_draw.py", "countersign_core/lineage_screens.py", "countersign_core/lineage_decision.py", "countersign_core/lineage_decided.py", "scan_lineage.py")
+                   "countersign_core/lineage_scene.py", "countersign_core/lineage_draw.py", "countersign_core/lineage_screens.py", "countersign_core/lineage_steps.py", "countersign_core/lineage_decision.py", "countersign_core/lineage_decided.py", "scan_lineage.py")
 
 
 def _lineage(name: str, tables: dict[str, str], **options):
@@ -8691,6 +8691,50 @@ def _():
     missed = [name for name, data in planted.items() if not web_rules.page_problems({name: data})]
     assert not missed, f"something planted from outside wasn't found: {missed}"
     return f"{len(pages)} built files, made from this source, name no address but their own; the browser is told to load nothing else"
+
+
+@check("web app", "screens, the HTML view and counts never name a signer, and a person's words can't run as code")
+def _():
+    from html.parser import HTMLParser
+    from unittest import mock
+    from countersign_core import lineage_decision as ld, lineage_draw, lineage_screens, lineage_view, practice, web_rules
+    sys.path.insert(0, str(SCRIPTS / "web_app"))
+    from session import Session
+    words = "<img src=x onerror=steal()><script>steal()</script>"
+    with _test_run(True):
+        fd, project = _planted("screens_name_nobody")
+        fd.sign(project, "door-counts", words=words)
+        for banner, who in ((practice.BANNER, fd.OWNER), (practice.BANNER, ""), ("", fd.OWNER)):
+            with mock.patch("countersign_core.identity.GitSigners.current", return_value=fd.WHO[who] if who else fd.PAT):
+                session = Session(project, banner)
+                now = session.reading()
+                facts = now.state.report.decisions
+                tables = [session.table(now, lineage_screens.table_id(m.scanned, t.row)) for m in now.view.models for t in m.tables]
+                maps = [lineage_screens.a_map(now.view, c["id"]) for c in lineage_screens.a_map(now.view)["choices"]]
+                lists = [lineage_screens.models(now.view)] + [lineage_screens.tables(now.view, lineage_screens.model_id(m)) for m in now.view.models]
+                screens = json.dumps([tables, maps, lists, session.decisions(now)])
+                page = lineage_draw.page(lineage_view.build(now.state.report))
+                counts = "\n".join([facts.counts_line(), *facts.lines(), *(f.line() for f in facts.found)])
+                assert len(facts.found) == 4 and sum(len(t["signed"]) for t in tables) >= 4, "no decision is shown, so this proves nothing"
+                for what, shown in (("a screen", screens), ("the HTML view", page), ("the counts", counts)):
+                    named = [k for k, v in fd.PLANNED["signers"].items() for said in (k, v["name"], v["email"]) if said.lower() in shown.lower()]
+                    assert not named, f"{what} names a signer"
+                assert "Business Owner" in screens and "Business Owner" in page, "the role isn't shown"
+                assert all(bool(t["nobody"]) == (not who) for t in tables), "whether anybody can sign isn't said"
+                ready = [a["name"] for t in tables if not t["nobody"] for a in t["actions"] if not a["why_not"]]
+                assert not ready, f"an action has no reason: {ready[:3]}"
+    assert words in json.dumps(tables) and words not in page, "the words aren't text on the screens, or aren't escaped on the page"
+    seen: list[str] = []
+
+    class Look(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            seen.append(tag)
+    Look().feed(page)
+    assert seen.count("script") == 1 and "img" not in seen, "a person's words became part of the page"
+    problems = web_rules.source_problems(PROJECT_ROOT / "web")
+    assert not problems, "; ".join(problems[:5])
+    return (f"{len(tables)} tables, {len(maps)} maps, every list and the decisions, on a practice copy and read only: a role and a date, never who; "
+            f"typed markup stays text ({len(ld.KINDS)} kinds of decision)")
 
 
 @check("web app", "browser packages are pinned to exact versions and run no install scripts")

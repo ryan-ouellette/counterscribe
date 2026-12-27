@@ -5,8 +5,8 @@ Usage (from the project root):
     python scripts/build_web.py --skip-install   the same, without installing: CI has a step of its own for that
     python scripts/build_web.py --generate       only write web/src/generated/ again, after a change to the palette, an icon or the name
 
-web/src/generated/ holds what the pages take from Python: the colors, the type and the icons (lineage_draw.py), the product's name and motto
-(product.py) and the filters (lineage_screens.py). It is committed, and a build stops when it is out of date.
+web/src/generated/ holds what the pages take from Python: the colors, the type and the icons (lineage_draw.py), a map's style and legend,
+the product's name and motto (product.py) and the filters (lineage_screens.py). It is committed, and a build stops when it is out of date.
 
 Installing is npm ci --ignore-scripts: exactly what web/package-lock.json lists, each file checked against its checksum, and no package may run
 code of its own. It needs the internet the first time. Building needs none, and neither does running the app.
@@ -27,7 +27,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from countersign_core import lineage_draw, lineage_screens, product  # noqa: E402
+from countersign_core import lineage_draw, lineage_scene, lineage_screens, product  # noqa: E402
 from countersign_core.quiet_write import write_text_if_changed  # noqa: E402
 
 WEB = Path(__file__).resolve().parents[1] / "web"
@@ -74,16 +74,21 @@ def theme() -> str:
     colors = "".join(f"  --{name.replace('_', '-')}: {color};\n" for name, color in lineage_draw.PALETTE.items())
     looks = "".join(f".look-{c} {{ color: var(--{text}); background: var(--{fill.replace('_', '-')}); }}\n" for c, text, fill in lineage_draw.LOOKS.values())
     return ("/* Written by scripts/build_web.py from lineage_draw.py. Don't edit it: change the palette there, then run it with --generate */\n"
-            f":root {{\n{colors}  --font: {lineage_draw.FONT};\n}}\n{looks}")
+            f":root {{\n{colors}  --font: {lineage_draw.FONT};\n}}\n{looks}"
+            + lineage_draw.map_css({name: f"var(--{name.replace('_', '-')})" for name in lineage_draw.PALETTE}))
 
 
 def core() -> str:
     looks = {s: {"look": lineage_draw.LOOKS[s][0], "icon": lineage_draw.ICONS[s]} for s in lineage_draw.STATUSES}
-    return ("// Written by scripts/build_web.py from product.py, lineage_draw.py and lineage_screens.py. Don't edit it: run it with --generate\n"
+    legend = [{"words": words, "scene": lineage_screens.scene(s)} for words, s in lineage_scene.legend_scenes()]
+    return ("// Written by scripts/build_web.py from product.py, lineage_draw.py, lineage_scene.py and lineage_screens.py. Don't edit it: run it with --generate\n"
+            "import type { Scene } from '../api'\n\n"
             f"export const NAME = {json.dumps(product.NAME)}\nexport const MOTTO = {json.dumps(product.MOTTO)}\n"
             f"export const ACCEPTED_ICON = {json.dumps(lineage_draw.RISK_ICONS['accepted'])}\n"
+            f"export const RISK_ICON = {json.dumps(lineage_draw.RISK_ICONS['risk'])}\n"
             f"export const LOOKS: Record<string, {{ look: string; icon: string }}> = {json.dumps(looks, indent=2)}\n"
-            f"export const FILTERS: string[] = {json.dumps(lineage_screens.FILTERS)}\n")
+            f"export const FILTERS: string[] = {json.dumps(lineage_screens.FILTERS)}\n"
+            f"export const LEGEND: {{ words: string; scene: Scene }}[] = {json.dumps(legend)}\n")
 
 
 def generated() -> dict[str, str]:

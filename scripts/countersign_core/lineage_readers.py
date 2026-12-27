@@ -773,14 +773,14 @@ class _Builder:
         wrote = ("Yes", f"from other tables, {window}") if sources else \
             ("Yes", f"{nameless} time{'' if nameless == 1 else 's'}, and nothing says from where") if nameless else \
             ("Not checked", why) if why else ("No", window)
-        stages = sorted({"with no name recorded" if w.stage.nameless else "a personal location" if w.stage.personal or self.patterns.found_in(w.stage.label) else self.safe(w.stage.label)
+        stages = sorted({"a stage with no name recorded" if w.stage.nameless else "a stage in a personal location" if w.stage.personal or self.patterns.found_in(w.stage.label) else f"stage {self.safe(w.stage.label)}"
                          for w in lines if w.stage is not None}
-                        | {"whose name can't be read" for w in lines if w.stage is None and w.part == LOADS})
+                        | {"a stage whose name can't be read" for w in lines if w.stage is None and w.part == LOADS})
         question, answer, said = load
         why = missing.get(LOADS) or missing.get(WRITES) or unplaced or wh.load_problem
         if stages:
             more = f" and {len(stages) - MAX_BUILDERS} more" if len(stages) > MAX_BUILDERS else ""
-            load = (question, "Yes", f"stage {', '.join(stages[:MAX_BUILDERS])}{more}")
+            load = (question, "Yes", f"{', '.join(stages[:MAX_BUILDERS])}{more}")
         elif answer != "Yes":
             load = (question, "Not checked", why) if why else (question, "No", window)
         return wrote, load

@@ -3,6 +3,9 @@
     page(view, public)     the whole HTML file
     picture(p)             one map in it, left to right
     story(s)               the picture for the README, top to bottom
+    map_css(colors)        a map's style, for the web app
+
+Where everything goes is worked out in lineage_scene.py, as plain data. Here it becomes text.
 
 The page asks for nothing: its styles and its one script are inside it, and a content policy names them by hash and refuses
 everything else, so a mistake can't reach out and a name that looks like code can't run. Every name goes through esc(), and none
@@ -17,44 +20,36 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import math
-import unicodedata
 from html import escape
 from string import Template
 
 from .lineage_decision import CONFIRM, WORDS as KIND_WORDS, day_words
 from .lineage_graph import BROKEN, COULDNT, DECLARED, NO_SOURCE, PARTLY, STATUSES, TRACED
-from .lineage_layout import BETWEEN, BOX, Placed, lay_out
 from .lineage_rules import IN_CATALOG
+from .lineage_scene import ICONS, RISK_ICONS, STATUS_LOOK, Icon, Line, Rect, Words, clean, legend_scenes, picture_scene, story_scene
 from .lineage_usage import ACCEPTED, AT_RISK, NO_RISK, POSSIBLY, Usage
-from .lineage_view import DASHED, DOTTED, GAP, GAPS, STEPS, WAVY, Box, ModelView, Picture, Story, TableView, View, plural
+from .lineage_view import DOTTED, ModelView, Picture, Story, TableView, View, plural, seen_words, sentence
 from .product import NAME as PRODUCT
 
 # The owner's palette of 2026-12-26 (docs/plans/web_app.md, section 2.4), named by use. The web app gets it from here too (scripts/build_web.py).
-# There is no color of its own for a line that means something: border is decoration only, so those use muted or the brand.
+# border goes around cards and tables, and is decoration only. line is the outline of a plain box in a map. A line that means something, or goes
+# around a control, uses muted or the brand.
 PALETTE = {
-    "page": "#f8f6f2", "white": "#ffffff", "border": "#e2dfd8", "brand": "#174c5a", "selected": "#e4f1f4", "text": "#17262b", "muted": "#54646a",
+    "page": "#f8f6f2", "white": "#ffffff", "border": "#e2dfd8", "line": "#a9b4b6", "brand": "#174c5a", "selected": "#e4f1f4", "text": "#17262b", "muted": "#54646a",
     "traced": "#1f6b45", "on_traced": "#e0f1e6", "declared": "#2b5f8a", "on_declared": "#e3eef8", "partly": "#8a4b12", "on_partly": "#fbead8",
     "broken": "#a52a2a", "on_broken": "#fbe3e1", "unknown": "#6b5300", "on_unknown": "#f8efcf", "none": "#54646a", "on_none": "#eceeee",
 }
 # status -> (its class, text, fill)
-LOOKS = {s: (c, c, f"on_{c}") for s, c in ((TRACED, "traced"), (PARTLY, "partly"), (DECLARED, "declared"), (BROKEN, "broken"), (NO_SOURCE, "none"),
-                                           (COULDNT, "unknown"))}
+LOOKS = {s: (c, c, f"on_{c}") for s, c in STATUS_LOOK.items()}
 # every text color and what it is drawn on
 PAIRS = [(text, fill) for _, text, fill in LOOKS.values()] + [(text, "white") for _, text, _ in LOOKS.values()] + [
     (text, fill) for text in ("text", "muted", "brand") for fill in ("white", "page", "selected")] + [
     ("text", fill) for _, _, fill in LOOKS.values()] + [("white", "brand")]
-# each icon in a 12 by 12 square
-RISK_ICONS = {"risk": "M6 1.4 11.2 10.6H.8ZM6 4.8V7.2M6 8.9V9", "accepted": "M6 .9a5.1 5.1 0 1 0 .01 0M6 3.2V6.2L8 7.4"}
-ICONS = {TRACED: "M2.5 6.5 5 9 9.5 3.5", PARTLY: "M2.5 9.5 9.5 2.5", DECLARED: "M1.5 7q2.25-4 4.5-1t4.5-1", BROKEN: "M3 3 9 9M9 3 3 9",
-         NO_SOURCE: "M2.5 6H9.5", COULDNT: "M4 4.4a2 2 0 1 1 2.8 1.8Q6 6.6 6 7.6M6 9.6V9.7"}
 WORDS = {TRACED: "to a recorded original source", PARTLY: "one branch ends badly", DECLARED: "a source somebody declared",
          BROKEN: "nothing builds what it reached", NO_SOURCE: "typed in or generated", COULDNT: "never counts as passing"}
 FONT = "'Segoe UI',system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif"
-PILL = 124
-GAP_LOOKS = tuple(GAPS.values())
 
-SVG_CSS = Template(f"""
+_SVG = Template(f"""
 .lin{{font-family:{FONT};fill:$text}}
 .lin .bg{{fill:$white}}
 .lin .h{{font-size:11px;font-weight:600;letter-spacing:.06em;fill:$muted}}
@@ -68,7 +63,7 @@ SVG_CSS = Template(f"""
 .lin .l{{font-weight:600}}
 .lin .q{{font-size:11.5px;font-weight:600;fill:$brand}}
 .lin .p{{font-size:12px;font-weight:600}}
-.lin rect{{fill:$white;stroke:$border;stroke-width:1.2}}
+.lin rect{{fill:$white;stroke:$line;stroke-width:1.2}}
 .lin .table rect{{stroke:$brand;stroke-width:1.8}}
 .lin .focus rect{{fill:$selected;stroke:$brand;stroke-width:2.4}}
 .lin .risk rect{{stroke:$partly;stroke-width:2}}
@@ -84,22 +79,31 @@ SVG_CSS = Template(f"""
 .lin .a.wavy{{fill:$brand}}
 .lin .i{{fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}}
 """ + "".join(f".lin .st-{c} rect{{fill:${fill};stroke:none}}.lin .st-{c} text{{fill:${text}}}.lin .st-{c} .i{{stroke:${text}}}\n"
-              for c, text, fill in LOOKS.values())).substitute(PALETTE)
+              for c, text, fill in LOOKS.values()))
+SVG_CSS = _SVG.substitute(PALETTE)
 
 # What a signed decision adds. Apart, so a picture without one keeps the bytes it had
-DECIDED_CSS = Template("""
+_DECIDED = Template("""
 .lin .k{font-size:11.5px;font-weight:600;fill:$text}
 .lin .e.dotted{stroke:$brand;stroke-width:2.6;stroke-linecap:round;stroke-dasharray:.1 6}
 .lin .a.dotted{fill:$brand}
-""").substitute(PALETTE)
+""")
+DECIDED_CSS = _DECIDED.substitute(PALETTE)
 
 # At risk or accepted: they differ by shape and icon, not only by color. Only the page draws these, so the committed picture keeps its bytes
-RISK_CSS = Template("""
+_RISK = Template("""
 .lin .risk>rect{stroke:$partly;stroke-width:3}
 .lin .accepted>rect{stroke:$unknown;stroke-width:1.4}
 .lin .risk>.i{stroke:$partly}
 .lin .accepted>.i{stroke:$unknown}
-""").substitute(PALETTE)
+""")
+RISK_CSS = _RISK.substitute(PALETTE)
+
+
+def map_css(colors: dict[str, str]) -> str:
+    """The style of a map with these colors by name: the web app gives the names of its own (scripts/build_web.py)."""
+    return "".join(part.substitute(colors) for part in (_SVG, _DECIDED, _RISK))
+
 
 PAGE_CSS = SVG_CSS + DECIDED_CSS + RISK_CSS + Template(f"""
 *{{box-sizing:border-box}}
@@ -325,339 +329,47 @@ SCRIPT = """
 
 def esc(text: object) -> str:
     """Safe inside HTML and SVG, in text and in attributes: markup escaped, control and direction characters taken out."""
-    return escape("".join(c if c == "\n" or unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Co", "Cn") else " " for c in str(text)), quote=True)
-
-
-# About how wide a letter is, as a part of the font's size. A little generous, so the words fit whichever font is there
-THIN_LETTERS, WIDE_LETTERS = set("ijlItf.,:;'|!()[] "), set("mwMWQO@%")
-
-
-def _long(text: str, size: float) -> int:
-    parts = sum(3 if c in THIN_LETTERS else 9 if c in WIDE_LETTERS else 7 if c.isupper() else 6 for c in text)     # tenths
-    return math.ceil(parts * size / 10)
-
-
-def _wrap(text: str | list[str], room: int, size: float) -> list[str]:
-    """Lines that fit, broken after a space, an underscore, a dot, a slash or a dash, and inside a word only when it has none.
-    A list: each part stays whole when a line can hold it."""
-    if isinstance(text, list):
-        out: list[str] = []
-        for part in text:
-            if out and _long(f"{out[-1]} {part}", size) <= room:
-                out[-1] += f" {part}"
-            else:
-                *most, last = _wrap(part, room, size)
-                if last == "\u2192" and most and _long(most[-1], size) <= room:
-                    last = f"{most.pop()} {last}"        # an arrow may use the margin rather than stand alone
-                out += [*most, last]
-        return out
-    words, word = [], ""
-    for c in " ".join(text.split()):
-        word += c
-        if c in " _./-" or _long(word, size) > room - size:
-            words.append(word)
-            word = ""
-    lines = [""]
-    for w in words + [word]:
-        if lines[-1] and _long(lines[-1] + w.rstrip(), size) > room:
-            lines.append("")
-        lines[-1] += w
-    return [line.strip() for line in lines if line.strip()] or [""]
+    return escape(clean(text), quote=True)
 
 
 def _hash(text: str) -> str:
     return "sha256-" + base64.b64encode(hashlib.sha256(text.encode("utf-8")).digest()).decode("ascii")
 
 
-# ---------------------------------------------------------------- one picture
+# ---------------------------------------------------------------- pictures: the SVG text of a scene
 
-HEAD, EDGE, LINE_HEIGHT = 34, 22, 17
-
-
-def _icon(status: str, x: float = 0, y: float = 0) -> str:
-    return f'<path class="i" transform="translate({x:g} {y:g})" d="{ICONS[status]}"/>'
-
-
-def _outline(look: str, x: float, y: float, wide: float, tall: float) -> str:
-    """At risk: square corners and one thick line. Accepted: round ends and a double line. Everything else: as it was."""
-    if look != "accepted":
-        return f'<rect x="{x}" y="{y}" width="{wide}" height="{tall}" rx="{0 if look == "risk" else 7}"/>'
-    round_ = min(18, tall / 2)
-    return "".join(f'<rect x="{x + i:g}" y="{y + i:g}" width="{wide - 2 * i:g}" height="{tall - 2 * i:g}" rx="{round_ - i:g}"/>' for i in (0, 3.5))
-
-
-def _pill(status: str, x: int, y: int) -> str:
-    return (f'<g class="st-{LOOKS[status][0]}"><rect x="{x}" y="{y}" width="{PILL}" height="20" rx="10"/>{_icon(status, x + 6, y + 4)}'
-            f'<text class="p" x="{x + 22}" y="{y + 14}">{esc(status)}</text></g>')
-
-
-def _curve(points: list[tuple[int, int]]) -> list[tuple[int, int, int, int, int, int, int, int]]:
-    """Level where it leaves and arrives, one curve per step."""
-    out = []
-    for (x0, y0), (x1, y1) in zip(points, points[1:]):
-        half = (x1 - x0) // 2
-        out.append((x0, y0, x0 + half, y0, x1 - half, y1, x1, y1))
-    return out
-
-
-def _at(letter: str, x: float, y: float, down: bool) -> str:
-    return f"{letter}{y:.1f} {x:.1f}" if down else f"{letter}{x:.1f} {y:.1f}"
-
-
-def _wave(curves: list[tuple], down: bool) -> str:
-    """A wave along the curves, level again before the arrow."""
-    dots = []
-    for c in curves:
-        steps = max(8, int(math.dist(c[:2], c[6:])) // 3)
-        for i in range(steps + 1):
-            t = i / steps
-            u = 1 - t                                    # products, not powers: the same digits on every system, so CI can compare
-            a, b, d, e = u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t
-            dots.append((a * c[0] + b * c[2] + d * c[4] + e * c[6], a * c[1] + b * c[3] + d * c[5] + e * c[7]))
-    out, gone = [_at("M", *dots[0], down)], 0.0
-    long = sum(math.dist(a, b) for a, b in zip(dots, dots[1:]))
-    for (ax, ay), (bx, by) in zip(dots, dots[1:]):
-        step = math.dist((ax, ay), (bx, by))
-        if not step:
-            continue
-        gone += step
-        size = 3.2 * math.sin(gone * 2 * math.pi / 13) * min(1.0, max(0.0, (long - gone) / 10))
-        out.append(_at("L", bx - (by - ay) / step * size, by + (bx - ax) / step * size, down))
-    return "".join(out)
-
-
-def _line(points: list[tuple[int, int]], look: str, down: bool = False) -> str:
-    """down: the line runs top to bottom, and each point is (how far down, how far across)."""
-    x, y = points[-1]
-    curves = _curve(points[:-1] + [(x - 6, y)])
-    if look == WAVY:
-        path = _wave(curves, down)
-    else:
-        pairs = [points[0]] + [c[i:i + 2] for c in curves for i in (2, 4, 6)]
-        said = [f"{b} {a}" if down else f"{a} {b}" for a, b in pairs]
-        path = f"M{said[0]}" + "".join("C" + " ".join(said[i:i + 3]) for i in range(1, len(said), 3))
-    head = f"M{y} {x}l-4-8h8z" if down else f"M{x} {y}l-8-4v8z"
-    return f'<path class="e {look}" d="{path}"/><path class="a {look}" d="{head}"/>'
-
-
-def _words(b: Box, aside: bool) -> tuple[list[str], list[str]]:
-    """A box's name and the smaller words under it, wrapped to its width. The steps of a chain have an arrow between them."""
-    room = BOX - 22
-    names = _wrap([f"{s} \u2192" for s in b.lines[:-1]] + b.lines[-1:], room - 18 * (b.look in RISK_ICONS), 12.5)       # room for its icon
-    if b.native and not (b.status and not aside):
-        return names, ["Native SQL"]
-    if b.status and not aside:
-        return names, []
-    return names, _wrap(("at risk: " if b.look == "risk" else "") + b.sub, room, 11.5) if b.sub else []
-
-
-def _mark(b: Box, aside: bool) -> list[str]:
-    """The words of a signed decision inside a box. A map shows a table's beside its status instead."""
-    return _wrap(b.mark, BOX - 22, 11.5) if b.mark and not (aside and b.status) else []
-
-
-def _head(p: Picture, column: int, main: int, kinds: set[str]) -> str:
-    """Every column has a heading. A column of one kind of thing is called that."""
-    if column == main:
-        return p.heads[2]
-    if column == 0:
-        return p.heads[0]
-    if column == main + 1:
-        return p.used_by
-    kinds = kinds - {GAP}
-    return next(iter(kinds)) if len(kinds) == 1 and kinds != {STEPS} else p.heads[1] if column < main else p.used_by
-
-
-def place(p: Picture) -> tuple[dict, dict[str, int], Placed]:
-    """(each box's words, its height, where everything goes)."""
-    words = {k: _words(b, p.aside) for k, b in p.boxes.items()}
-    heights = {k: 13 + LINE_HEIGHT * len(names) + (14 * len(subs) + 1 if subs else 24 if p.boxes[k].status and not p.aside else 4)
-               + 14 * len(_mark(p.boxes[k], p.aside)) for k, (names, subs) in words.items()}
-    placed = lay_out(heights, list(p.lines), p.zero, p.down, p.stay, p.order)
-    main = max((placed.column[k] for k in p.zero), default=placed.columns - 1)
-    if p.down:                                           # what feeds the table starts at the top, however much uses it
-        over = min([placed.y[k] for k in p.boxes if placed.column[k] <= main] + [y for r in placed.routes.values() for c, y, _ in r if c <= main])
-        placed.y.update({k: placed.y[k] - over for k in p.boxes if placed.column[k] <= main})
-        placed.routes = {line: [(c, y - over * (c <= main), z) for c, y, z in r] for line, r in placed.routes.items()}
-    return words, heights, placed
+def svg_parts(part) -> str:
+    """One piece of a scene as SVG text. Every word is escaped here."""
+    if isinstance(part, Words):
+        return f'<text class="{part.look}" x="{part.x}" y="{part.y}">{esc(part.text)}</text>'
+    if isinstance(part, Rect):
+        return f'<rect x="{part.x:g}" y="{part.y:g}" width="{part.wide:g}" height="{part.tall:g}" rx="{part.round:g}"/>'
+    if isinstance(part, Icon):
+        return f'<path class="i" transform="translate({part.x} {part.y})" d="{part.path}"/>'
+    if isinstance(part, Line):
+        return f'<path class="e {part.look}" d="{part.path}"/><path class="a {part.look}" d="{part.head}"/>'
+    opened = (f' class="{part.look}"' if part.look else "") + (f' data-open="{part.row}"' if part.row else "")
+    between = "\n" if part.key else ""                    # a box is written over several lines, its outline on the first
+    rects = [p for p in part.parts if isinstance(p, Rect)]
+    first = f"<g{opened}>" + (f"<title>{esc(part.title)}</title>" if part.title else "") + "".join(map(svg_parts, rects))
+    return between.join([first, *(svg_parts(p) for p in part.parts if not isinstance(p, Rect)), "</g>"])
 
 
 def picture(p: Picture) -> str:
     """One map of the page, left to right."""
-    words, heights, placed = place(p)
-    main = max((placed.column[k] for k in p.zero), default=placed.columns - 1)
-    left = [EDGE + 28 * bool(placed.beside) + c * (BOX + BETWEEN) for c in range(placed.columns)]
-    width = left[-1] + BOX + EDGE + (18 + max([PILL] + [_long(b.mark, 11.5) for b in p.boxes.values() if b.status]) if p.aside else 0)
-    height = HEAD + placed.height + EDGE
-
-    def middle(k: str) -> int:
-        return HEAD + placed.y[k] + heights[k] // 2
-    out = [f'<title>{esc(p.title)}</title>']
-    out += [f'<text class="h" x="{x}" y="18">{esc(_head(p, c, main, {b.kind for k, b in p.boxes.items() if placed.column[k] == c}).upper())}</text>'
-            for c, x in enumerate(left)]
-    if p.aside:
-        out.append(f'<text class="h" x="{left[-1] + BOX + 18}" y="18">STATUS</text>')
-    for (a, b), look in sorted(p.lines.items()):
-        if (a, b) in placed.beside:                      # between two boxes of one column, or back: around the left side
-            xa, xb, ya, yb = left[placed.column[a]], left[placed.column[b]], middle(a), middle(b)
-            bend = min(xa, xb) - 30
-            out.append(f'<path class="e {look}" d="M{xa} {ya}C{bend} {ya} {bend} {yb} {xb - 6} {yb}"/>'
-                       f'<path class="a {look}" d="M{xb} {yb}l-8-4v8z"/>')
-            continue
-        points = [(left[placed.column[a]] + BOX, middle(a))]
-        for c, y, _ in placed.routes[(a, b)]:
-            points += [(left[c], HEAD + y), (left[c] + BOX, HEAD + y)]
-        out.append(_line(points + [(left[placed.column[b]], middle(b))], look))
-    for k in sorted(p.boxes, key=lambda k: (placed.column[k], placed.y[k], k)):
-        b, x, y = p.boxes[k], left[placed.column[k]], HEAD + placed.y[k]
-        names, subs = words[k]
-        link = f' data-open="{b.row}"' if b.row else ""
-        out.append(f'<g class="{b.look}{" gap" if b.look in GAP_LOOKS else ""}"{link}><title>{esc(b.full or b.lines[0])}</title>'
-                   + _outline(b.look, x, y, BOX, heights[k]))
-        if b.look in RISK_ICONS:
-            out.append(f'<path class="i" transform="translate({x + BOX - 22} {y + 9})" d="{RISK_ICONS[b.look]}"/>')
-        out += [f'<text class="n" x="{x + 11}" y="{y + 19 + i * LINE_HEIGHT}">{esc(s)}</text>' for i, s in enumerate(names)]
-        below = y + 17 + len(names) * LINE_HEIGHT
-        out += [f'<text class="{"q" if b.native else "s"}" x="{x + 11}" y="{below + i * 14}">{esc(s)}</text>' for i, s in enumerate(subs)]
-        if b.status and not p.aside:
-            out.append(_pill(b.status, x + 9, below - 11))
-            if b.native:
-                out.append(f'<text class="q" x="{x + PILL + 15}" y="{below + 3}">Native SQL</text>')
-        marks = _mark(b, p.aside)
-        out += [f'<text class="k" x="{x + 11}" y="{y + heights[k] - 14 * (len(marks) - i) + 3}">{esc(s)}</text>' for i, s in enumerate(marks)]
-        out.append("</g>")
-        if b.status and p.aside and k in p.zero:
-            at = y + heights[k] // 2 - (18 if b.mark else 10)
-            out.append(_pill(b.status, x + BOX + 18, at))
-            if b.mark:
-                out.append(f'<text class="k" x="{x + BOX + 22}" y="{at + 34}">{esc(b.mark)}</text>')
-    return (f'<svg class="lin" role="img" aria-label="{esc(p.title)}" width="{width}" height="{height}" '
-            f'viewBox="0 0 {width} {height}">' + "\n".join(out) + "</svg>")
-
-
-# ---------------------------------------------------------------- the committed picture, top to bottom
-
-SIDE, GUTTER, GAP_DOWN, STEP = 20, 128, 28, 19           # its margin, the room for the row headings, between rows, and a line of a list
-MOST = 12                                                # measures named; the rest is a count
-
-
-def _panel(x: int, y: int, wide: int, tall: int, title: str, lines: list[str]) -> str:
-    return (f'<g class="used"><title>{esc(title)}</title><rect x="{x}" y="{y}" width="{wide}" height="{tall}" rx="7"/>'
-            f'<text class="n" x="{x + 12}" y="{y + 20}">{esc(title)}</text>{"".join(lines)}</g>')
+    s = picture_scene(p)
+    return (f'<svg class="lin" role="img" aria-label="{esc(s.title)}" width="{s.width}" height="{s.height}" viewBox="0 0 {s.width} {s.height}">'
+            + "\n".join([f"<title>{esc(s.title)}</title>", *map(svg_parts, s.parts)]) + "</svg>")
 
 
 def story(s: Story) -> str:
-    """The one file that may be committed: every step a row, every table a lane, what uses them below, a legend and nothing to click."""
-    names = {k: _wrap(b.lines[0], 270, 12.5) for k, b in s.boxes.items()}
-    kinds = [{b.kind for k, b in s.boxes.items() if s.at[k] == r} for r in range(len(s.rows))]
-    subs = {k: b.sub if b.look in GAP_LOOKS or len(kinds[s.at[k]]) > 1 else "" for k, b in s.boxes.items()}
-    wide = {k: max([_long(n, 12.5) for n in names[k]] + [_long(subs[k], 12), _long(b.mark, 12), PILL - 4 if b.status else 0]) + 24 for k, b in s.boxes.items()}
-    for lane in s.lanes():                               # one width per table's own steps, so they stand in one straight lane
-        alone = [k for k in lane if sum(s.at[o] == s.at[k] for o in lane) == 1]
-        wide.update(dict.fromkeys(alone, max((wide[k] for k in alone), default=0)))
-    tall = {k: 13 + LINE_HEIGHT * len(names[k]) + (15 if subs[k] else 24 if b.status else 2) + (15 if b.mark else 0) for k, b in s.boxes.items()}
-    placed = lay_out(wide, list(s.lines), order=s.order, at=s.at, lanes=s.lanes())
-    tops, y = [], 88
-    for r in range(len(s.rows)):
-        tops.append(y)
-        y += max(tall[k] for k in s.boxes if s.at[k] == r) + GAP_DOWN
-    y += 16                                              # room for the lines that fan out to what uses the tables
-    deep = [max(tall[k] for k in s.boxes if s.at[k] == r) for r in range(len(s.rows))]
-    x = {k: SIDE + GUTTER + placed.y[k] for k in s.boxes}
-
-    # what uses the model: its reports, its measures, and the catalog metric of each
-    shown = s.measures[:MOST]
-    linked = [m for m in shown if m.metric]
-    counted = plural(len(s.measures), "measure") + (f", {plural(s.calculated, 'calculated column')}" if s.calculated else "")
-    lists = [m.name for m in shown] + ([f"and {len(s.measures) - MOST} more"] if len(s.measures) > MOST else [])
-    measures_wide = max([_long(counted, 12.5)] + [_long(n, 12) for n in lists]) + 24
-    metrics = plural(len({m.metric for m in s.measures if m.metric}), "catalog metric")
-    metric_wide = max([_long(m.metric, 12) for m in linked] + [0])
-    metrics_wide = max(_long(metrics, 12.5), metric_wide + 14 + _long("signed link", 12) + 18) + 24
-    report_lines = {r.name: ["report on this model,", "no visuals yet"] if r.empty else ["report"] for r in s.reports}
-    reports_wide = max([_long(r.name, 12.5) for r in s.reports] + [_long(w, 12) for v in report_lines.values() for w in v] + [0]) + 24
+    """The one file that may be committed, with its own style."""
+    drawn = story_scene(s)
     decided = any(b.mark for b in s.boxes.values()) or DOTTED in s.lines.values()
-    legend = LEGEND if decided else [x for x in LEGEND if x[0] != DOTTED]
-    parts = ([reports_wide] if s.reports else []) + ([measures_wide] if s.measures or s.calculated else []) + ([metrics_wide] if linked else [])
-    summary_wide, legend_wide = max(_long(s.title, 18), _long(s.summary, 13)), sum(75 + _long(w, 12) for _, w in legend)
-    inner = max(placed.height, sum(parts) + 46 * (len(parts) - 1), summary_wide - GUTTER, legend_wide - GUTTER)
-    width = GUTTER + inner + 2 * SIDE
-    right = width - SIDE
-    lines_tall = 34 + STEP * len(lists)
-    y_metrics = right - metrics_wide
-    x_measures = (y_metrics - 46 if linked else right) - measures_wide
-    height = y + (max(lines_tall, len(s.reports) * 74) if parts else -GAP_DOWN - 16) + 52
-
-    out = [f"<title>{esc(s.title)}</title>", f"<style>{SVG_CSS}{DECIDED_CSS if decided else ''}</style>",
-           f'<rect class="bg" width="{width}" height="{height}" stroke="none"/>',
-           f'<text class="big" x="{SIDE}" y="34">{esc(s.title)}</text>', f'<text class="sum" x="{SIDE}" y="57">{esc(s.summary)}</text>']
-    for r, heading in enumerate(s.rows + (["Used by"] if parts else [])):
-        at = tops[r] + deep[r] // 2 + 4 if r < len(s.rows) else y + 20
-        said = _wrap(heading.upper(), GUTTER - 14, 13)
-        out += [f'<text class="hh" x="{SIDE}" y="{at - 7 * (len(said) - 1) + 14 * i}">{esc(w)}</text>' for i, w in enumerate(said)]
-    for (a, b), look in sorted(s.lines.items()):
-        if (a, b) in placed.beside:                      # it closes a loop: around the side
-            xa, xb, ya, yb = x[a], x[b], tops[s.at[a]] + tall[a] // 2, tops[s.at[b]] + tall[b] // 2
-            bend = min(xa, xb) - 30
-            out.append(f'<path class="e {look}" d="M{xa} {ya}C{bend} {ya} {bend} {yb} {xb - 6} {yb}"/>'
-                       f'<path class="a {look}" d="M{xb} {yb}l-8-4v8z"/>')
-            continue
-        points = [(tops[s.at[a]] + tall[a], x[a] + wide[a] // 2)]
-        for r, across, _ in placed.routes[(a, b)]:
-            points += [(tops[r], SIDE + GUTTER + across), (tops[r] + deep[r], SIDE + GUTTER + across)]
-        out.append(_line(points + [(tops[s.at[b]], x[b] + wide[b] // 2)], look, down=True))
-
-    def below(tables: set[str], to: int, top: int) -> None:
-        for t in sorted(tables, key=s.order.index):
-            under = [(tops[s.at[t]] + tall[t], x[t] + wide[t] // 2)]
-            if s.at[t] < len(s.rows) - 1:                # another row of tables is below this one
-                under.append((tops[-1] + deep[-1], under[0][1]))
-            out.append(_line(under + [(top, to)], "solid", down=True))
-    if parts:
-        for i, r in enumerate(s.reports):
-            below(r.tables, SIDE + GUTTER + reports_wide // 2, y + 74 * i)
-        if s.measures or s.calculated:
-            below(s.feeds, x_measures + measures_wide // 2, y)
-    for k in sorted(s.boxes, key=lambda k: (s.at[k], x[k], k)):
-        b, top = s.boxes[k], tops[s.at[k]]
-        out.append(f'<g class="{b.look}{" gap" if b.look in GAP_LOOKS else ""}"><title>{esc(b.full or b.lines[0])}</title>'
-                   f'<rect x="{x[k]}" y="{top}" width="{wide[k]}" height="{tall[k]}" rx="7"/>')
-        out += [f'<text class="n" x="{x[k] + 12}" y="{top + 19 + i * LINE_HEIGHT}">{esc(n)}</text>' for i, n in enumerate(names[k])]
-        under = top + 17 + LINE_HEIGHT * len(names[k])
-        if subs[k]:
-            out.append(f'<text class="w" x="{x[k] + 12}" y="{under}">{esc(subs[k])}</text>')
-        elif b.status:
-            out.append(_pill(b.status, x[k] + 10, under - 11))
-        if b.mark:
-            out.append(f'<text class="k" x="{x[k] + 12}" y="{top + tall[k] - 12}">{esc(b.mark)}</text>')
-        out.append("</g>")
-    for i, r in enumerate(s.reports):
-        top, said = y + 74 * i, report_lines[r.name]
-        out.append(_panel(SIDE + GUTTER, top, reports_wide, 32 + 15 * len(said), r.name, [
-            f'<text class="w" x="{SIDE + GUTTER + 12}" y="{top + 37 + 15 * j}">{esc(w)}</text>' for j, w in enumerate(said)]))
-    if s.measures or s.calculated:
-        out.append(_panel(x_measures, y, measures_wide, lines_tall, counted, [
-            f'<text class="{"m" if i < len(linked) else "w"}" x="{x_measures + 12}" y="{y + 41 + STEP * i}">{esc(n)}</text>'
-            for i, n in enumerate(lists)]))
-    if linked:
-        marks = []
-        for i, m in enumerate(linked):
-            at = y + 41 + STEP * i
-            out.append(_line([(x_measures + measures_wide, at - 4), (y_metrics, at - 4)], "solid"))
-            marks.append(f'<text class="m" x="{y_metrics + 12}" y="{at}">{esc(m.metric)}</text>')
-            after = y_metrics + 12 + metric_wide + 14
-            marks.append(f'<g class="st-{LOOKS[TRACED][0]}">{_icon(TRACED, after, at - 10)}<text class="l" x="{after + 16}" y="{at}">signed link</text></g>'
-                         if m.signed else f'<text class="w" x="{after}" y="{at}">not signed</text>')
-        out.append(_panel(y_metrics, y, metrics_wide, 34 + STEP * len(linked), metrics, marks))
-    at = SIDE
-    for look, said in legend:
-        out.append(f'<g>{_line([(at, height - 20), (at + 44, height - 20)], look)}<text class="w" x="{at + 52}" y="{height - 16}">{said}</text></g>')
-        at += 75 + _long(said, 12)
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" class="lin" role="img" aria-label="{esc(s.title + ". " + s.summary)}" width="{width}" '
-            f'height="{height}" viewBox="0 0 {width} {height}">' + "\n".join(out) + "</svg>")
-
-
-LEGEND = (("solid", "recorded, or read from the query"), (WAVY, "declared in settings"), (DOTTED, "declared by an owner"), (DASHED, "a gap"))
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" class="lin" role="img" aria-label="{esc(s.title + ". " + s.summary)}" width="{drawn.width}" '
+            f'height="{drawn.height}" viewBox="0 0 {drawn.width} {drawn.height}">' + "\n".join([
+                f"<title>{esc(s.title)}</title>", f"<style>{SVG_CSS}{DECIDED_CSS if decided else ''}</style>",
+                f'<rect class="bg" width="{drawn.width}" height="{drawn.height}" stroke="none"/>', *map(svg_parts, drawn.parts)]) + "</svg>")
 
 
 # ---------------------------------------------------------------- the page
@@ -689,27 +401,9 @@ def _picture_card(p: Picture | None, missing: str) -> str:
 
 
 def _legend() -> str:
-    lines = "".join(f'<span><svg class="lin" width="50" height="12" aria-hidden="true">{_line([(0, 6), (48, 6)], look)}</svg>{words}</span>'
-                    for look, words in LEGEND)
-    gaps = "".join(f'<span><svg class="lin" width="30" height="16" aria-hidden="true"><g class="{look}"><rect x="1" y="1" width="28" '
-                   f'height="14" rx="3"/></g></svg>{words}</span>' for look, words in
-                   (("broken", "gap in the chain"), ("none", "no source at all"), ("unknown", "couldn't be checked")))
-    gaps += "".join(f'<span><svg class="lin" width="48" height="22" aria-hidden="true"><g class="{look}">{_outline(look, 2, 2, 44, 18)}'
-                    f'<path class="i" transform="translate(18 5)" d="{RISK_ICONS[look]}"/></g></svg>{words}</span>' for look, words in
-                    (("risk", "at risk"), ("accepted", "accepted risk, until its date")))
-    return f'<div class="legend">{lines}{gaps}<span><span class="sql">Native SQL</span> logic written inside the model</span></div>'
-
-
-def _seen(usage: Usage | None) -> str:
-    if usage is None:
-        return "not checked"
-    s = usage.seen
-    if s.problem:
-        return s.problem
-    words = ", ".join(f"{k} {n}" for k, n in {**s.counts, **s.access}.items())
-    more = "".join(f", {name} {n} (not mapped)" for name, n in sorted(s.unmapped.items()))
-    return (f"the whole model: {words}{more}. {s.complete + s.partial + s.missing} days to {s.until}: {s.complete} captured, {s.partial} "
-            f"partly, {s.missing} missing. A missing day is never counted as zero use")
+    samples = "".join(f'<span><svg class="lin" width="{s.width}" height="{s.height}" aria-hidden="true">{"".join(map(svg_parts, s.parts))}</svg>{words}</span>'
+                      for words, s in legend_scenes())
+    return f'<div class="legend">{samples}<span><span class="sql">Native SQL</span> logic written inside the model</span></div>'
 
 
 def _todo(row) -> str:
@@ -806,7 +500,7 @@ def _coverage(m: ModelView, view: View) -> str:
         rows.append(f'<tr id="row-{t.id}" class="{"on" if i == 0 else ""}" data-status="{esc("|".join(flags))}" data-owner="{esc(r.owner)}">'
                     f'<td><button type="button" data-pick="{t.id}">{esc(r.table)}</button></td><td>{_html_pill(r.lineage)}{_said_html(r)}'
                     + ('<br><span class="mark">personal location</span>' if r.personal else "")
-                    + f'</td><td>{esc(t.traced_to)}<small>{esc(t.detail)}</small></td><td{" class=sql" if r.native else ""}>{esc(t.query)}</td>'
+                    + f'</td><td>{esc(t.traced_to)}<small>{esc(sentence(t.detail))}</small></td><td{" class=sql" if r.native else ""}>{esc(t.query)}</td>'
                     f"<td>{esc(SHORT_OWNER.get(r.owner, r.owner))}</td></tr>")
     owners = sorted({t.row.owner for t in m.tables})
     status = [("", "Every status"), ("attention", "Needs attention")] + [(s, s) for s in STATUSES] + \
@@ -873,7 +567,7 @@ def _uses(usage: Usage | None, t: TableView) -> str:
     out.append(f"<p><b>Declared for the model: {len(declared)}</b></p>")
     if declared:
         out.append("<ul>" + "".join(f"<li>{esc(u.name)} ({esc(u.kind)}, {esc(u.note)}). Owner: {esc(u.owner)}</li>" for u in declared) + "</ul>")
-    out.append(f"<p><b>Seen using it:</b> {esc(_seen(usage))}</p>")
+    out.append(f"<p><b>Seen using it:</b> {esc(seen_words(usage))}</p>")
     for line in usage.not_listed if usage else []:
         out.append(f'<p class="muted small">Not in these lists: {esc(line)}</p>')
     if usage and usage.seen_only:

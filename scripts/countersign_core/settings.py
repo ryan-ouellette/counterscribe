@@ -137,6 +137,24 @@ class SettingsError(Exception):
                          + "\n".join(f"  - {p}" for p in problems))
 
 
+# What a YAML parser may say about its own rules. Anything else it quotes can be a piece of the file.
+_PARSER_QUOTES = re.compile(r"'(?:<[a-z ]+>|[,:?\[\]{}\-])'")
+
+
+class UnreadableSettings(SettingsError):
+    """The file isn't valid YAML. words: what to do, for a person. details: what the parser said, only when that can't
+    repeat the file, for a screen that can fold it away."""
+
+    def __init__(self, where: str, error: yaml.YAMLError):
+        mark, said = getattr(error, "problem_mark", None), getattr(error, "problem", None) or ""
+        look = f"Look at line {mark.line + 1}. " if mark is not None else ""
+        self.words = f"{where} can't be read. {look}Nothing that uses it will start until it is fixed."
+        rest = _PARSER_QUOTES.sub("", said)
+        self.details = said if not re.search(r"['\"#\d]", rest) else ""
+        super().__init__(where, [f"it isn't valid YAML. {look}".strip()])
+        self.args = (self.words,)
+
+
 class MissingSettings(SettingsError):
     def __init__(self, where: str, template: str):
         self.where, self.problems = where, [f"{where} is missing"]
@@ -1971,7 +1989,7 @@ def settings_problems(path: Path, project: Project) -> list[str]:
     try:
         data, duplicates = _read(path)
     except yaml.YAMLError as e:
-        return [f"not valid YAML: {e}"]
+        return UnreadableSettings("", e).problems
     return duplicates + _walk(SHAPE, data, "", project) + _decision_role_problems(data)
 
 
@@ -1980,10 +1998,13 @@ def load_settings(project: Project | None = None) -> Settings:
     where = project.rel(project.settings)
     if not project.settings.exists():
         raise MissingSettings(where, project.rel(project.settings_template))
+    try:
+        data, _ = _read(project.settings)
+    except yaml.YAMLError as e:
+        raise UnreadableSettings(where, e) from None
     problems = settings_problems(project.settings, project)
     if problems:
         raise SettingsError(where, problems)
-    data, _ = _read(project.settings)
     return Settings(project.settings, data)
 
 
@@ -1999,7 +2020,7 @@ def load_setting(project: Project | None, dotted: str) -> Any:
     try:
         data, duplicates = _read(project.settings)
     except yaml.YAMLError as e:
-        raise SettingsError(where, [f"not valid YAML: {e}"]) from None
+        raise UnreadableSettings(where, e) from None
     if duplicates:
         raise SettingsError(where, duplicates)
     rule: Any = SHAPE

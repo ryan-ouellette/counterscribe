@@ -493,6 +493,19 @@ note that Inbox and Review move to the web app.
   lineage run on it from about 2 to 0.3.
 - **A tab on another site may link to the app** and open its first page. Every other request that another site starts is refused.
 
+### What commit 3 settled (2026-12-27)
+
+- **The drawing split.** `lineage_scene.py` works out where everything goes, as plain data. `lineage_draw.py` turns that into the HTML page and the committed
+  picture, and the web app turns the same data into its own map. The FEC picture came out byte for byte the same before its new color.
+- **One new color,** `line` (`#a9b4b6`), for plain boxes in both maps and the FEC picture. Only that color changed in the picture. Its outer frame shares
+  the boxes' rule, so it took the darker line too.
+- **A button and a signature ask the same checks.** They were split out of `to_sign` in `lineage_signing.py`, with the same words in the same order. `actions`
+  and `about_decision` only read. A test compares them for every table and three signers.
+- **Unreadable settings** have their own error (`UnreadableSettings`): the file and line in plain words, and the parser's words only when they can't repeat a value.
+- **No single example map holds both** an "at risk" and an "accepted until" box: Contoso Sales has the first and Contoso Supply the second.
+- **"Couldn't check" tables had nothing under To do** although the page points there. Each reason now has its own step
+  (`lineage_steps.py`), or says plainly that there is none. A test does the step for one of them and sees the table pass.
+
 ## 12. Risks
 
 ### Is this the right choice?

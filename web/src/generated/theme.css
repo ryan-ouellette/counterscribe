@@ -3,6 +3,7 @@
   --page: #f8f6f2;
   --white: #ffffff;
   --border: #e2dfd8;
+  --line: #a9b4b6;
   --brand: #174c5a;
   --selected: #e4f1f4;
   --text: #17262b;
@@ -27,3 +28,47 @@
 .look-broken { color: var(--broken); background: var(--on-broken); }
 .look-none { color: var(--none); background: var(--on-none); }
 .look-unknown { color: var(--unknown); background: var(--on-unknown); }
+
+.lin{font-family:'Segoe UI',system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;fill:var(--text)}
+.lin .bg{fill:var(--white)}
+.lin .h{font-size:11px;font-weight:600;letter-spacing:.06em;fill:var(--muted)}
+.lin .n{font-size:12.5px;font-weight:600}
+.lin .s{font-size:11.5px;fill:var(--muted)}
+.lin .big{font-size:18px;font-weight:600}
+.lin .sum{font-size:13px;fill:var(--muted)}
+.lin .hh{font-size:12px;font-weight:600;letter-spacing:.03em;fill:var(--muted)}
+.lin .w{font-size:12px;fill:var(--muted)}
+.lin .m,.lin .l{font-size:12px}
+.lin .l{font-weight:600}
+.lin .q{font-size:11.5px;font-weight:600;fill:var(--brand)}
+.lin .p{font-size:12px;font-weight:600}
+.lin rect{fill:var(--white);stroke:var(--line);stroke-width:1.2}
+.lin .table rect{stroke:var(--brand);stroke-width:1.8}
+.lin .focus rect{fill:var(--selected);stroke:var(--brand);stroke-width:2.4}
+.lin .risk rect{stroke:var(--partly);stroke-width:2}
+.lin .broken rect{fill:var(--on-broken);stroke:var(--broken);stroke-width:1.6;stroke-dasharray:6 4}
+.lin .none rect{fill:var(--on-none);stroke:var(--none);stroke-width:1.6;stroke-dasharray:6 4}
+.lin .unknown rect{fill:var(--on-unknown);stroke:var(--unknown);stroke-width:1.6;stroke-dasharray:6 4}
+.lin .gap .s,.lin .gap .w{fill:var(--text)}
+.lin .e{fill:none;stroke:var(--muted);stroke-width:1.5}
+.lin .e.dashed{stroke:var(--none);stroke-dasharray:6 4}
+.lin .e.wavy{stroke:var(--brand)}
+.lin .a{fill:var(--muted)}
+.lin .a.dashed{fill:var(--none)}
+.lin .a.wavy{fill:var(--brand)}
+.lin .i{fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.lin .st-traced rect{fill:var(--on-traced);stroke:none}.lin .st-traced text{fill:var(--traced)}.lin .st-traced .i{stroke:var(--traced)}
+.lin .st-partly rect{fill:var(--on-partly);stroke:none}.lin .st-partly text{fill:var(--partly)}.lin .st-partly .i{stroke:var(--partly)}
+.lin .st-declared rect{fill:var(--on-declared);stroke:none}.lin .st-declared text{fill:var(--declared)}.lin .st-declared .i{stroke:var(--declared)}
+.lin .st-broken rect{fill:var(--on-broken);stroke:none}.lin .st-broken text{fill:var(--broken)}.lin .st-broken .i{stroke:var(--broken)}
+.lin .st-none rect{fill:var(--on-none);stroke:none}.lin .st-none text{fill:var(--none)}.lin .st-none .i{stroke:var(--none)}
+.lin .st-unknown rect{fill:var(--on-unknown);stroke:none}.lin .st-unknown text{fill:var(--unknown)}.lin .st-unknown .i{stroke:var(--unknown)}
+
+.lin .k{font-size:11.5px;font-weight:600;fill:var(--text)}
+.lin .e.dotted{stroke:var(--brand);stroke-width:2.6;stroke-linecap:round;stroke-dasharray:.1 6}
+.lin .a.dotted{fill:var(--brand)}
+
+.lin .risk>rect{stroke:var(--partly);stroke-width:3}
+.lin .accepted>rect{stroke:var(--unknown);stroke-width:1.4}
+.lin .risk>.i{stroke:var(--partly)}
+.lin .accepted>.i{stroke:var(--unknown)}

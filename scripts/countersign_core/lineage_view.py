@@ -17,6 +17,7 @@ Reads nothing itself: no file, no network, nothing from the AI side. A web front
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from . import lineage_decision as ld, rules
@@ -103,6 +104,7 @@ class ModelView:
     tables: list[TableView]
     usage: Usage | None
     picture: Picture | None
+    whole: Picture | None = None                         # the same, with what uses its tables (the web app's map)
 
     @property
     def by_owner(self) -> int:
@@ -187,6 +189,11 @@ class Story:
 
 def plural(n: int, what: str) -> str:
     return f"{n} {what}{'' if n == 1 else 's'}"
+
+
+def sentence(text: str) -> str:
+    """A capital where a text starts with an ordinary word. A name (staging.orders, stg_orders, dbt) stays exactly as it is."""
+    return text[:1].upper() + text[1:] if re.match(r"(?!dbt\b)[a-z]+(?:'[a-z]+)?(?=[\s,:]|$)", text) else text
 
 
 def _until(day: str) -> str:
@@ -329,14 +336,16 @@ class _Maker:
                 box.mark = _until(min(spoiled))
 
     # ---- the pictures
-    def model(self, name: str, rows: list[Row]) -> Picture:
-        p = Picture(f"{name}: where each table comes from", aside=True)
+    def model(self, name: str, rows: list[Row], used: bool = False) -> Picture:
+        p = Picture(f"{name}: where each table comes from{', and what uses it' if used else ''}", aside=not used)
         p.zero = {r.key for r in rows}
         p.order = [r.key for r in sorted(rows, key=lambda r: (MAP_ORDER.index(r.lineage), r.table.lower(), r.key))]
         self.upstream(p, sorted(p.zero))
         for r in rows:
             self.own_gaps(p, r)
             p.boxes[r.key].sub = ""
+        if used:
+            self.users(p, [r.key for r in rows])
         self.accept(p)
         return p
 
@@ -656,6 +665,19 @@ def _why(row: Row, view: TableView) -> str:
             f"Nothing found uses it directly, but {trouble}.") + unread
 
 
+def seen_words(usage: Usage | None) -> str:
+    """What the activity log counted for a table's model."""
+    if usage is None:
+        return "not checked"
+    s = usage.seen
+    if s.problem:
+        return s.problem
+    words = ", ".join(f"{k} {n}" for k, n in {**s.counts, **s.access}.items())
+    more = "".join(f", {name} {n} (not mapped)" for name, n in sorted(s.unmapped.items()))
+    return (f"the whole model: {words}{more}. {s.complete + s.partial + s.missing} days to {s.until}: {s.complete} captured, {s.partial} "
+            f"partly, {s.missing} missing. A missing day is never counted as zero use")
+
+
 # ---------------------------------------------------------------- everything
 
 def named(row: Row, only: str) -> bool:
@@ -663,8 +685,9 @@ def named(row: Row, only: str) -> bool:
     return wanted in (row.model.lower(), row.model_key.lower(), row.model.lower().rsplit(" / ", 1)[-1])
 
 
-def build(report: LineageReport, only: str | None = None) -> View:
-    """only: the pages of that one model. The report must hold every model, so a chain through another one is still whole."""
+def build(report: LineageReport, only: str | None = None, most: int | None = None) -> View:
+    """most: how many pictures of each kind; a file keeps to MAX_PICTURES. only: the pages of that one model. The report must hold every model, so a chain through another one is still whole."""
+    most = MAX_PICTURES if most is None else most
     graph = report.built.graph if report.built else Graph()
     looked = report.built.builder.looked if report.built and report.built.builder else {}
     every = [(r, False) for r in report.rows] + [(r, True) for r in report.scan_rows]
@@ -684,12 +707,12 @@ def build(report: LineageReport, only: str | None = None) -> View:
         for t in tables:
             if t.picture is not None:
                 drawn += 1
-                if drawn > MAX_PICTURES:
+                if drawn > most:
                     t.picture = None
         followed = [r for _, r in rows if r.key]
-        models.append(ModelView(f"m{n}", name, scanned, tables, usage, fold(maker.model(name, followed)) if followed else None))
-    if drawn > MAX_PICTURES:
-        left_out.append(f"Pictures of {drawn - MAX_PICTURES} tables: only the first {MAX_PICTURES} are in this file. Their words are "
+        models.append(ModelView(f"m{n}", name, scanned, tables, usage, *((fold(maker.model(name, followed, used)) for used in (False, True)) if followed else (None, None))))
+    if drawn > most:
+        left_out.append(f"Pictures of {drawn - most} tables: only the first {most} are in this file. Their words are "
                         "all here. For one model's: --view --where MODEL")
 
     def written(key: str) -> bool:
@@ -706,9 +729,9 @@ def build(report: LineageReport, only: str | None = None) -> View:
                 n = graph.nodes[k]
                 label = "A personal location, masked" if n.kind == "personal location" else n.label
                 found.append((f"{label} ({n.kind})", fold(p)))
-        if len(found) > MAX_PICTURES:
-            left_out.append(f"{len(found) - MAX_PICTURES} {what}: only the first {MAX_PICTURES} are in this file")
-        return found[:MAX_PICTURES]
+        if len(found) > most:
+            left_out.append(f"{len(found) - most} {what}: only the first {most} are in this file")
+        return found[:most]
     sources = pictures(SOURCES, maker.source, "sources")
     consumers = pictures(CONSUMERS, maker.consumer, "consumers")
     s = report.scanned

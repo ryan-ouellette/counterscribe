@@ -6,6 +6,10 @@
     decisions(...)         every signed decision, whether it counts today, and its ledger entry
     facts(...)             the same without the entry, for whoever shows them (lineage_decision.Facts)
     may_withdraw(...)      the person who signed, or anyone who may decide for that team today
+    actions(...)           which decisions a table allows now, and why not: what a screen's buttons say. The same checks to_sign makes,
+                           without the typed text, so a button and a signature can't disagree
+    about_decision(...)    the same for a signed decision: withdrawing it, and signing it again
+    withdrawn(...)         the decisions somebody took back
 
 Lineage and AI code never load this module: it reads the ledger. What a decision changes, and when it stops counting, is in
 lineage_decided.py, which gets the signed text handed in.
@@ -27,7 +31,7 @@ import re
 from dataclasses import dataclass, field
 
 from . import ledger, lineage_decision as ld, lineage_rules, model_levels, pbi_links, practice, rules, scan_store, snapshots
-from .identity import IdentityError, Signer, identity_source
+from .identity import IdentityError, Signer, acting, identity_source
 from .items import Item
 from .ledger_store import ledger_store
 from .lineage_decided import Places, exception_now, stop_at, stops, this_day, unread
@@ -83,6 +87,40 @@ class ToSign:
 class Decision:
     fact: ld.Fact
     entry: dict
+
+
+@dataclass(frozen=True)
+class No:
+    """Why something can't be signed, in words that are safe to show."""
+    words: str
+    unread: bool = False                             # only because something couldn't be read now: not checked, not refused
+
+    def add_to(self, result: ToSign) -> None:
+        (result.not_checked if self.unread else result.problems).append(self.words)
+
+
+@dataclass(frozen=True)
+class Choice:
+    """One place an action could be about."""
+    label: str
+    no: str = ""                                     # why not; empty when it is allowed
+
+
+@dataclass(frozen=True)
+class Action:
+    kind: str                                        # one of ld.KINDS
+    choices: tuple[Choice, ...] = ()
+    no: str = ""                                     # why not, whatever the place
+
+    @property
+    def allowed(self) -> bool:
+        return not self.no and any(not c.no for c in self.choices)
+
+    def why_not(self) -> list[str]:
+        """Empty when it is allowed. With several places, each reason has its place."""
+        if self.allowed:
+            return []
+        return [self.no] if self.no else [f"{c.label}: {c.no}" if len(self.choices) > 1 else c.no for c in self.choices]
 
 
 @dataclass
@@ -189,6 +227,12 @@ def may_withdraw(project: Project, entry: dict, signer: str, now: dt.datetime | 
         state = load(project, now)
     except SettingsError:
         return False
+    return _may_withdraw(state, entry, signer)
+
+
+def _may_withdraw(state: State, entry: dict, signer: str) -> bool:
+    if entry.get("signer") == signer:
+        return True
     person = state.people.get(signer)
     if state.problem or person is None or _role_problem(state, entry["kind"], person.role):
         return False
@@ -196,7 +240,7 @@ def may_withdraw(project: Project, entry: dict, signer: str, now: dt.datetime | 
     rows = [state.rows[key]] if key in state.rows else state.reached_by.get(key, [])
     if rows:
         return _speaks_for(state, signer, key, rows)
-    definition, _ = _signed_text(project, entry)
+    definition, _ = _signed_text(state.project, entry)
     teams = [lineage_rules.named_owner(key, state.owners) or (definition or {}).get("team") or ""]
     model = (state.report.built.entries.get(key.split(":")[1]) or {}).get("owner") if entry["kind"] == ld.EXCEPTION else None
     return signer == model or any(signer in _listed(state, t) for t in teams)
@@ -354,21 +398,132 @@ def _content_problem(state: State, rows: list[Row], scanned: dict[str, dict]) ->
     return MADE_UP_DATA if _is_made_up(state, rows) and not _made_up_accepted(state.project) else None
 
 
+# ---------------------------------------------------------------- what stops a decision, before any text is typed
+
+def _anyone_no(state: State, kind: str, signer: Signer | None) -> No | None:
+    """What stops this person from making this kind of decision about anything."""
+    if not state.settings["enabled"]:
+        return No("decisions about lineage are switched off (lineage.decisions.enabled in organization.yml)")
+    if state.problem:
+        return No(state.problem, unread=True)
+    if signer is None:
+        return No("who is signing isn't confirmed")
+    if is_reserved(signer.email.rpartition("@")[2]) and not _made_up_accepted(state.project):
+        return No(MADE_UP_SIGNER)
+    role = _role_problem(state, kind, signer.role)
+    return No(role) if role else None
+
+
+def _gap_no(state: State, node: Node, signer: Signer) -> No | None:
+    """What stops a link or an explanation for this place."""
+    stop, rows = stop_at(state.graph, node), state.reached_by[node.key]
+    if stop.personal:
+        return No(PERSONAL)
+    if stop.recorded or stop.declared:
+        return No("nothing is missing there: " + ("a system records what fills it" if stop.recorded else "settings declare it"))
+    if stop.gap is None:
+        return No(f"it can't be read in full now: {stop.why}", unread=True)
+    said = _team_problem(state, signer.id, node.key, rows) or _content_problem(state, rows, _scanned(state, rows))
+    return No(said) if said else None
+
+
+def _link_no(state: State, node: Node) -> No | None:
+    """What stops a link for a place that can be explained."""
+    if stop_at(state.graph, node).gap != "table" or state.places.warehouse_of(node.key) is None:
+        return No(f"only a table in a warehouse {PRODUCT} reads can be linked to other tables: explain how it's loaded instead")
+    return None
+
+
+def _exception_no(state: State, row: Row, signer: Signer) -> No | None:
+    if team := _team_problem(state, signer.id, row.key, [row]):
+        return No(team)
+    if row.status == rules.PASSED:
+        return No("it passes, so there is nothing to accept")
+    if row.status == rules.NOT_CHECKED:
+        return No("it couldn't be checked: only a table that failed can be accepted")
+    if unread(state.ends[row.key]):
+        return No("part of its chain couldn't be read now, so nobody can say what would be accepted", unread=True)
+    scanned = _scanned(state, [row])
+    if any(endorsement_of(d) not in ("none", "promoted") for d in scanned.values()):
+        return No("the model is certified: an exception on certified content needs a second approver, which isn't built yet "
+                  "(lineage.decisions.on_certified)")
+    content = _content_problem(state, [row], scanned)
+    return No(content) if content else None
+
+
+def _signer_now(state: State) -> tuple[Signer | None, str]:
+    """(who is signing, why nobody is). Asked again each time, never kept."""
+    who = acting(state.project)
+    return (who.signer, "") if who.ok else (None, "; ".join(who.problems) or "no signer was found")
+
+
+def _place_no(state: State, kind: str, key: str, signer: Signer) -> str:
+    node = state.graph.nodes.get(key)
+    if node is None or key not in state.reached_by:
+        return "no table's chain reaches it any more"
+    no = _gap_no(state, node, signer) or (_link_no(state, node) if kind == ld.LINK else None)
+    return no.words if no else ""
+
+
+def actions(state: State, key: str | None) -> tuple[str, list[Action]]:
+    """(why nobody can sign, the three decisions for one Power BI table). A link or an explanation is about each place where the table's
+    chain stops, or where an owner's word already fills the gap. Writes nothing."""
+    signer, nobody = _signer_now(state)
+    row = state.rows.get(key or "")
+    out = []
+    for kind in ld.KINDS:
+        if no := _anyone_no(state, kind, signer):
+            out.append(Action(kind, no=nobody or no.words))
+        elif row is None:
+            out.append(Action(kind, no="its model couldn't be read, so nobody can say what is missing"))
+        elif kind == ld.EXCEPTION:
+            no = _exception_no(state, row, signer)
+            out.append(Action(kind, (Choice(row.subject, no.words if no else ""),)))
+        else:
+            out.append(_about_places(state, kind, row, signer))
+    return nobody, out
+
+
+def _about_places(state: State, kind: str, row: Row, signer: Signer) -> Action:
+    places = [e["key"] for e in state.ends[row.key]] + [ld.about(f.item) for f in row.decisions if f.kind in ld.GAP_KINDS and f.counts]
+    if not places:
+        return Action(kind, no="nothing is missing: no branch of its chain stops")
+    if set(places) == {row.key}:
+        return Action(kind, no="its own query couldn't be followed, so no other place is missing a source")
+    return Action(kind, tuple(Choice(state.places.label(p), _place_no(state, kind, p, signer)) for p in dict.fromkeys(places) if p != row.key))
+
+
+def about_decision(state: State, fact: ld.Fact) -> tuple[str, str | None]:
+    """(why this person can't withdraw it, why they can't sign it again): empty when they can, and None when nothing asks for signing it
+    again. Writes nothing."""
+    signer, nobody = _signer_now(state)
+    entry = latest_entries(state.project).get(fact.item)
+    if signer is None:
+        withdraw = nobody
+    elif entry is None or entry["action"] != "sign":
+        withdraw = "it was withdrawn since this was read"
+    else:
+        withdraw = "" if _may_withdraw(state, entry, signer.id) else "only the person who signed it, or a signer listed for its team, can (lineage.decisions.teams)"
+    if not (fact.state in (ld.NEEDS_REVIEW, ld.ENDED) or fact.confirm or fact.ends_soon):
+        return withdraw, None
+    key = ld.about(fact.item)
+    if no := _anyone_no(state, fact.kind, signer):
+        return withdraw, nobody or no.words
+    if fact.kind != ld.EXCEPTION:
+        return withdraw, _place_no(state, fact.kind, key, signer)
+    if key not in state.rows:
+        return withdraw, "the table isn't there any more"
+    no = _exception_no(state, state.rows[key], signer)
+    return withdraw, no.words if no else ""
+
+
 # ---------------------------------------------------------------- one decision
 
 def to_sign(state: State, wish: Wish, signer: Signer | None) -> ToSign:
     """One decision, checked. Writes nothing. The first rule that fails is the one shown."""
     result = ToSign("that place" if state.patterns.found_in(wish.place) else wish.place, state.today)
-    if not state.settings["enabled"]:
-        result.problems.append("decisions about lineage are switched off (lineage.decisions.enabled in organization.yml)")
-    elif state.problem:
-        result.not_checked.append(state.problem)
-    elif signer is None:
-        result.problems.append("who is signing isn't confirmed")
-    elif is_reserved(signer.email.rpartition("@")[2]) and not _made_up_accepted(state.project):
-        result.problems.append(MADE_UP_SIGNER)
-    elif role := _role_problem(state, wish.kind, signer.role):
-        result.problems.append(role)
+    if no := _anyone_no(state, wish.kind, signer):
+        no.add_to(result)
     elif wish.kind == ld.EXCEPTION:
         _exception(state, wish, signer, result)
     else:
@@ -384,25 +539,17 @@ def _gap(state: State, wish: Wish, signer: Signer, result: ToSign) -> None:
         result.problems.append(why)
         return
     result.key, result.label = ld.GAP_PREFIX + node.key, node.label
-    stop, rows = stop_at(state.graph, node), state.reached_by[node.key]
-    if stop.personal:
-        result.problems.append(PERSONAL)
-    elif stop.recorded or stop.declared:
-        result.problems.append("nothing is missing there: " + ("a system records what fills it" if stop.recorded else "settings declare it"))
-    elif stop.gap is None:
-        result.not_checked.append(f"it can't be read in full now: {stop.why}")
-    elif team := _team_problem(state, signer.id, node.key, rows):
-        result.problems.append(team)
-    elif content := _content_problem(state, rows, _scanned(state, rows)):
-        result.problems.append(content)
-    if result.problems or result.not_checked:
+    rows = state.reached_by[node.key]
+    if no := _gap_no(state, node, signer):
+        no.add_to(result)
         return
+    gap = stop_at(state.graph, node).gap
     if wish.kind == ld.LINK:
-        definition = _link(state, wish, node, stop.gap, result)
+        definition = _link(state, wish, node, gap, result)
     else:
         result.problems += text_problems(state, "the explanation", wish.words) + text_problems(state, "the kind of source", wish.source_kind, (3, 60)) \
             + text_problems(state, "the team", wish.team, (2, 60))
-        definition = ld.load_definition(node.key, node.kind, stop.gap, wish.words, wish.source_kind, wish.team)
+        definition = ld.load_definition(node.key, node.kind, gap, wish.words, wish.source_kind, wish.team)
         result.shown += [f"{node.label} is loaded by a person's word: \"{wish.words}\"", f"kind of source: {wish.source_kind}; team: {wish.team}"]
     if result.problems or result.not_checked or definition is None:
         result.shown = []
@@ -415,10 +562,10 @@ def _gap(state: State, wish: Wish, signer: Signer, result: ToSign) -> None:
 
 
 def _link(state: State, wish: Wish, node: Node, gap: str, result: ToSign) -> dict | None:
-    wh = state.places.warehouse_of(node.key)
-    if gap != "table" or wh is None:
-        result.problems.append(f"only a table in a warehouse {PRODUCT} reads can be linked to other tables: explain how it's loaded instead")
+    if no := _link_no(state, node):
+        no.add_to(result)
         return None
+    wh = state.places.warehouse_of(node.key)
     if not 1 <= len(wish.sources) <= ld.MAX_SOURCES:
         result.problems.append(f"pick 1 to {ld.MAX_SOURCES} tables it is filled from")
         return None
@@ -449,23 +596,9 @@ def _exception(state: State, wish: Wish, signer: Signer, result: ToSign) -> None
         result.problems.append(why)
         return
     result.key, result.label = ld.EXCEPTION_PREFIX + row.key, row.subject
-    scanned = {}
-    if team := _team_problem(state, signer.id, row.key, [row]):
-        result.problems.append(team)
-    elif row.status == rules.PASSED:
-        result.problems.append("it passes, so there is nothing to accept")
-    elif row.status == rules.NOT_CHECKED:
-        result.problems.append("it couldn't be checked: only a table that failed can be accepted")
-    elif unread(state.ends[row.key]):
-        result.not_checked.append("part of its chain couldn't be read now, so nobody can say what would be accepted")
+    if no := _exception_no(state, row, signer):
+        no.add_to(result)
     else:
-        scanned = _scanned(state, [row])
-        if any(endorsement_of(d) not in ("none", "promoted") for d in scanned.values()):
-            result.problems.append("the model is certified: an exception on certified content needs a second approver, which isn't built yet "
-                                   "(lineage.decisions.on_certified)")
-        elif content := _content_problem(state, [row], scanned):
-            result.problems.append(content)
-    if not result.problems and not result.not_checked:
         result.problems += text_problems(state, "the reason", wish.words) + _until_problems(state, wish.until)
     if result.problems or result.not_checked:
         return
@@ -574,6 +707,21 @@ def decisions(project: Project, now: dt.datetime | None = None) -> tuple[ld.Fact
     found = facts(project, now)
     entries = latest_entries(project) if found.found else {}
     return found, [Decision(f, entries[f.item]) for f in found.found]
+
+
+def tables_of(state: State, item: str) -> list[str]:
+    """The Power BI tables a decision is about today: the table itself, or every table whose chain reaches the place."""
+    key = ld.about(item)
+    return [key] if key in state.rows else sorted({r.key for r in state.reached_by.get(key, ())}, key=lambda k: state.rows[k].subject.lower())
+
+
+def withdrawn(state: State) -> list[ld.Fact]:
+    """The decisions whose latest entry takes them back, the newest first. words: the reason given."""
+    def label(key: str) -> str:
+        return state.rows[key].subject if key in state.rows else state.places.label(key) if state.places else "a place that isn't known now"
+    found = [e for e in latest_entries(state.project).values() if e["action"] == "revoke"]
+    return [ld.Fact(e["item"], e["kind"], label(ld.about(e["item"])), ld.WITHDRAWN, words=e.get("reason", ""), signer_role=e.get("signer_role", ""), signed_on=e["signed_on"])
+            for e in sorted(found, key=lambda e: (e["signed_on"], e["signed_at"]), reverse=True)]
 
 
 def facts(project: Project, now: dt.datetime | None = None) -> ld.Facts:

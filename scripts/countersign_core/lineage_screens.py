@@ -2,33 +2,59 @@
 
     models(view)                 the models to pick from, each with its counts: Coverage's first line
     tables(view, ...)            the tables of one model, filtered by status and text: Coverage's list
+    a_map(view, id)              what a map can show, and one map: a model, a source, or something that uses a model
+    a_table(view, id)            one table: its picture, why, what uses it, what to do and what was decided
+    decisions(view, ...)         every signed decision, in groups, the ones to look at first
     who(project)                 who is signing on this computer (name and role), or why nobody can: the top of every screen
 
 Every answer is made from a lineage view (lineage_view.build), so a screen says what the lineage page and scan_lineage.py say. Lists have
 items, total and next from the start, so paging later changes no screen. An ID is a short hash, so an address never holds a name.
 
-The lists read nothing themselves: no file, no ledger, nothing from the AI side. Decisions reach them inside the view, already judged, and never
-with who signed.
+The screens read nothing themselves: no file, no ledger, nothing from the AI side. Decisions reach them inside the view, already judged, and never
+with who signed. What may be done about them comes from lineage_signing, as plain words, through whoever calls this (scripts/web_app/session.py).
+Every text goes through lineage_scene.clean, and none is markup.
 """
 
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable, Collection, Iterable
+from dataclasses import dataclass
 from typing import Any
 
 from .identity import acting
-from .lineage_decision import WORDS
+from .lineage_decision import (CANT_CHECK, ENDED, EXCEPTION, IN_USE, LINK, LOAD, NEEDS_REVIEW, NOT_NEEDED, WITHDRAWN, WORDS, Fact, Facts, day_words)
 from .lineage_graph import NO_SOURCE, STATUSES
-from .lineage_view import ModelView, TableView, View
+from .lineage_scene import Group, Icon, Line, Rect, Scene, Words, clean, columns, picture_scene
+from .lineage_steps import beside, steps
+from .lineage_view import Box, ModelView, Picture, TableView, View, plural, seen_words
+from .product import NAME as PRODUCT
 from .project import Project
 
 ALL, ATTENTION, ACCEPTED = "all", "attention", "accepted"
 FILTERS = (ALL, ATTENTION, *STATUSES, ACCEPTED)
 MOST = 200                                               # tables in one answer; the rest is asked for with next
+ACTIONS = {LINK: "Add the missing link", LOAD: "Explain how it's loaded", EXCEPTION: "Accept as an exception"}
+NOT_BUILT = "Signing on this screen is not built yet."
+CANT_ACCEPT = "This can't be accepted, because nobody can say what would be accepted."
+FIRST_CHECK = " First make it possible to check: To do says how."
+NO_STEP = f"There is no step for this one: {PRODUCT} has no way to read further here. It stays \"Couldn't check\", which never counts as passed."
 
 
 class Gone(LookupError):
-    """What was asked for isn't there (any more)."""
+    """What was asked for isn't there (any more). The text says so, and never repeats what was asked."""
+
+    def __init__(self, words: str = "That isn't here any more."):
+        super().__init__(words)
+
+
+def plain(value: Any) -> Any:
+    """An answer with every text in it cleaned."""
+    if isinstance(value, str):
+        return clean(value)
+    if isinstance(value, dict):
+        return {k: plain(v) for k, v in value.items()}
+    return [plain(v) for v in value] if isinstance(value, (list, tuple)) else value
 
 
 def who(project: Project) -> dict[str, str]:
@@ -41,6 +67,10 @@ def who(project: Project) -> dict[str, str]:
 
 def short_id(*parts: object) -> str:
     return hashlib.sha256("\n".join(str(p) for p in parts).encode("utf-8")).hexdigest()[:12]
+
+
+def table_id(scanned: bool, row: Any) -> str:
+    return short_id("table", scanned, row.model_key, row.key or row.table)
 
 
 def model_id(m: ModelView) -> str:
@@ -56,13 +86,13 @@ def models(view: View) -> dict[str, Any]:
     """Model files and scanned models, each marked, because their tables are never counted together."""
     items = [{"id": model_id(m), "name": m.name, "scanned": m.scanned, "tables": len(m.tables), "attention": m.attention, "accepted": m.accepted,
               "by_owner": m.by_owner, "counts": [{"status": s, "tables": m.count(s)} for s in STATUSES]} for m in view.models]
-    return {**_listed(items, 0, max(len(items), 1)), "scan": view.scan, "notes": list(view.notes)}
+    return {**_listed(plain(items), 0, max(len(items), 1)), "scan": view.scan, "notes": list(view.notes)}
 
 
 def stops_at(t: TableView) -> list[str]:
     """The last known place on each branch that ends badly. Never where a personal location is."""
     if t.row.personal:
-        return ["a personal location"]
+        return ["A personal location"]
     found = [way[1][0] if len(way) > 1 else way[0][0] for way in t.branches if way[0][2] in ("broken", "unknown")]
     return list(dict.fromkeys(found))
 
@@ -70,7 +100,7 @@ def stops_at(t: TableView) -> list[str]:
 def table(m: ModelView, t: TableView) -> dict[str, Any]:
     r = t.row
     bad = r.status != "passed"
-    return {"id": short_id("table", m.scanned, r.model_key, r.key or r.table), "table": r.table, "status": r.lineage, "attention": bad,
+    return {"id": table_id(m.scanned, r), "table": r.table, "status": r.lineage, "attention": bad,
             "stops_at": stops_at(t) if bad else [], "comes_from": "" if bad or r.lineage == NO_SOURCE else t.traced_to, "reason": t.detail, "owner": r.owner,
             "personal": r.personal, "decision": r.mark, "not_counted": [f"signed {WORDS[f.kind]}: {f.state}" for f in r.decisions if not f.counts]}
 
@@ -83,13 +113,167 @@ def tables(view: View, model: str, status: str = ALL, text: str = "", start: int
     """One model's tables. The text is looked for in what the row shows. Raises Gone when the model isn't there."""
     m = next((m for m in view.models if model_id(m) == model), None)
     if m is None or status not in FILTERS:
-        raise Gone
+        raise Gone("That model isn't here any more.")
     words = text.casefold().split()
     rows = []
     for t in m.tables:
-        row = table(m, t)
+        row = plain(table(m, t))
         shown = " ".join([row["table"], row["status"], *row["stops_at"], row["comes_from"], row["reason"], row["owner"], row["decision"],
                           *row["not_counted"]]).casefold()
         if _wanted(row, bool(t.row.accepted_until), status) and all(w in shown for w in words):
             rows.append(row)
     return _listed(rows, start, most)
+
+
+# ---------------------------------------------------------------- pictures
+
+def _pages(view: View) -> dict[str, str]:
+    """A page's name inside the view -> the table's ID here."""
+    return {t.id: table_id(m.scanned, t.row) for m in view.models for t in m.tables}
+
+
+def _said(b: Box) -> str:
+    """Everything a box shows, in the order it is drawn, then the model it is in: what a link in the picture is called."""
+    return ", ".join([" \u2192 ".join(b.lines), *([b.status] if b.status else []), *(["Native SQL"] if b.native else []), *([b.mark or "at risk"] if b.mark or b.look == "risk" else []), *([b.sub] if b.sub else [])])
+
+
+def _drawn(part: Any, pages: dict[str, str], boxes: dict[str, Box]) -> dict[str, Any]:
+    """One piece of a scene. A box's key never leaves: it can hold a name that is masked everywhere else."""
+    if isinstance(part, Group):
+        opens = pages.get(part.row, "")
+        return {"is": "group", "look": part.look, "title": part.title, "opens": opens, "says": _said(boxes[part.key]) if opens else "",
+                "parts": [_drawn(p, pages, boxes) for p in part.parts]}
+    kind = {Words: "words", Rect: "rect", Icon: "icon", Line: "line"}[type(part)]
+    return {"is": kind, **vars(part)}
+
+
+def scene(s: Scene, pages: dict[str, str] | None = None, boxes: dict[str, Box] | None = None) -> dict[str, Any]:
+    return {"title": s.title, "width": s.width, "height": s.height, "parts": [_drawn(p, pages or {}, boxes or {}) for p in s.parts]}
+
+
+def _as_list(p: Picture, pages: dict[str, str]) -> list[dict[str, Any]]:
+    """The same picture in words: every box in its column, with what feeds it."""
+    feeds: dict[str, list[str]] = {}
+    for a, b in sorted(p.lines):
+        feeds.setdefault(b, []).append(" \u2192 ".join(p.boxes[a].lines))
+    return [{"heading": heading, "boxes": [
+        {"name": " \u2192 ".join(b.lines), "what": b.sub, "native": b.native, "status": b.status or "", "gap": b.look in ("broken", "none", "unknown") and not b.status,
+         "risk": b.look if b.look in ("risk", "accepted") else "", "mark": b.mark or ("at risk" if b.look == "risk" else ""), "opens": pages.get(b.row or "", ""),
+         "fed_by": feeds.get(k, [])} for k, b in ((k, p.boxes[k]) for k in keys)]} for heading, keys in columns(p)]
+
+
+def _picture(p: Picture, pages: dict[str, str], but: str = "") -> dict[str, Any]:
+    """but: the table whose own page this is, so its box opens nothing."""
+    pages = {k: v for k, v in pages.items() if v != but}
+    return {"scene": scene(picture_scene(p), pages, p.boxes), "columns": _as_list(p, pages), "empty": not p.lines}
+
+
+GROUPS = {"file": "Model files", "scanned": "Scanned models (Service)", "source": "Sources", "consumer": "What uses the models"}
+
+
+def a_map(view: View, which: str = "") -> dict[str, Any]:
+    """which: one of the choices' IDs; empty for the first."""
+    found: list[tuple[str, str, str, Picture | None, str]] = []
+    for m in view.models:
+        found.append((model_id(m), "scanned" if m.scanned else "file", m.name, m.whole, m.tables[0].detail if m.tables else ""))
+    for group, items in (("source", view.sources), ("consumer", view.consumers)):
+        for label, p in items:
+            key = next(k for k, b in p.boxes.items() if b.look == "focus")
+            found.append((short_id(group, key), group, label, p, ""))
+    choices = [{"id": i, "group": GROUPS[g], "name": name} for i, g, name, _, _ in found]
+    if not found:
+        return {"choices": [], "id": "", "name": "", "picture": None, "unread": ""}
+    chosen = next((f for f in found if f[0] == which), None) if which else found[0]
+    if chosen is None:
+        raise Gone("What this map showed isn't here any more.")
+    i, _, name, p, why = chosen
+    return plain({"choices": choices, "id": i, "name": name, "picture": _picture(p, _pages(view)) if p else None, "unread": "" if p else why})
+
+
+# ---------------------------------------------------------------- one table
+
+def _uses(m: ModelView, t: TableView) -> list[dict[str, Any]]:
+    """What uses it: what is known, what only uses the model, what was declared and what was seen. Never added together."""
+    def line(words: str, items: Iterable[str] = ()) -> dict[str, Any]:
+        return {"words": words, "items": list(items)}
+    usage, known = m.usage, sum(t.users.values())
+    out = [line(f"Built on it: {known}" + (f" ({', '.join(plural(n, k) for k, n in t.users.items())})" if known else ""))]
+    if t.empty:
+        out.append(line(f"Built on the model: {sum(t.empty.values())} ({', '.join(plural(n, k) for k, n in sorted(t.empty.items()))}), no visuals yet"))
+    if t.loose:
+        out.append(line(f"Uses the model: {len(t.loose)}, which tables isn't known", t.loose))
+    declared = usage.declared if usage else []
+    out.append(line(f"Declared for the model: {len(declared)}", [f"{u.name} ({u.kind}, {u.note}). Owner: {u.owner}" for u in declared]))
+    out.append(line(f"Seen using it: {seen_words(usage)}"))
+    out += [line(f"Not in these lists: {x}") for x in (usage.not_listed if usage else [])]
+    if usage and usage.seen_only:
+        out.append(line(f"Not in these lists: reports in the activity log but not in the scan: {usage.seen_only}"))
+    return out
+
+
+def find_table(view: View, which: str) -> tuple[ModelView, TableView]:
+    for m in view.models:
+        for t in m.tables:
+            if table_id(m.scanned, t.row) == which:
+                return m, t
+    raise Gone("This table is no longer in the model.")
+
+
+@dataclass(frozen=True)
+class Asked:
+    """What a person may do about one signed decision: why not, in words. again is None when nothing asks for signing it again."""
+    withdraw: list[str]
+    again: list[str] | None
+    tables: list[str]                                    # the nodes of the tables it is about today
+
+
+def a_table(view: View, which: str, nobody: str, actions: list[tuple[str, list[str]]], asked: Callable[[Fact], Asked], explain: Collection[str] = ()) -> dict[str, Any]:
+    """nobody: why nobody can sign now. actions: (kind of decision, why it isn't available), in the order they are shown. explain: the places
+    whose loading the core would let someone explain now."""
+    m, t = find_table(view, which)
+    r, pages = t.row, _pages(view)
+    unchecked = r.status == "not checked"
+    first = steps(r, explain) if unchecked else []
+    return plain({
+        **table(m, t), "model": m.name, "model_id": model_id(m), "scanned": m.scanned,
+        "picture": _picture(t.picture, pages, which) if t.picture else None, "unread": "" if t.picture else t.detail,
+        "why": [*r.reasons, *r.notes], "sources": r.sources, "remarks": r.remarks, "matters": t.why, "uses": _uses(m, t) if r.key else [],
+        "todo": [*(first or [NO_STEP]), *beside(r)] if unchecked else r.todo, "in_settings": r.in_settings,
+        "built": [{"name": name, "maybe": t.maybe.get(name, ""), "answers": [{"question": q, "answer": a, "why": w} for q, a, w in answers]} for name, answers in t.asked],
+        "signed": [_decision(view, f, asked(f)) for f in r.decisions],
+        "nobody": nobody, "cant_accept": CANT_ACCEPT + (FIRST_CHECK if first else "") if unchecked else "",
+        "actions": [{"name": ACTIONS[kind], "why_not": why} for kind, why in actions]})
+
+
+# ---------------------------------------------------------------- decisions
+
+def _decision(view: View, f: Fact, asked: Asked) -> dict[str, Any]:
+    """One signed decision: what was said, by which role and when, whether it counts, and what may be done. Never who signed."""
+    kind = WORDS[f.kind]
+    rows = {t.row.key: (m, t) for m in view.models for t in m.tables if t.row.key}
+    return {"id": short_id("decision", f.item), "kind": kind[0].upper() + kind[1:], "about": f.label, "filled_from": list(f.sources), "words": f.words,
+            "source_kind": f.source_kind, "team": f.team, "state": f.state, "counts": f.counts, "role": f.signer_role, "signed_on": day_words(f.signed_on),
+            "until": day_words(f.expires_on) if f.expires_on else "", "times": f.times, "remarks": f.remarks(),
+            "tables": [{"id": table_id(m.scanned, t.row), "name": t.row.table, "model": m.name} for m, t in (rows[k] for k in asked.tables if k in rows)],
+            "withdraw": None if f.state == WITHDRAWN else asked.withdraw, "again": asked.again}
+
+
+# heading, what it means, and which decisions. One to confirm still counts, so it is also in use
+DECISION_GROUPS: tuple[tuple[str, str, Callable[[Fact], bool]], ...] = (
+    ("Needs review", "What was signed no longer fits the facts, so it counts for nothing.", lambda f: f.state == NEEDS_REVIEW),
+    ("Ends soon", "Still in use, and nothing renews itself.", lambda f: f.state == IN_USE and f.ends_soon),
+    ("Please confirm", "Signed long ago. It still counts, so it is also under In use.", lambda f: f.state == IN_USE and f.confirm),
+    ("In use", "", lambda f: f.state == IN_USE and not f.ends_soon),
+    ("Couldn't be checked", "Not in use until it can be checked.", lambda f: f.state == CANT_CHECK),
+    ("Ended", "Past its last day, so it counts for nothing.", lambda f: f.state == ENDED),
+    ("No longer needed", "Nothing is missing there now.", lambda f: f.state == NOT_NEEDED),
+    ("Withdrawn", "", lambda f: f.state == WITHDRAWN),
+)
+
+
+def decisions(view: View, facts: Facts, withdrawn: list[Fact], nobody: str, asked: Callable[[Fact], Asked]) -> dict[str, Any]:
+    found = [*facts.found, *withdrawn]
+    shown = {f.item: _decision(view, f, asked(f)) for f in found}
+    groups = [{"name": name, "means": means, "items": [shown[f.item] for f in found if belongs(f)]} for name, means, belongs in DECISION_GROUPS]
+    problem = f"{facts.problem}. {plural(facts.ignored, 'signed decision')} can't be shown, and none counts" if facts.problem and facts.ignored else facts.problem or ""
+    return plain({"groups": [g for g in groups if g["items"]], "nobody": nobody, "problem": problem})
