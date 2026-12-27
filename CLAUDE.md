@@ -159,9 +159,22 @@ The same checks (without the data steps) run in GitHub Actions on every push; se
   (repeatable; `--list` prints every name). A partial safety run writes no report and never replaces the full run.
   To save time, Claude may run several of these test commands side by side, each in its own process, with a throwaway helper
   kept outside the repo. It is only for fixing: the pipeline and CI never use it and run every test one after another in one
-  process (`python -m unittest discover -s tests -t .`), and only that run counts before a commit. A result is read from the exit
+  process (`python -m unittest discover -s tests -t .`), and only that run counts as a full run. A result is read from the exit
   code, never from the printed text. Every test writes only to its own temporary folder; keep it that way.
-- **One full pipeline run,** only once those pass, right before the commit.
+- **When the full pipeline runs** depends on what changed. A mixed change, or one you're not sure about, takes the stricter group.
+  - **Docs or text only** (`docs/`, `README.md`, `CLAUDE.md`): only the checks that read those files. That is always the safety check
+    "email addresses in the repo", and `scan_lineage.py --svg FEC --check` if the lineage picture changed. `reference/`, and descriptions in
+    model, metric or settings files, are not docs.
+  - **Screens or ordinary code:** before each commit, the tests and safety checks for that area, plus the safety checks that read all the
+    code (such as structure, providers, policy, identity and names in the code). Then one full pipeline before the owner pushes.
+  - **Data models, metrics, the ledger, signing (the practice copy included), AI rules or settings:** the full pipeline before each commit.
+    The same goes for the rubric, `reference/`, `requirements.txt`, `web/package.json`, `web/package-lock.json`, hooks, CI,
+    `run_pipeline.ps1`, and loosening or removing a safety check. Adding a new check follows the group of the code it covers.
+- **Never run the full pipeline again when nothing changed since the last passing run.** Its own report updates, commenting out and restoring
+  the owner's local lines, and committing what was tested don't count as changes. A docs-only change after it needs only its own checks. If
+  you can't show that nothing else changed, run it.
+- **Reports updated by the run before a push** go in one small commit of their own, once the owner says to commit. It needs no second run.
+- **Say which group a change is in, and what ran,** when asking to commit or push. A full run starts only once the smaller checks pass.
 - **Never stop and restart a full run that's still going.** If one fails, report the failing names and the first error
   lines, then fix and re-run only those.
 - **No fixed date in test data that is compared with the real clock or a max age.** Stamp it relative to now, as

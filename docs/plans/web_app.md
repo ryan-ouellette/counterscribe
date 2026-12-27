@@ -449,7 +449,7 @@ still uses no secrets. I expect **2 to 3 more minutes**, which is an estimate un
 | **5** | Withdraw, sign again, the keyboard and screen reader pass, and the docs | The whole of R-099 |
 
 - The fixes fit in the first commit: the web app reuses that drawing, and you see them in the HTML view at once.
-- Each commit gets one full pipeline run, with your local lines handled as before and never staged.
+- Full pipeline runs follow `CLAUDE.md`, with your local lines handled as before and never staged.
 - Commit 2 is the only one that adds packages. I will show you the install commands first, and remind you to update Node.js to 24.24.0 or newer.
 - **You see each screen before it is committed.** From commit 2 on I save screenshots of every new or changed screen to `Requirements/web-app/commit-N/`, from a `-WithExamples` practice
   copy: a laptop width, a narrow window, and a disabled, an error and a "not checked" state. The confirm step is captured without pressing Sign. Commit 1's show the three fixes.
