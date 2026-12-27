@@ -68,8 +68,8 @@ that line first. The lesson: confirm which source a result came from before trus
 You need Git and Python 3.10 to 3.13 (3.12 preferred).
 
 ```powershell
-git clone https://github.com/ryan-ouellette/countersign.git
-cd countersign
+git clone https://github.com/ryan-ouellette/counterscribe.git
+cd counterscribe
 powershell -ExecutionPolicy Bypass -File .\setup.ps1
 $env:COUNTERSIGN_OFFLINE = "1"      # no model calls
 powershell -ExecutionPolicy Bypass -File .\run_pipeline.ps1
