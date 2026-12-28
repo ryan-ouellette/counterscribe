@@ -534,7 +534,7 @@ def _():
 # signing, signed definitions, the person's screens, and the ledger store (the only thing that can append)
 PERSON_MODULES = {"signing", "lineage_signing", "snapshots", "inbox", "review", "ledger_store", "pbi_items", "pbi_links",
                   "pbi_review", "model_writeback", "catalog_entries", "catalog_writes", "catalog_shells",
-                  "catalog_approvals", "practice"}
+                  "catalog_approvals", "practice", "lineage_review"}
 AI_SCRIPTS = ("ai_gateway", "draft_catalog", "draft_metric", "draft_model", "mcp_server")
 
 
@@ -8721,8 +8721,9 @@ def _():
                     assert not named, f"{what} names a signer"
                 assert "Business Owner" in screens and "Business Owner" in page, "the role isn't shown"
                 assert all(bool(t["nobody"]) == (not who) for t in tables), "whether anybody can sign isn't said"
-                ready = [a["name"] for t in tables if not t["nobody"] for a in t["actions"] if not a["why_not"]]
-                assert not ready, f"an action has no reason: {ready[:3]}"
+                for a in (a for t in tables if not t["nobody"] for a in t["actions"]):
+                    assert a["ready"] != bool(a["why_not"]), f"an action has no reason, or is ready in spite of one: {a['name']}"
+                assert not any(a["ready"] or a["places"] or t["form"] for t in tables for a in t["actions"]) or (banner and who), "a form is offered where nobody can sign"
     assert words in json.dumps(tables) and words not in page, "the words aren't text on the screens, or aren't escaped on the page"
     seen: list[str] = []
 
@@ -8735,6 +8736,85 @@ def _():
     assert not problems, "; ".join(problems[:5])
     return (f"{len(tables)} tables, {len(maps)} maps, every list and the decisions, on a practice copy and read only: a role and a date, never who; "
             f"typed markup stays text ({len(ld.KINDS)} kinds of decision)")
+
+
+@contextlib.contextmanager
+def _web_signing():
+    """A practice copy with its examples, as a person makes it, and the service's session for it. Made up, temporary, and deleted at the end."""
+    from countersign_core import lineage_decision as ld, lineage_screens, practice
+    sys.path.insert(0, str(SCRIPTS / "web_app"))
+    from session import Form, Session
+    with _test_run(False), practice.make(_Project(PROJECT_ROOT), examples=True) as copy:
+        session = Session(copy.project, practice.BANNER)
+        which = next(lineage_screens.table_id(m.scanned, t.row) for m in session.reading().view.models for t in m.tables
+                     if (m.name, t.row.table) == ("Contoso Stores", "Staff Uploads"))
+        form = Form(which, ld.EXCEPTION, words="Made up, for the safety checks", until=(dt.date.today() + dt.timedelta(days=5)).isoformat())
+        yield copy.project, session, form
+
+
+@check("web app", "only the named calls can be sent, and they are refused unless this process made the practice copy")
+def _():
+    import os
+    from unittest import mock
+    from countersign_core import practice, web_rules
+    sys.path.insert(0, str(SCRIPTS / "web_app"))
+    import guard
+    problems = web_rules.write_problems(SCRIPTS)
+    assert not problems, "; ".join(problems)
+    from session import OnlyRead, Session
+    with _web_signing() as (project, session, form):
+        ledger_file = project.root / "governance" / "signoffs.jsonl"
+        before = ledger_file.read_bytes()
+        token = session.review(form)["confirm"]["token"]
+        real = Session(project)                          # the same folder, served as the real project is: no banner
+        real._reviews = session._reviews                 # and it even knows the token
+        refused = 0
+        with mock.patch.dict(os.environ, {"COUNTERSIGN_PRACTICE": "1"}):                     # no such setting exists, and none would help
+            for one, made in ((real, True), (session, False), (real, False)):
+                with contextlib.nullcontext() if made else mock.patch.object(practice, "made_here", return_value=False):
+                    gate = guard.Guard(None, signs=lambda: not one.only_read())
+                    ours = f"{guard.HOST}:{guard.PORT}".encode()
+                    headers = [(b"host", ours), (b"origin", b"http://" + ours), (b"content-type", b"application/json"), (b"content-length", b"2")]
+                    assert all(gate.refusal("POST", path, headers)[0] == 403 for path in guard.POSTS), "the guard lets a call through where nothing can be signed"
+                    for call in (lambda: one.review(form), lambda: one.sign(token, True, "Staff Uploads"), lambda: one.look(token)):
+                        try:
+                            call()
+                        except OnlyRead:
+                            refused += 1
+        assert refused == 9 and ledger_file.read_bytes() == before, "the service itself doesn't refuse, or something was written"
+        assert guard.Guard(None, signs=lambda: not session.only_read()).refusal("POST", guard.SIGN, headers) is None, "the practice copy is refused too, so this proves nothing"
+    return f"{len(guard.POSTS)} calls can be sent and one of them writes, through one place in the core; without this process's own practice copy the guard and the service each refuse all of them"
+
+
+@check("web app", "Sign needs the tick, the typed name, an unused check and unchanged facts")
+def _():
+    from unittest import mock
+    with _web_signing() as (project, session, form):
+        ledger_file = project.root / "governance" / "signoffs.jsonl"
+        before = ledger_file.read_bytes()
+
+        def confirm() -> dict:
+            return session.review(form)["confirm"]
+
+        def result(token, checked=True, name="Staff Uploads") -> str:
+            return session.sign(token, checked, name)["result"]
+        c = confirm()
+        tried = {"no tick": result(c["token"], False), "used": result(c["token"]), "another name": result(confirm()["token"], name="Customers"),
+                 "no name": result(confirm()["token"], name=""), "a made-up check": result("x"), "a tick that isn't one": result(confirm()["token"], "true")}
+        c, later = confirm(), session._reviews._clock() + 601
+        with mock.patch.object(session._reviews, "_clock", lambda: later):
+            tried["an old check"] = result(c["token"])
+        c, settings = confirm(), project.settings.read_bytes()
+        settings_edit.set_value(project.settings, "lineage.decisions.exception_max_days", 2)
+        tried["facts that changed"] = result(c["token"])
+        project.settings.write_bytes(settings)
+        assert "signed" not in tried.values() and ledger_file.read_bytes() == before, f"something was signed: {tried}"
+        assert (tried["an old check"], tried["facts that changed"], tried["used"]) == ("old", "changed", "used"), f"refused for another reason: {tried}"
+        c = confirm()
+        assert result(c["token"]) == "signed" and result(c["token"]) == "used", "the right way doesn't sign once, so this proves nothing"
+        added = ledger_file.read_bytes()[len(before):].splitlines()
+        assert len(added) == 1 and ledger_file.read_bytes().startswith(before), "not exactly one entry was added"
+    return f"{len(tried)} ways to press Sign without all four write nothing; with them, one entry is written, once"
 
 
 @check("web app", "browser packages are pinned to exact versions and run no install scripts")

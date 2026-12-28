@@ -46,6 +46,12 @@ class Served:
             raise AssertionError(f"{path}: {status} {body.decode()}")
         return json.loads(body)
 
+    def post(self, path: str, given: dict | str, headers: dict | None = None) -> tuple[int, dict]:
+        """As this app's own page sends it. headers: others, or None to leave one out."""
+        own = {"Origin": self.url, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json", **(headers or {})}
+        status, _, body = self.ask(path, "POST", {k: v for k, v in own.items() if v is not None}, body=given if isinstance(given, str) else json.dumps(given))
+        return status, json.loads(body)
+
     def model(self, name: str) -> dict:
         return next(m for m in self.json("/api/lineage/models")["items"] if m["name"] == name)
 

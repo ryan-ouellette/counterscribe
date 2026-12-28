@@ -134,6 +134,7 @@ class SignPlan:
     wish: pbi_links.Wish | None = None   # plan_link: what the person asked to link
     now: dt.datetime | None = None       # plan_catalog and plan_decision, tests only: the time a read's age is told by
     decided: lineage_signing.Wish | None = None   # plan_decision: what the person asked to sign
+    ready: lineage_signing.ToSign | None = None   # plan_decision: how that was judged, also when it is refused
 
     @property
     def identity_shown(self) -> str:
@@ -218,7 +219,7 @@ def readiness(project: Project | None = None,
     return ctx, {item_id: item_readiness(item, ctx) for item_id, item in items.items()}
 
 
-def _context(project: Project, signer: str, identity: Identity | None, role: str | None = None,
+def _context(project: Project, signer: str | None, identity: Identity | None, role: str | None = None,
              items: dict[str, Item] | None = None, source: IdentitySource | None = None):
     who = acting(project, signer, role, identity=identity, source=source)
     problems = list(who.problems)
@@ -277,9 +278,10 @@ def plan_link(project: Project | None, wish: pbi_links.Wish, signer: str, *, ide
                     rubric_hash(ctx.rubric), [], who.signer.role if who.signer is not None else None, who, head, wish=wish)
 
 
-def plan_decision(project: Project | None, wish: lineage_signing.Wish, signer: str, *, identity: Identity | None = None,
+def plan_decision(project: Project | None, wish: lineage_signing.Wish, signer: str | None, *, identity: Identity | None = None,
                   role: str | None = None, source: IdentitySource | None = None, now: dt.datetime | None = None) -> SignPlan:
     """One decision about a lineage gap: a link, an explanation or an exception (R-099). Checks everything, writes nothing.
+    signer: None is whoever the identity source says is at this computer, for a screen, which has no name to pick (lineage_review.py).
     identity, source and now: tests only."""
     project = project or Project()
     head = ledger_store(project).head()
@@ -293,8 +295,9 @@ def plan_decision(project: Project | None, wish: lineage_signing.Wish, signer: s
         problems += [f"{ready.key}: {p}" for p in ready.problems] + [f"{ready.key}: not checked: {n}" for n in ready.not_checked]
     else:
         checks.append(ItemCheck(ready.item, ready.status, ready.today.isoformat(), decision=ready))
-    return SignPlan(project, signer, who.identity, "sign", checks, problems, skipped, rubric_version(ctx.rubric),
-                    rubric_hash(ctx.rubric), [], who.signer.role if who.signer is not None else None, who, head, now=now, decided=wish)
+    return SignPlan(project, signer or (who.signer.id if who.signer is not None else ""), who.identity, "sign", checks, problems, skipped,
+                    rubric_version(ctx.rubric), rubric_hash(ctx.rubric), [], who.signer.role if who.signer is not None else None, who, head,
+                    now=now, decided=wish, ready=ready)
 
 
 def _is_shell_ref(ref: str) -> bool:

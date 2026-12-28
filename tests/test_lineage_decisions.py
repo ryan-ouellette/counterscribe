@@ -560,7 +560,7 @@ class SecondOrganization(unittest.TestCase):
                 put(project, f"lineage.decisions.{key}", value)
             put(project, "lineage.decisions.teams", {"Supply team": [OWNER, PRODUCT]})
             self.assertIn("may not sign an exception", why(plan(project, "scorecard", days=30)))
-            self.assertIn("exception_max_days: 30", why(plan(project, "scorecard", PRODUCT, days=45)))
+            self.assertIn("at most 30 days from today", why(plan(project, "scorecard", PRODUCT, days=45)))
             self.assertTrue(plan(project, "scorecard", PRODUCT, days=30).ok)
 
 

@@ -103,6 +103,38 @@ button[aria-pressed='true'] { background: var(--brand); color: var(--white); }
 .columns li { border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem 0.8rem; display: grid; gap: 0.25rem; align-content: start; overflow-wrap: anywhere; }
 .columns li.gap { border: 1.6px dashed var(--muted); }
 
+/* Deciding: a form, what it would change, and Sign */
+.step { display: grid; gap: 0.9rem; border-top: 1px solid var(--border); padding-top: 1rem; margin-top: 0.5rem; grid-template-columns: minmax(0, 1fr); }
+.step h3:focus, h4:focus, .signed:focus { outline: none; }
+h4 { margin: 0; font-size: 1rem; }
+.fields { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
+.fields > div, fieldset { display: grid; gap: 0.3rem; justify-items: start; max-width: 44rem; grid-template-columns: minmax(0, 1fr); }
+.fields > div > label, legend { font-weight: 600; }
+fieldset { border: 0; margin: 0; padding: 0; }
+legend { padding: 0; margin-bottom: 0.3rem; }
+textarea { font: inherit; color: var(--text); background: var(--white); border: 1px solid var(--muted); border-radius: 8px; padding: 0.45rem 0.75rem; width: 100%; resize: vertical; }
+fieldset > input { width: 100%; }
+[aria-invalid] { border: 2px solid var(--broken); }
+.wrong { color: var(--broken); font-weight: 600; font-size: 0.9rem; }
+.notice { border-left: 5px solid var(--broken); padding: 0.4rem 0 0.4rem 0.9rem; }
+.title + .signed { margin-top: 0; }
+.signed { border-left: 5px solid var(--traced); }
+.link { border: 0; padding: 0.1rem 0; background: none; text-align: left; text-decoration: underline; overflow-wrap: anywhere; }
+.link:hover { background: none; }
+/* A button is one block to its line, so an ordinary bullet would sit beside its last row */
+section.card .notice ul { list-style: none; padding: 0; }
+.notice li { display: flex; gap: 0.5rem; align-items: baseline; }
+.notice li::before { content: '•'; }
+button[aria-expanded='true'] { background: var(--selected); }
+button.main:not([aria-disabled='true']) { background: var(--brand); color: var(--white); }
+button.other { color: var(--text); border-color: var(--muted); }
+section.card ul.choices, section.card ul.picked { list-style: none; padding: 0; width: 100%; }
+.choices { max-height: 15rem; overflow: auto; border: 1px solid var(--muted); border-radius: 8px; }
+.choices label { display: flex; gap: 0.6rem; align-items: baseline; padding: 0.35rem 0.75rem; }
+.choices label:hover { background: var(--selected); }
+.picked li { padding: 0.15rem 0; }
+.tick { display: flex; gap: 0.6rem; align-items: baseline; }
+
 /* A narrow window, or 400% zoom: no motto, and each row is a card with its headings beside the values */
 @media (max-width: 48rem) {
   .motto { display: none; }

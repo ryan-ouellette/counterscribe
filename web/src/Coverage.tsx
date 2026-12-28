@@ -97,30 +97,32 @@ interface Listed { model: Model; at: string; status: string; text: string; other
 
 function Tables({ model, at, status, text, otherReading, clear }: Listed) {
   // signal: cancelled once the filters ask for another list, and with it whatever Show more is still waiting for
-  const [list, setList] = useState<List<Table> & { signal: AbortSignal }>()
-  const [problem, setProblem] = useState<Problem>()
+  const [found, setFound] = useState<{ about: string; list?: List<Table> & { signal: AbortSignal }; problem?: Problem }>()
   const [tries, setTries] = useState(0)
+  // Rows are kept with what they are about: another model or status never shows the old ones under its name. Typing in Find may, until the new ones come.
+  const about = JSON.stringify([model.id, status])
+  const { list, problem } = found?.about === about ? found : {}
 
   const get = useCallback((start: number, signal?: AbortSignal) =>
     read<List<Table>>('/api/lineage/tables', { model: model.id, status, text, start: String(start) }, false, signal), [model.id, status, text])
 
   useEffect(() => {
     const stop = new AbortController()
-    setProblem(undefined)
+    let mine = true // a list that comes after another was asked for is never kept, however it ends
+    setFound((now) => (now?.problem ? undefined : now))
     // a short wait, so typing a word asks once
     const wait = setTimeout(() => get(0, stop.signal).then(
-      (found) => { setProblem(undefined); if (found.read === at) setList({ ...found, signal: stop.signal }); else otherReading() },
-      (e) => { if (!isStopped(e)) { setList(undefined); setProblem(asProblem(e)) } }), text ? 200 : 0)
-    return () => { clearTimeout(wait); stop.abort() }
-  }, [get, at, text, tries, otherReading])
+      (list) => { if (!mine) return; if (list.read === at) setFound({ about, list: { ...list, signal: stop.signal } }); else otherReading() },
+      (e) => { if (mine && !isStopped(e)) setFound({ about, problem: asProblem(e) }) }), text ? 200 : 0)
+    return () => { mine = false; clearTimeout(wait); stop.abort() }
+  }, [get, about, at, text, tries, otherReading])
 
   const more = (to: NonNullable<typeof list>) => get(to.next!, to.signal).then(
-    (found) => {
-      if (found.read !== at) return otherReading()
-      setProblem(undefined)
-      setList((now) => (now === to ? { ...found, items: [...to.items, ...found.items], signal: to.signal } : now))
+    (next) => {
+      if (next.read !== at) return otherReading()
+      setFound((now) => (now?.list === to ? { about, list: { ...next, items: [...to.items, ...next.items], signal: to.signal } } : now))
     },
-    (e) => { if (!isStopped(e)) { setList(undefined); setProblem(asProblem(e)) } })
+    (e) => { if (!isStopped(e)) setFound((now) => (now?.list === to ? { about, problem: asProblem(e) } : now)) })
 
   if (problem) return <Failed title="The tables couldn't be listed" problem={problem} again={() => setTries(tries + 1)} />
   return (

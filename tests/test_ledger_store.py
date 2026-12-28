@@ -20,7 +20,7 @@ from tests.support import IDENTITY, ROOT, SIGNER, TempProject, needs_dbt_state  
 from countersign_core import ledger, settings_edit
 from countersign_core.governance import evaluate
 from countersign_core.inbox import build_inbox
-from countersign_core.ledger_store import (LEDGER_FILE, STORES, JsonlLedgerStore, LedgerStoreError,
+from countersign_core.ledger_store import (LEDGER_FILE, STORES, JsonlLedgerStore, LedgerBusy, LedgerStoreError,
                                            append_only_problems, ledger_store)
 from countersign_core.project import Project
 from countersign_core.review import review_item
@@ -152,6 +152,54 @@ class Store(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), before)
 
     # 5
+    def hold(self, seconds: float) -> subprocess.Popen:
+        """Another program that holds the ledger as a writer does."""
+        code = (f"import sys, time; sys.path.insert(0, {str(ROOT / 'scripts')!r})\n"
+                "from countersign_core.ledger_store import _only_writer\n"
+                f"with open({str(self.path)!r}, 'ab') as f, _only_writer(f):\n    print('held', flush=True); time.sleep({seconds})\n")
+        other = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(other.stdout.close)
+        self.addCleanup(other.wait, 30)
+        self.addCleanup(other.kill)
+        self.assertEqual(other.stdout.readline().strip(), "held")
+        return other
+
+    def test_a_writer_waits_for_another_program_and_then_writes(self):
+        self.append(entry("a"))
+        self.hold(0.5)
+        self.append(entry("b"))
+        self.assertEqual([line.entry["item"] for line in self.store.read_lines()], ["a", "b"])
+
+    def test_a_ledger_held_too_long_is_refused_and_can_still_be_read(self):
+        self.append(entry("a"))
+        before = self.path.read_bytes()
+        other = self.hold(60)
+        with mock.patch("countersign_core.ledger_store.LOCK_WAIT_SECONDS", 0.2), self.assertRaisesRegex(LedgerBusy, "Nothing was written"):
+            self.append(entry("b"))
+        self.assertEqual((len(self.store.read_lines()), self.path.read_bytes()), (1, before))
+        other.kill()                                         # a program that stops, however it stops, leaves no lock behind
+        other.wait(30)
+        self.append(entry("b"))
+        self.assertEqual(len(self.store.read_lines()), 2)
+
+    def test_two_programs_at_the_same_moment_write_one_entry(self):
+        self.append(entry("a"))
+        code = (f"import sys; sys.path[:0] = [{str(ROOT)!r}, {str(ROOT / 'scripts')!r}]\n"
+                "from pathlib import Path\nfrom tests.test_ledger_store import entry\nfrom countersign_core import ledger\n"
+                "from countersign_core.ledger_store import JsonlLedgerStore\n"
+                f"store = JsonlLedgerStore(Path({str(self.path)!r})); head = store.head()\n"
+                "raws, _ = ledger.chained_lines(head, [entry(sys.argv[1])])\nprint('ready', flush=True); sys.stdin.readline()\n"
+                "try: store.append(raws, head); print('written')\nexcept ledger.LedgerConflict: print('refused')\n")
+        both = [subprocess.Popen([sys.executable, "-c", code, name], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) for name in ("b", "c")]
+        for one in both:
+            self.addCleanup(one.kill)
+            self.assertEqual(one.stdout.readline().strip(), "ready")
+        for one in both:
+            one.stdin.write("go\n")
+            one.stdin.flush()
+        self.assertEqual(sorted(one.communicate(timeout=60)[0].strip() for one in both), ["refused", "written"])
+        self.assertEqual((len(self.store.read_lines()), ledger.lines_problems(self.store.read_lines())), (2, []))
+
     def test_append_refuses_onto_a_broken_chain(self):
         self.append(entry("metric:a"), entry("metric:b"))
         lines = self.path.read_text(encoding="utf-8").splitlines()

@@ -18,12 +18,18 @@ and findings never do (decision N11).
 
 jsonl (governance/signoffs.jsonl, committed to git) is the only store. Git history is its anchor:
 append_only_problems() checks that every committed version, and the working file, only added lines.
+
+Two programs can write at the same moment: sign.py in a terminal and the web app. So append holds a lock (_only_writer) from its last look
+at the head until the new lines are on disk, and the second program then finds a newer head and is refused. The system gives the lock back
+when a program stops, however it stops, so none is ever left behind.
 """
 
 from __future__ import annotations
 
+import contextlib
 import os
 import subprocess
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
@@ -33,11 +39,53 @@ from .ledger import Line
 from .project import Project
 from .settings import load_setting
 
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
+
 LEDGER_FILE = "governance/signoffs.jsonl"
+LOCK_WAIT_SECONDS = 10                                   # a write takes a moment, so a longer wait means that something is stuck
+_LOCK_AT = 0x7FFFFFF0                                    # Windows locks a place in the file: one far past its end, so reading is never held up
 
 
 class LedgerStoreError(ledger.LedgerError):
     """No usable ledger store: adapters.ledger_store names one that isn't built."""
+
+
+class LedgerBusy(ledger.LedgerError):
+    """Another program holds the ledger. Nothing was written."""
+
+
+@contextlib.contextmanager
+def _only_writer(handle):
+    """Hold the open ledger file as the only program that may append, or stop after LOCK_WAIT_SECONDS."""
+    def take() -> None:
+        if os.name == "nt":
+            os.lseek(handle.fileno(), _LOCK_AT, os.SEEK_SET)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def give_back() -> None:
+        if os.name == "nt":
+            os.lseek(handle.fileno(), _LOCK_AT, os.SEEK_SET)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    until = time.monotonic() + LOCK_WAIT_SECONDS
+    while True:
+        try:
+            take()
+            break
+        except OSError:
+            if time.monotonic() > until:
+                raise LedgerBusy("Another program is writing to the ledger. Nothing was written. Try again in a moment.") from None
+            time.sleep(0.05)
+    try:
+        yield
+    finally:
+        give_back()
 
 
 class LedgerStore(Protocol):
@@ -82,13 +130,24 @@ class JsonlLedgerStore:
     def append(self, raws: list[str], expected_head: str) -> None:
         """Add finished lines at the end of the file. Refuses, writing nothing, unless the head is still
         expected_head, every new line is one JSON object on one line, and the whole ledger with the new lines
-        passes the chain and entry rules. Opens the file only in append mode and writes raw bytes, so the
-        existing bytes are never rewritten and Windows never turns LF into CRLF."""
+        passes the chain and entry rules. All of that is checked again while no other program can write. Opens
+        the file only in append mode and writes raw bytes, so the existing bytes are never rewritten and Windows
+        never turns LF into CRLF."""
         if not raws:
             return
         for i, raw in enumerate(raws, start=1):
             if not isinstance(raw, str) or "\n" in raw or "\r" in raw:
                 raise ledger.LedgerError(f"New line {i} is not a single line of text. Nothing was written.")
+        self._check(raws, expected_head)             # before the file is opened, so a refusal never makes an empty one
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.path, "ab") as f, _only_writer(f):
+            self._check(raws, expected_head)         # another program may have written since
+            start = b"\n" if self._needs_line_break() else b""
+            f.write(start + b"".join(raw.encode("utf-8") + b"\n" for raw in raws))
+            f.flush()
+            os.fsync(f.fileno())
+
+    def _check(self, raws: list[str], expected_head: str) -> None:
         lines = self.read_lines()
         if ledger.head_of(lines) != expected_head:
             raise ledger.LedgerConflict("The ledger changed since this was planned (another entry was written). "
@@ -100,12 +159,6 @@ class JsonlLedgerStore:
                            + ledger.lines_problems(lines + new))
         if problems:
             raise ledger.LedgerError("Not appended, nothing was written: " + "; ".join(problems))
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        start = b"\n" if self._needs_line_break() else b""
-        with open(self.path, "ab") as f:
-            f.write(start + b"".join(raw.encode("utf-8") + b"\n" for raw in raws))
-            f.flush()
-            os.fsync(f.fileno())
 
     def _needs_line_break(self) -> bool:
         """True when the file has text but no final line break, so the first new line starts on its own."""

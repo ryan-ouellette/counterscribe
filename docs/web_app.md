@@ -1,7 +1,8 @@
 # The web app
 
 Counterscribe's own screens, on your computer only. They show where each Power BI table's data comes from, where the trail stops, and what owners decided
-about it. There are four: **Coverage**, **Map**, a page for each **table**, and **Decisions**. They only read. The plan for the rest is in `docs/plans/web_app.md`.
+about it. There are four: **Coverage**, **Map**, a page for each **table**, and **Decisions**. **You can sign a decision on a table's page, in a practice copy
+only.** This project itself is only read here: sign with `sign.py`. The plan for the rest is in `docs/plans/web_app.md`.
 
 ## Open it
 
@@ -44,21 +45,69 @@ reason in place of a map.
 ## A table's page
 
 Its own map, why it has its status, what uses it, what was decided, what to do, and what built it. **Decide** shows the three actions an owner has: add the
-missing link, explain how it's loaded, or accept it as an exception. None of them can be used on this screen yet, and each says why:
+missing link, explain how it's loaded, or accept it as an exception. In a practice copy each one opens a form ("Sign a decision", below). One that can't be used says why:
 
 - the core's own reason, when signing would be refused (the same check that `sign.py` makes);
-- "Signing on this screen is not built yet.", in a practice copy, when the core would allow it;
 - on the real project, that signing here works in a practice copy only. The core's own reason still comes first there, because `sign.py` would refuse too.
 
 When nobody can sign on this computer, one line says so in place of those reasons.
 
 For a table that couldn't be checked, **To do** gives the step for its reason, and only one Counterscribe acts on. When there is none, it says so.
+Where a decision would also do, To do has the buttons that open its form.
+
+## Sign a decision
+
+In a practice copy only, in three steps.
+
+1. **Fill in the form.** A link needs the tables it is filled from (1 to 10, of the same warehouse) and a note. An explanation needs what fills it, the kind of
+   source and a team. An exception needs a reason and its last day. Name a team or a role, never a person. **Continue** checks it and writes nothing. Every
+   problem is listed at once, and again beside its field. Correct a field and its problem goes.
+2. **Read what would change.** The page shows exactly what is signed, and each table it touches, now and after. An exception leaves the table failed.
+3. **Tick, type the table's name, and press Sign.** Until both are done, Sign says what is missing. Cancel goes back to the form with your text.
+
+The table's page then says the new status. Coverage, Map and Decisions show it too.
+
+| What the page may say | What it means |
+| --- | --- |
+| The facts changed since you checked them | Nothing was signed. The new facts are shown: read them, then tick and type again |
+| This check is more than 10 minutes old | Nothing was signed. Check again |
+| This check was already used | A check works once. Nothing more was signed |
+| Another program was writing to the ledger | Nothing was signed. Try again in a moment |
+| We don't know if this was signed | The answer was lost. The app looks in the ledger by itself, and never sends it twice. If it can't look, press Look again |
+
+## A five-minute demo
+
+Use one practice copy for all of it:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\run_web.ps1 -Practice -WithExamples
+```
+
+Part A explains a gap. The table passes.
+
+1. **Coverage:** pick the model **Contoso Sales** and the status **Needs attention**. Open **Customers**.
+2. **Why, and who cares:** the trail stops at `dbo.Customer`, because nothing recorded fills it. The picture shows a table in another model that is at risk with it. An
+   earlier link needs review, so it counts for nothing.
+3. **Decide:** press **Explain how it's loaded**. Type "A nightly job loads new customers from the sales system", pick **scheduled job** and **Sales team**,
+   and press **Continue**. (To show the checks, first type only "nightly".)
+4. **Now and after:** both tables go from Broken chain to Declared source, by an owner. Tick, type **Customers**, and press **Sign**.
+5. **See it:** the page says the new status. On **Coverage**, Customers has passed. On **Decisions**, the explanation is in use and "Needs review" is gone.
+
+Part B accepts a gap for now. The table still fails, and that is the point.
+
+1. **Coverage:** pick **Contoso Stores** and **Needs attention**. Open **Staff Uploads**.
+2. **Why:** its data comes from a personal location, which is never named. It can't be linked or explained, and the two buttons say so.
+3. **Decide:** press **Accept as an exception**. Type "The stores send this by hand until the new system starts", pick a day next month, and press **Continue**.
+4. **Now and after:** Broken chain stays, with "accepted until" and the date. Tick, type **Staff Uploads**, and press **Sign**.
+5. **See it:** on **Coverage** it still needs attention, and is counted as accepted. On **Decisions** it is in use, with its last day.
+
+To start over, press Ctrl+C and start it again: every practice copy is new. For a link in place of Part A, press **Add the missing link** and find `landing.orders`.
 
 ## Decisions
 
 Everything owners signed about a gap, with the ones to look at first: needs review, ends soon, please confirm, in use, couldn't be checked, ended, no longer
-needed and withdrawn. A group with nothing in it isn't shown. Each says a role and a date, and never the signer's name. Withdraw and Sign again are shown the same way as the
-actions above.
+needed and withdrawn. A group with nothing in it isn't shown. Each says a role and a date, and never the signer's name. Withdraw and Sign again can't be used on
+a screen yet, and say so. Withdraw with `sign.py`.
 
 ## When something is wrong
 
@@ -68,7 +117,9 @@ they could repeat something from the file.
 ## What keeps it on your computer
 
 - It listens on 127.0.0.1 only. The address is fixed in the code, with no option for it.
-- It refuses a request that names another address, comes from another site, or tries to change something.
+- It refuses a request that names another address or comes from another site.
+- One call writes, and only in a practice copy that this same start of the app made. Anywhere else the app refuses it before looking at it, whatever the browser sends.
+- Signing needs a check that works once, for 10 minutes, for that one decision. Everything is worked out again at Sign, and any difference stops it.
 - Its pages load nothing from the internet, and nothing is kept in the browser's cache.
 - It doesn't log what you ask for, and an error never repeats what you typed.
 - An address holds a short code for a table, never its name, so no name lands in the browser's history.
@@ -76,7 +127,10 @@ they could repeat something from the file.
 - It starts only on pages built from the source you have.
 - It loads nothing from the AI side.
 
-Five safety checks prove these on every run.
+Seven safety checks prove these on every run.
+
+**It can't tell a person from a program.** Another program on this computer, or an AI that controls the browser, could tick, type and press Sign. That is why
+the real project is only read here until there is real sign-in.
 
 ## Colors and accessibility
 

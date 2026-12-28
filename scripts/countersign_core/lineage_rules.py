@@ -216,6 +216,7 @@ def owner_of(key: str, traced: Trace, owners: list[dict], model: ModelOwners) ->
 # ---------------------------------------------------------------- what to do about a gap (text only)
 
 EXCEPTION = "Or decide: its owner can sign an exception until a date"
+SEE = ". See docs/lineage_decisions.md"               # how to decide by command. A screen that can sign points to its own buttons instead
 OR_SAY = ", or sign what fills the gap (a link or an explanation)"
 
 
@@ -255,7 +256,7 @@ def cards(ends: tuple[Reached, ...], owner: str, possible: dict[str, Possible]) 
         elif gap == "model":
             out.append("Add the other model's folder to model_source.folders or lineage.extra_folders, so it can be followed")
     if any(r.end.state == BROKEN_END for r in ends):
-        out.append(EXCEPTION + (OR_SAY if any(r.end.gap in DECLARABLE for r in ends) else "") + ". See docs/lineage_decisions.md")
+        out.append(EXCEPTION + (OR_SAY if any(r.end.gap in DECLARABLE for r in ends) else "") + SEE)
     if out and owner == NO_OWNER:
         out.append("Set an owner: add a line under lineage.owners, so someone is asked")
     return list(dict.fromkeys(out))

@@ -120,9 +120,16 @@ export function DecisionCard({ d, here, nobody }: { d: Decision; here?: string; 
 export const upper = (text: string) => (/^(?!dbt\b)[a-z]+(?:'[a-z]+)?(?=[\s,:]|$)/.test(text) ? text[0]!.toUpperCase() + text.slice(1) : text)
 export const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** 2027-03-26 as every screen writes it: 26 Mar 2027. */
+export function day(iso: string): string {
+  const [year, month, date] = iso.split('-').map(Number)
+  return `${date} ${MONTHS[month! - 1]} ${year}`
+}
+
 export function when(at: string): string {
   const then = new Date(at)
   const time = then.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
   const today = then.toDateString() === new Date().toDateString()
-  return `Read ${today ? 'today' : `on ${then.toLocaleDateString([], { day: 'numeric', month: 'long' })}`} at ${time}`
+  return `Read ${today ? 'today' : `on ${then.getDate()} ${MONTHS[then.getMonth()]} ${then.getFullYear()}`} at ${time}`
 }

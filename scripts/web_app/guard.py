@@ -4,15 +4,22 @@
 
 The address is fixed here, with no setting for it. A request must name exactly this address (Host), so a website that points its own name
 at this computer is refused. One that says it comes from another site (Origin, Sec-Fetch-Site) is refused, and no site is ever given
-permission to read an answer. Only reading is built: anything but GET is refused.
+permission to read an answer.
+
+Anything but GET is refused, apart from the three addresses in POSTS, and those too unless signs() says that this process made the practice copy
+it serves (docs/plans/web_app.md, section 5.1). Such a request must come from this app's own pages, say so (Origin), be JSON, and be small.
 """
 
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 
 HOST = "127.0.0.1"
 PORT = 8510                                              # Streamlit has 8501, OpenMetadata 8585
+SIGN = "/api/lineage/sign"                               # the only call that writes
+POSTS = ("/api/lineage/reviews", "/api/lineage/reviews/look", SIGN)
+MOST_BYTES = 20_000                                      # a filled-in form is far smaller
 HEADERS = {
     # the browser may load this app's own files and nothing else, and no page may hold it in a frame
     "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
@@ -27,8 +34,8 @@ HEADERS = {
 
 
 class Guard:
-    def __init__(self, app, port: int = PORT):
-        self.app, self.address = app, f"{HOST}:{port}"
+    def __init__(self, app, port: int = PORT, signs: Callable[[], bool] = lambda: False):
+        self.app, self.address, self.signs = app, f"{HOST}:{port}", signs
 
     def refusal(self, method: str, path: str, headers: list[tuple[bytes, bytes]]) -> tuple[int, str] | None:
         """(status, why) for a request that isn't let through. The reason never repeats what was sent."""
@@ -42,8 +49,19 @@ class Guard:
         opens_the_page = path == "/" and sent("sec-fetch-mode") == ["navigate"]
         if not opens_the_page and any(site not in ("same-origin", "none") for site in sent("sec-fetch-site")):
             return 403, "Another site can't call this app"
-        if method != "GET":
-            return 405, "This app only reads"
+        if method == "GET":
+            return None
+        if method != "POST" or path not in POSTS:
+            return 405, "This app only reads there"
+        if not self.signs():
+            return 403, "Nothing can be signed here: signing on a screen works in a practice copy only"
+        if sent("origin") != [f"http://{self.address}"] or any(site != "same-origin" for site in sent("sec-fetch-site")):
+            return 403, "Only this app's own pages can ask for that"
+        if [kind.partition(";")[0].strip().lower() for kind in sent("content-type")] != ["application/json"]:
+            return 415, "That must be sent as JSON"
+        length = sent("content-length")
+        if len(length) != 1 or not length[0].isdecimal() or int(length[0]) > MOST_BYTES:
+            return 413, "That is too much to send at once, or its size isn't said"
         return None
 
     async def __call__(self, scope, receive, send):

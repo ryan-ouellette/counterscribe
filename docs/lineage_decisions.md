@@ -9,8 +9,8 @@ say why. A person can. There are three decisions, and each is signed like everyt
 | Explanation | "No system records it, and this is how it is loaded" | `RAW.DOOR_COUNTS` is a monthly upload by the Stores team |
 | Exception | "We know, and it's fine until this date" | Supplier Scorecard, until 26 March 2027 |
 
-A person's word is never shown as a system's record. An exception never turns "failed" into "passed". A screen to decide on comes next
-([the web app's plan](plans/web_app.md)); for now it is done by command.
+A person's word is never shown as a system's record. An exception never turns "failed" into "passed". You decide by command,
+or on a screen in a practice copy.
 
 ## Try it on a practice copy
 
@@ -22,6 +22,12 @@ This makes a throwaway project outside this one, with the made-up Contoso models
 It draws the lineage page there, prints where it is, and deletes the copy when you press Enter. It takes about half a minute. Without
 `--with-examples` nothing is signed yet. Nothing in it can reach your ledger. Made-up decisions can be signed only by the command that made the copy: this
 project refuses them, and so does a copy that is left behind.
+
+## Decide on a screen
+
+The [web app](web_app.md) has a form for each decision, then shows what would change, and signs after a tick and the table's typed name. It works in a practice
+copy only, with made-up data. On this project it shows the same tables and reasons, and you sign by command. Both use the same checks, so a screen can't sign what
+the command refuses.
 
 ## What a decision changes
 

@@ -19,6 +19,7 @@ from tests.web_server import changed, serving
 from countersign_core import practice, product
 from countersign_core.project import Project
 
+expect.set_options(timeout=20_000)                       # how long to wait for what a click brings up: a busy computer takes longer than the usual 5 seconds
 BROWSERS = ("msedge", "chrome")
 AXE = ROOT / "web" / "node_modules" / "axe-core" / "axe.min.js"
 LAPTOP, NARROW, ZOOMED = {"width": 1366, "height": 768}, {"width": 390, "height": 844}, {"width": 320, "height": 640}    # 1280 at 400% is 320
@@ -57,7 +58,9 @@ new MutationObserver((all) => all.forEach((m) => m.addedNodes.forEach((n) => {
 """
 
 
-class Screens(unittest.TestCase):
+class Browser(unittest.TestCase):
+    """One practice copy with the examples, served, and a browser. The tests of signing use it too."""
+
     @classmethod
     def setUpClass(cls):
         cls.enterClassContext(not_a_test_run())
@@ -99,6 +102,29 @@ class Screens(unittest.TestCase):
     def focused(self, page) -> str:
         return page.evaluate("() => document.activeElement.textContent || document.activeElement.tagName")
 
+    def go(self, page, name: str) -> None:
+        page.locator("nav").get_by_role("link", name=name).click()
+        page.get_by_role("heading", level=1, name=name).wait_for()
+
+    def open_table(self, page, model: str, name: str) -> None:
+        self.pick(page, model)
+        page.get_by_role("link", name=name, exact=True).click()
+        page.get_by_role("heading", level=1, name=name).wait_for()
+
+    def show_map(self, page, name: str) -> None:
+        self.go(page, "Map")
+        page.locator(".filters select").select_option(label=name)
+        page.get_by_role("heading", level=2).filter(has_text=name).wait_for()
+
+    def holding(self, page, words: str) -> None:
+        """Hold the body of every answer whose address has these words, from now on."""
+        page.evaluate("(words) => { window.hold = words }", words)
+
+    def held(self, page, count: int) -> None:
+        page.wait_for_function("(count) => window.held.length === count", arg=count)
+
+
+class Screens(Browser):
     def test_coverage(self):
         page = self.page()
         self.assertEqual(page.title(), f"Coverage | {product.NAME}")
@@ -223,20 +249,6 @@ class Screens(unittest.TestCase):
 
     # ---- the other screens
 
-    def go(self, page, name: str) -> None:
-        page.locator("nav").get_by_role("link", name=name).click()
-        page.get_by_role("heading", level=1, name=name).wait_for()
-
-    def open_table(self, page, model: str, name: str) -> None:
-        self.pick(page, model)
-        page.get_by_role("link", name=name, exact=True).click()
-        page.get_by_role("heading", level=1, name=name).wait_for()
-
-    def show_map(self, page, name: str) -> None:
-        self.go(page, "Map")
-        page.locator(".filters select").select_option(label=name)
-        page.get_by_role("heading", level=2).filter(has_text=name).wait_for()
-
     def test_coverage_to_a_table_and_back_keeps_what_was_asked(self):
         page = self.page()
         self.pick(page, "Contoso Stores")
@@ -256,13 +268,6 @@ class Screens(unittest.TestCase):
         self.assertNotIn("staff", page.url.lower())
 
     # ---- a request replaced by a newer one. The timing is forced: the browser holds an answer whose body is still being read
-
-    def holding(self, page, words: str) -> None:
-        """Hold the body of every answer whose address has these words, from now on."""
-        page.evaluate("(words) => { window.hold = words }", words)
-
-    def held(self, page, count: int) -> None:
-        page.wait_for_function("(count) => window.held.length === count", arg=count)
 
     def shows_only_staff(self, page) -> None:
         expect(page.get_by_role("rowheader")).to_have_text(["Staff Uploads"])
@@ -294,36 +299,135 @@ class Screens(unittest.TestCase):
         expect(page.get_by_role("heading", level=2)).to_have_count(1)
         self.assertEqual((page.get_by_role("alert").count(), page.evaluate("window.alerts")), (0, 0))
 
+    def test_a_replaced_request_that_ends_late_changes_nothing(self):
+        """Cancelling is switched off here, so the replaced request really ends, after the newer answer is up."""
+        for how in ("go", "fail"):
+            with self.subTest(how):
+                page = self.page(script=HOLD + "AbortController.prototype.abort = () => {};")
+                self.pick(page, "Contoso Stores")
+                self.holding(page, "status=attention&text=&")
+                page.get_by_label("Status").select_option("attention")
+                self.held(page, 1)
+                page.get_by_label("Find").fill("staff")
+                expect(page.get_by_role("rowheader")).to_have_text(["Staff Uploads"])
+                page.evaluate(f"window.held[0].{how}()")
+                self.shows_only_staff(page)
+                self.go(page, "Map")
+                picker = page.locator(".filters select")
+                expect(picker).to_be_visible()
+                first, second = (o.get_attribute("value") for o in picker.locator("option").all()[1:3])
+                self.holding(page, f"which={first}")
+                picker.select_option(first)
+                self.held(page, 2)
+                picker.select_option(second)
+                heading = page.get_by_role("heading", level=2)
+                expect(heading).to_have_count(1)
+                shown = heading.inner_text()
+                page.evaluate(f"window.held[1].{how}()")
+                page.evaluate("() => new Promise((done) => setTimeout(done, 300))")
+                expect(heading).to_have_text(shown)
+                self.assertEqual(page.evaluate("window.alerts"), 0)
+
     def test_a_good_answer_clears_an_older_error(self):
-        """Cancelling is switched off here, so the replaced request really fails, before the newer answer comes."""
-        page = self.page(script=HOLD + "AbortController.prototype.abort = () => {};")
+        page = self.page(script=HOLD)
         self.pick(page, "Contoso Stores")
         self.holding(page, "status=attention")
         page.get_by_label("Status").select_option("attention")
         self.held(page, 1)
-        page.get_by_label("Find").fill("staff")
-        self.held(page, 2)
         page.evaluate("window.held[0].fail()")
         expect(page.get_by_role("alert")).to_have_count(1)
+        page.get_by_label("Find").fill("staff")
+        self.held(page, 2)
         page.evaluate("window.held[1].go()")
         self.shows_only_staff(page)
-
-    def test_a_good_answer_clears_an_older_error_on_the_other_screens(self):
-        page = self.page(script=HOLD + "AbortController.prototype.abort = () => {};")
         self.go(page, "Map")
         picker = page.locator(".filters select")
         expect(picker).to_be_visible()
-        first, second = (o.get_attribute("value") for o in picker.locator("option").all()[1:3])
         self.holding(page, "/api/lineage/map")
-        picker.select_option(first)
-        self.held(page, 1)
-        picker.select_option(second)
-        self.held(page, 2)
-        page.evaluate("window.held[0].fail()")
+        picker.select_option(index=2)
+        self.held(page, 3)
+        page.evaluate("window.held[2].fail()")
         expect(page.get_by_role("alert")).to_have_count(1)
-        page.evaluate("window.held[1].go()")
+        page.get_by_role("button", name="Try again").click()
+        self.held(page, 4)
+        page.evaluate("window.held[3].go()")
+        expect(page.get_by_role("heading", level=2)).to_have_count(1)
         expect(page.get_by_role("alert")).to_have_count(0)
-        expect(page.locator(".filters select")).to_have_value(second)
+
+    # ---- old results never stay up under a new name
+
+    def frames(self, page, then: str) -> list[str]:
+        """What the page shows in the frames right after something changes it, before any answer can come."""
+        return page.evaluate("""(then) => new Promise((done) => {
+          new Function(then)()
+          const seen = []
+          const look = () => { seen.push(document.querySelector('main').innerText); if (seen.length < 5) requestAnimationFrame(look); else done(seen) }
+          requestAnimationFrame(look)
+        })""", then)
+
+    CHOOSE = """const box = document.querySelector('%s'); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set
+        set.call(box, '%s'); box.dispatchEvent(new Event('change', { bubbles: true }))"""
+
+    def test_another_model_or_status_takes_the_old_rows_down_at_once(self):
+        page = self.page(script=HOLD)
+        self.pick(page, "Contoso Stores")
+        expect(page.get_by_role("rowheader")).to_have_count(8)
+        self.holding(page, "/tables?")
+        supply = self.app.model("Contoso Supply")["id"]
+        for n, (box, value) in enumerate(((".filters label:nth-child(1) select", supply), (".filters label:nth-child(2) select", "attention")), 1):
+            with self.subTest(box):
+                for text in self.frames(page, self.CHOOSE % (box, value)):
+                    self.assertIn("Listing the tables…", text)
+                    self.assertNotIn("Staff Uploads", text)
+                    self.assertNotIn("Supplier Scorecard", text)
+                self.held(page, n)
+                expect(page.get_by_role("table")).to_have_count(0)
+                page.evaluate(f"window.held[{n - 1}].go()")
+                expect(page.get_by_role("rowheader", name="Supplier Scorecard")).to_have_count(1)
+
+    def test_typing_in_find_may_keep_the_rows_until_the_new_ones_come(self):
+        page = self.page(script=HOLD)
+        self.pick(page, "Contoso Stores")
+        expect(page.get_by_role("rowheader")).to_have_count(8)
+        self.holding(page, "text=staff")
+        page.get_by_label("Find").fill("staff")
+        self.held(page, 1)
+        expect(page.get_by_role("rowheader")).to_have_count(8)
+        page.evaluate("window.held[0].go()")
+        self.shows_only_staff(page)
+
+    def test_another_map_or_table_takes_the_old_one_down_at_once(self):
+        page = self.page(script=HOLD)
+        self.show_map(page, "Contoso Stores")
+        self.holding(page, "/api/lineage/")
+        supply = self.app.model("Contoso Supply")["id"]
+        for text in self.frames(page, self.CHOOSE % (".filters select", supply))[1:]:       # the first frame may be before the address changed
+            self.assertIn("Working out lineage…", text)
+            self.assertNotIn("Zoom", text)
+        self.assertEqual(page.locator(".picture").count(), 0)
+        self.held(page, 1)
+        page.evaluate("window.held[0].go()")
+        page.locator(".picture").wait_for()
+        ids = {r["table"]: r["id"] for r in self.app.json("/api/lineage/tables", model=self.app.model("Contoso Stores")["id"])["items"]}
+        self.holding(page, "")
+        page.evaluate("(to) => { location.hash = to }", f"#/table/{ids['Staff Uploads']}")
+        page.get_by_role("heading", level=1, name="Staff Uploads").wait_for()
+        self.holding(page, "/api/lineage/")
+        for text in self.frames(page, f"location.hash = '#/table/{ids['Price List']}'")[1:]:
+            self.assertIn("Working out lineage…", text)
+            self.assertNotIn("Staff Uploads", text)
+
+    def test_reading_the_decisions_again_takes_the_old_lists_down_at_once(self):
+        page = self.page(script=HOLD)
+        self.go(page, "Decisions")
+        expect(page.get_by_role("heading", level=2)).to_have_count(2)
+        self.holding(page, "/api/lineage/decisions")
+        for text in self.frames(page, "[...document.querySelectorAll('button')].find((b) => b.textContent === 'Read again').click()"):
+            self.assertIn("Working out lineage…", text)
+            self.assertNotIn("Needs review", text)
+        self.held(page, 1)
+        page.evaluate("window.held[0].go()")
+        expect(page.get_by_role("heading", level=2)).to_have_count(2)
 
     def test_show_more_never_lands_on_a_newer_list(self):
         for how in ("go", "fail"):
@@ -347,10 +451,10 @@ class Screens(unittest.TestCase):
         expect(page.get_by_role("button", name="Show more")).to_have_count(0)
         expect(page.get_by_role("rowheader")).to_have_count(8)
 
-    def test_a_table_s_actions_can_be_reached_say_why_and_do_nothing(self):
+    def test_an_action_the_core_refuses_can_be_reached_says_why_and_does_nothing(self):
         page = self.page()
         self.open_table(page, "Contoso Stores", "Staff Uploads")
-        for name, why in (("Add the missing link", "personal location"), ("Explain how it's loaded", "personal location"), ("Accept as an exception", "not built yet")):
+        for name, why in (("Add the missing link", "personal location"), ("Explain how it's loaded", "personal location")):
             button = page.get_by_role("button", name=name)
             expect(button).to_have_attribute("aria-disabled", "true")
             expect(button).to_have_accessible_description(re.compile(why))
@@ -362,7 +466,7 @@ class Screens(unittest.TestCase):
         self.accessible(page)
         self.assertEqual(self.trouble, [])
 
-    def test_every_kind_of_table_page_is_accessible_and_offers_nothing_ready(self):
+    def test_every_kind_of_table_page_is_accessible(self):
         page = self.page()
         for model, name, said in (("Contoso Supply", "Supplier Scorecard", "Accepted until"), ("Contoso Stores", "Old Promotions", "nobody can say what would be accepted"),
                                   ("Marketing Sandbox / Marketing Model", "(the whole model)", "Couldn't check: ")):
@@ -370,7 +474,7 @@ class Screens(unittest.TestCase):
                 self.open_table(page, model, name)
                 expect(page.locator("main")).to_contain_text(said)
                 self.accessible(page)
-                self.assertEqual(page.locator("button:not([aria-disabled])").filter(has_text=re.compile("link|loaded|Accept|Withdraw|Sign")).count(), 0)
+                self.assertEqual(page.locator("button:not([aria-disabled])").filter(has_text=re.compile("Withdraw|Sign")).count(), 0)
                 self.go(page, "Coverage")
                 page.get_by_role("table").wait_for()
 
@@ -433,7 +537,7 @@ class Screens(unittest.TestCase):
         expect(page.get_by_text("What owners signed about a gap. The ones that need a look come first. Signers' names are never shown.")).to_be_visible()
         for button in page.get_by_role("button", name=re.compile("Withdraw|Sign again")).all():
             expect(button).to_have_attribute("aria-disabled", "true")
-            expect(button).to_have_accessible_description("Signing on this screen is not built yet.")
+            expect(button).to_have_accessible_description(re.compile(r"^(Withdrawing|Signing again) on this screen is not built yet\.$"))
         self.assertNotIn("Contoso Owner", page.locator("main").inner_text())
         self.accessible(page)
         page.get_by_role("link", name="Open Price List").click()

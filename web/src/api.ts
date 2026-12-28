@@ -99,14 +99,39 @@ export interface TablePage extends Table, Read {
   remarks: string[]
   matters: string
   uses: { words: string; items: string[] }[]
-  todo: string[]
+  todo: { text: string; open: string[] }[]
   in_settings: string[]
   built: { name: string; maybe: string; answers: { question: string; answer: string; why: string }[] }[]
   signed: Decision[]
   nobody: string
   cant_accept: string
-  actions: { name: string; why_not: string[] }[]
+  actions: { kind: string; name: string; why_not: string[]; ready: boolean; places: Place[] }[]
+  form: { source_kinds: string[]; teams: string[]; first_day: string; last_day: string } | null
 }
+
+/** A place where a chain stops, or a table to pick for a link. */
+export interface Place { id: string; name: string }
+export type Places = List<Place> & { note: string }
+
+/** What a person filled in. Every ID is one the service gave. */
+export interface Draft { place: string; sources: Place[]; words: string; source_kind: string; team: string; until: string }
+
+/** A form after it was checked: what is wrong, or what is about to be signed and what it changes. */
+export interface Review { problems: { field: string; words: string }[]; confirm: Confirm | null }
+export interface Confirm {
+  token: string
+  name: string
+  minutes: number
+  kind: string
+  signs: string[]
+  notes: string[]
+  signer: { name: string; role: string }
+  changes: { table: string; now: Said; after: Said }[]
+}
+export interface Said { status: string; mark: string }
+
+export type Signed = { result: 'signed' | 'old' | 'used' | 'not confirmed' | 'busy' | 'refused' } | { result: 'changed'; review: Review }
+export interface Looked { result: 'signed' | 'not signed' | 'unknown' }
 
 export interface DecisionsAnswer extends Read {
   groups: { name: string; means: string; items: Decision[] }[]
@@ -133,11 +158,20 @@ export class Problem extends Error {
   }
 }
 
-export async function ask<Answer>(path: string, values: Record<string, string> = {}, signal?: AbortSignal): Promise<Answer> {
+export function ask<Answer>(path: string, values: Record<string, string> = {}, signal?: AbortSignal): Promise<Answer> {
   const query = new URLSearchParams(values).toString()
+  return answerTo<Answer>(query ? `${path}?${query}` : path, { signal }, signal)
+}
+
+/** Send what a person filled in or confirmed. It is never sent a second time by itself. */
+export function send<Answer>(path: string, body: object): Promise<Answer> {
+  return answerTo<Answer>(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+}
+
+async function answerTo<Answer>(path: string, how: RequestInit, signal?: AbortSignal): Promise<Answer> {
   let answer: Response
   try {
-    answer = await fetch(query ? `${path}?${query}` : path, { signal })
+    answer = await fetch(path, how)
   } catch {
     signal?.throwIfAborted()
     throw new Problem("The app isn't answering. Check that it is still running in the window you started it from.")
@@ -176,21 +210,22 @@ export async function read<Answer extends Read>(path: string, values: Record<str
   return answer
 }
 
-/** One answer for a screen. before: the last one, for what may stay up while the next is worked out (a heading, the choices), never results. */
+/** One answer for a screen. It is kept with what it was asked for, so an answer about something else is gone the moment the screen asks for another.
+ *  before: the last one, for what may stay up while the next is worked out (a heading, the choices), never results. */
 export function useRead<Answer extends Read>(path: string, which = '') {
-  const [answer, setAnswer] = useState<Answer>()
+  const [found, setFound] = useState<{ about: string; answer?: Answer; problem?: Problem }>()
   const [before, setBefore] = useState<Answer>()
-  const [problem, setProblem] = useState<Problem>()
   const [again, setAgain] = useState(0)
   const done = useRef(0)
+  const about = JSON.stringify([path, which, again])
   useEffect(() => {
     const stop = new AbortController()
-    setAnswer(undefined)
-    setProblem(undefined)
+    let mine = true // an answer that comes after the screen asked for another is never kept, however it ends
     read<Answer>(path, which ? { which } : {}, again !== done.current, stop.signal).then(
-      (found) => { done.current = again; setProblem(undefined); setAnswer(found); setBefore(found) },
-      (e) => { if (!isStopped(e)) { setAnswer(undefined); setProblem(asProblem(e)) } })
-    return () => stop.abort()
-  }, [path, which, again])
-  return { answer, before, problem, readAgain: useCallback(() => setAgain((n) => n + 1), []) }
+      (answer) => { if (!mine) return; done.current = again; setFound({ about, answer }); setBefore(answer) },
+      (e) => { if (mine && !isStopped(e)) setFound({ about, problem: asProblem(e) }) })
+    return () => { mine = false; stop.abort() }
+  }, [path, which, again, about])
+  const now = found?.about === about ? found : undefined
+  return { answer: now?.answer, before, problem: now?.problem, readAgain: useCallback(() => setAgain((n) => n + 1), []) }
 }

@@ -126,8 +126,8 @@ A working personal project in active development, not yet in production.
 
 **Not built yet**
 
-- The full web app. Today it has one screen, lineage coverage, beside an older read-only status screen. Both run on your own
-  computer only, and signing is by command line ([web app](docs/web_app.md)).
+- The full web app. Today it has the lineage screens, beside an older read-only status screen. Both run on your own computer
+  only. Signing on a screen works in a practice copy; otherwise it is by command line ([web app](docs/web_app.md)).
 - Connections to other catalogs, connecting to a live warehouse, and enterprise hosting with company sign-in.
 
 ## License

@@ -506,6 +506,24 @@ note that Inbox and Review move to the web app.
 - **"Couldn't check" tables had nothing under To do** although the page points there. Each reason now has its own step
   (`lineage_steps.py`), or says plainly that there is none. A test does the step for one of them and sees the table pass.
 
+### What commit 4 settled (2026-12-27)
+
+- **One more call,** `POST /api/lineage/reviews/look`: whether what a check stands for was signed. The page asks it when Sign gets no answer it can read. It waits for a
+  signature that is still being written, and ends the check, so a late request can't sign after "it wasn't signed". It writes nothing to the ledger. So three calls can
+  be sent, and one of them writes. Commit 5 adds the second.
+- **The lock** (question 6) is in the ledger store, so `sign.py` and the web app share it. The system holds it, and gives it back when a program stops. A second
+  writer waits up to 10 seconds. The entries' format didn't change.
+- **One module between a form and a signature,** `lineage_review.py`: it plans, works out "after" by running the same rules with the decision added in memory, compares at
+  Sign, and is the only place on the screen's side that writes.
+- **"This table's name"** is typed exactly, capitals too. Spaces at either end are ignored.
+- **To do** opens the forms on the page where the core allows a decision. Elsewhere it still names the guide.
+- **Old rows under a new name.** Each screen keeps an answer with what it was asked for, so another model, status, map or table takes the old one down in the same
+  frame. Typing in Find keeps the rows until the new ones come.
+- **Dates** are written "27 Mar 2027" everywhere on a screen (`lineage_screens.with_days`), except inside a name or a person's own words, and in the browser's own date
+  box, which follows the browser's language. `sign.py` keeps 2027-03-27, which is also what it asks for.
+- **Correcting a field** takes away its problem and its line in the list. The others stay, and Continue checks everything again.
+- **No fixture changed.** Contoso Sales / Customers suits a link or an explanation, and Contoso Stores / Staff Uploads an exception.
+
 ## 12. Risks
 
 ### Is this the right choice?

@@ -10,6 +10,9 @@
                            without the typed text, so a button and a signature can't disagree
     about_decision(...)    the same for a signed decision: withdrawing it, and signing it again
     withdrawn(...)         the decisions somebody took back
+    tables_to_link(...), teams_to_name(...), days_to_accept(...)
+                           what a form on a screen offers. to_sign judges what was filled in all the same
+    signs_on_a_screen(...) whether a screen may sign here: only in a practice copy that this same process made
 
 Lineage and AI code never load this module: it reads the ledger. What a decision changes, and when it stops counting, is in
 lineage_decided.py, which gets the signed text handed in.
@@ -53,6 +56,7 @@ PERSONAL = ("this is a personal location. Move the file to a shared place, or ac
             "linked or explained")
 MADE_UP_DATA = "this data is made up, so nothing about it goes in a real ledger (tests and practice copies may sign it)"
 MADE_UP_SIGNER = "this signer is made up (an example address), and signs only in tests and practice copies, never here"
+SOURCE_KINDS = ("file upload", "supplier file", "scheduled job", "shared file", "typed in by hand", "share from another company")   # offered, never required
 SAMPLE = 6                                           # affected tables listed before "and n more"
 
 
@@ -81,6 +85,12 @@ class ToSign:
     not_checked: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     shown: list[str] = field(default_factory=list)
+    signs: list[str] = field(default_factory=list)   # the lines of shown that are the decision itself, not what is around it
+    beside: dict[str, str] = field(default_factory=dict)     # a problem -> the field of Wish it is about, for a form
+
+    def refuse(self, about: str, problems: list[str]) -> None:
+        self.problems += problems
+        self.beside |= dict.fromkeys(problems, about)
 
 
 @dataclass
@@ -104,6 +114,7 @@ class Choice:
     """One place an action could be about."""
     label: str
     no: str = ""                                     # why not; empty when it is allowed
+    key: str = ""                                    # its node: never shown
 
 
 @dataclass(frozen=True)
@@ -113,8 +124,13 @@ class Action:
     no: str = ""                                     # why not, whatever the place
 
     @property
+    def open(self) -> list[Choice]:
+        """The places it could be signed about now."""
+        return [c for c in self.choices if not c.no and not self.no]
+
+    @property
     def allowed(self) -> bool:
-        return not self.no and any(not c.no for c in self.choices)
+        return bool(self.open)
 
     def why_not(self) -> list[str]:
         """Empty when it is allowed. With several places, each reason has its place."""
@@ -326,13 +342,51 @@ def _find_source(state: State, wh: Warehouse, typed: str) -> tuple[str | None, s
         if unread:
             return None, f"the list of tables in {wh.label} wasn't read in full", True
         return None, f"{wh.label} has no table called {shown}", False
-    name = tables[found[0]]
+    no = _source_no(state, wh, found[0], shown)
+    return (None, no, False) if no else (found[0], None, False)
+
+
+def _source_no(state: State, wh: Warehouse, key: str, shown: str) -> str | None:
+    """Why a table the warehouse has can't be picked for a link."""
+    name = state.places.tables[wh.name][key]
     if state.patterns.found_in(name.name) or state.patterns.found_in(name.schema) \
             or wh.read is not None and wh.read.origin(name.database) == PERSONAL_DATABASE:
-        return None, "a table picked is a personal location, so it can't be linked", False
+        return "a table picked is a personal location, so it can't be linked"
     if wh.read is not None and wh.read.objects[name] not in PICKABLE:
-        return None, f"{shown} is a {wh.read.objects[name]}, not a table or view", False
-    return found[0], None, False
+        return f"{shown} is a {wh.read.objects[name]}, not a table or view"
+    return None
+
+
+# ---------------------------------------------------------------- what a form on a screen offers
+
+def tables_to_link(state: State, place: str, text: str = "") -> tuple[list[tuple[str, str]], str]:
+    """(the node and name of each table that could fill this place, why the list may be short). text: words the name must have."""
+    wh = state.places.warehouse_of(place)
+    if wh is None:
+        return [], ""
+    if wh.reader != "none" and wh.read is None:
+        return [], f"{wh.label} couldn't be read: {wh.read_problem}"
+    words = text.casefold().split()
+    named = ((key, state.places.label(key)) for key in state.places.tables[wh.name] if key != place and _source_no(state, wh, key, "") is None)
+    found = sorted(((key, name) for key, name in named if all(w in name.casefold() for w in words)), key=lambda f: (f[1].casefold(), f[0]))
+    short = wh.read is not None and any(wh.read.part(d, OBJECTS).state != PRESENT for d in wh.databases)
+    return found, f"The list of tables in {wh.label} wasn't read in full" if short else ""
+
+
+def teams_to_name(state: State, key: str) -> list[str]:
+    """The teams an explanation could name: the table's own first."""
+    row = state.rows.get(key)
+    return list(dict.fromkeys([*([row.owner] if row and row.owner in state.settings["teams"] else []), *sorted(state.settings["teams"])]))
+
+
+def days_to_accept(state: State) -> tuple[dt.date, dt.date]:
+    """The first and the last day an exception can be accepted until, by this computer's date."""
+    return state.today + dt.timedelta(days=1), state.today + dt.timedelta(days=state.settings["exception_max_days"])
+
+
+def signs_on_a_screen(project: Project) -> bool:
+    """A screen can't tell a person from a program, so on a real project it only reads, until there is real sign-in."""
+    return practice.made_here(project)
 
 
 def _links_signed(project: Project, but: str) -> dict[str, list[str]]:
@@ -478,7 +532,7 @@ def actions(state: State, key: str | None) -> tuple[str, list[Action]]:
             out.append(Action(kind, no="its model couldn't be read, so nobody can say what is missing"))
         elif kind == ld.EXCEPTION:
             no = _exception_no(state, row, signer)
-            out.append(Action(kind, (Choice(row.subject, no.words if no else ""),)))
+            out.append(Action(kind, (Choice(row.subject, no.words if no else "", row.key),)))
         else:
             out.append(_about_places(state, kind, row, signer))
     return nobody, out
@@ -490,7 +544,7 @@ def _about_places(state: State, kind: str, row: Row, signer: Signer) -> Action:
         return Action(kind, no="nothing is missing: no branch of its chain stops")
     if set(places) == {row.key}:
         return Action(kind, no="its own query couldn't be followed, so no other place is missing a source")
-    return Action(kind, tuple(Choice(state.places.label(p), _place_no(state, kind, p, signer)) for p in dict.fromkeys(places) if p != row.key))
+    return Action(kind, tuple(Choice(state.places.label(p), _place_no(state, kind, p, signer), p) for p in dict.fromkeys(places) if p != row.key))
 
 
 def about_decision(state: State, fact: ld.Fact) -> tuple[str, str | None]:
@@ -547,13 +601,15 @@ def _gap(state: State, wish: Wish, signer: Signer, result: ToSign) -> None:
     if wish.kind == ld.LINK:
         definition = _link(state, wish, node, gap, result)
     else:
-        result.problems += text_problems(state, "the explanation", wish.words) + text_problems(state, "the kind of source", wish.source_kind, (3, 60)) \
-            + text_problems(state, "the team", wish.team, (2, 60))
+        result.refuse("words", text_problems(state, "the explanation", wish.words))
+        result.refuse("source_kind", text_problems(state, "the kind of source", wish.source_kind, (3, 60)))
+        result.refuse("team", text_problems(state, "the team", wish.team, (2, 60)))
         definition = ld.load_definition(node.key, node.kind, gap, wish.words, wish.source_kind, wish.team)
-        result.shown += [f"{node.label} is loaded by a person's word: \"{wish.words}\"", f"kind of source: {wish.source_kind}; team: {wish.team}"]
+        result.shown += [f"How {node.label} is loaded, in the owner's words: \"{wish.words}\"", f"kind of source: {wish.source_kind}; team: {wish.team}"]
     if result.problems or result.not_checked or definition is None:
         result.shown = []
         return
+    result.signs = list(result.shown)
     for r in rows[:SAMPLE]:
         result.shown.append(f"reached by {r.subject}: {r.lineage.lower()} now. Owner: {r.owner}")
     if len(rows) > SAMPLE:
@@ -567,24 +623,24 @@ def _link(state: State, wish: Wish, node: Node, gap: str, result: ToSign) -> dic
         return None
     wh = state.places.warehouse_of(node.key)
     if not 1 <= len(wish.sources) <= ld.MAX_SOURCES:
-        result.problems.append(f"pick 1 to {ld.MAX_SOURCES} tables it is filled from")
-        return None
+        result.refuse("sources", [f"pick 1 to {ld.MAX_SOURCES} tables it is filled from"])
     sources = []
-    for typed in wish.sources:
+    for typed in wish.sources[:ld.MAX_SOURCES]:
         key, why, unread = _find_source(state, wh, typed)
         if key is None:
-            (result.not_checked if unread else result.problems).append(why)
+            result.not_checked += [why] if unread else []
+            result.refuse("sources", [] if unread else [why])
         elif key == node.key:
-            result.problems.append("a table can't be filled from itself")
+            result.refuse("sources", ["a table can't be filled from itself"])
         elif key in sources:
-            result.problems.append(f"{state.places.label(key)} is picked twice")
+            result.refuse("sources", [f"{state.places.label(key)} is picked twice"])
         else:
             sources.append(key)
-    result.problems += text_problems(state, "the note", wish.words)
+    result.refuse("words", text_problems(state, "the note", wish.words))
     if result.problems or result.not_checked:
         return None
     if state.places.makes_loop(wh, node.key, sources, _links_signed(state.project, result.key)):
-        result.problems.append("a table picked is itself built from this one, so the link would go round in a loop")
+        result.refuse("sources", ["a table picked is itself built from this one, so the link would go round in a loop"])
         return None
     result.shown += [f"{node.label} is filled from {', '.join(state.places.label(k) for k in sources)}", f"note: \"{wish.words}\""]
     return ld.link_definition(node.key, node.kind, gap, sources, wish.words)
@@ -599,11 +655,13 @@ def _exception(state: State, wish: Wish, signer: Signer, result: ToSign) -> None
     if no := _exception_no(state, row, signer):
         no.add_to(result)
     else:
-        result.problems += text_problems(state, "the reason", wish.words) + _until_problems(state, wish.until)
+        result.refuse("words", text_problems(state, "the reason", wish.words))
+        result.refuse("until", _until_problems(state, wish.until))
     if result.problems or result.not_checked:
         return
     result.shown += [f"accept {row.subject} until {wish.until}: {row.lineage.lower()}, and it still counts as failed",
                      f"reason: \"{wish.words}\"", "it ends at the end of that day, by this computer's date: the same clock as the signing date"]
+    result.signs = list(result.shown)
     result.shown += [f"its chain stops at {state.places.label(e['key'])}" for e in state.ends[row.key]]
     result.item = Item(result.key, ld.EXCEPTION, row.subject, None, None, exception_now(state.report.built, row, state.ends[row.key], wish.words, wish.until), [])
 
@@ -615,10 +673,9 @@ def _until_problems(state: State, until: str) -> list[str]:
         last = None
     if last is None or last.isoformat() != until:
         return ["the end date must be a date such as 2027-03-26"]
-    longest = state.settings["exception_max_days"]
-    if not 1 <= (last - state.today).days <= longest:
-        return [f"the end date must be from tomorrow to {(state.today + dt.timedelta(days=longest)).isoformat()} "
-                f"(lineage.decisions.exception_max_days: {longest})"]
+    first, latest = days_to_accept(state)
+    if not first <= last <= latest:
+        return [f"the end date must be from tomorrow to {latest.isoformat()}, at most {state.settings['exception_max_days']} days from today"]
     return []
 
 

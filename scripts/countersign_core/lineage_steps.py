@@ -14,7 +14,7 @@ import re
 from collections.abc import Collection
 
 from .lineage_graph import UNKNOWN_END
-from .lineage_rules import Reached, Row, cards
+from .lineage_rules import SEE, Reached, Row, cards
 from .lineage_service import SCAN_TABLE
 from .product import NAME as PRODUCT
 
@@ -90,7 +90,7 @@ def steps(row: Row, explain: Collection[str]) -> list[str]:
     for r in row.reached:
         if r.end.state == UNKNOWN_END:
             out += _one(r)
-    out += [f"Or decide: someone who may decide for it can sign how {place} is loaded. See docs/lineage_decisions.md" for place in explain]
+    out += [f"Or decide: someone who may decide for it can sign how {place} is loaded{SEE}" for place in explain]
     return list(dict.fromkeys(out))
 
 
