@@ -21,7 +21,8 @@ only signed metadata counts. This repo is the reference implementation on public
   `login.microsoftonline.com` only. Nothing calls Microsoft Graph. `scripts/openmetadata_api.py` (the catalog read,
   C8b) may reach only `localhost` and `127.0.0.1` on port 8585, over http, GET only, and never in CI or offline.
   `scripts/openmetadata_write_api.py` (C8d) may reach the same two hosts and port, only through its seven `ALLOWED_CALLS` (GET,
-  one POST and one PATCH on metrics), with its own bot's token.
+  one POST and one PATCH on metrics), with its own bot's token. `scripts/web_app/oidc_client.py` (sign-in) may reach only the host in `sign_in.issuer` and
+  the addresses that host publishes for itself. It sends nothing to AI.
 - **Only allowed AI providers are called.** The gateway calls only providers listed in `adapters.ai_providers`
   in `organization.yml`, read from this repo's file on every call; anything else is refused and logged as
   `blocked_provider`. An empty list means Counterscribe calls no model (agents over MCP aren't covered by the
@@ -45,9 +46,10 @@ only signed metadata counts. This repo is the reference implementation on public
   Analyst, Business Owner, Product Owner) in `organization.yml` (`signing.allowed_roles`); each signer in
   `signers.yml` has a role (the admin flag comes with L2). `allowed_roles` left in `signers.yml` refuses
   signing, so the two files can never disagree.
-- **Who is signing comes only from the identity source** (`countersign_core/identity.py`, step 4): today
-  git plus `signers.yml`, read with every `GIT_*` variable removed. Sign, revoke, reject, the Status screen
-  and the commit guard all ask it. No token, setting or environment variable names a signer.
+- **Who is signing comes only from the identity source** (`countersign_core/identity.py`, step 4): git plus `signers.yml` for commands,
+  read with every `GIT_*` variable removed, and the organization's sign-in for the web app. Sign, revoke, reject, the Status screen
+  and the commit guard all ask it. **No token names a signer, except an ID token the server itself
+  fetched from the configured provider and checked in full.** No setting or environment variable names one.
 - **Two approvals.** An allowed signer signs in Counterscribe (V3), then the approver accepts in Collibra
   (V1). Counterscribe never marks anything certified or approved in Collibra.
 - **Separation of duties** (the Counterscribe signer can't also be the Collibra approver) is off by default
@@ -64,7 +66,7 @@ only signed metadata counts. This repo is the reference implementation on public
 - **Only the owner writes to a model.** Claude never runs `apply_model.py --write` or `--undo ... --write` on this project; dry runs
   are fine, and writes are tested only in throwaway projects.
 - **Lineage decisions are the owner's** (R-099). Claude never signs or withdraws one, dry runs included, and never presses Sign or Withdraw on this
-  project's screens, practice copies included. Tests sign as the made-up people in `fixtures/lineage/contoso/decisions.json`, in temporary projects only.
+  project's screens, practice copies included, or **Prove it's me**, and never signs in as a person, made-up ones included. Tests sign as the made-up people in `fixtures/lineage/contoso/decisions.json`, in temporary projects only.
 - **Signed items are the owner's.** Signatures live only in the sign-off ledger (`python scripts/sign.py
   status` lists what is signed). Do not edit a signed item (models, dimensions, entities and metrics in
   `fec_semantic/models/marts/*.yml`, their SQL and upstream SQL, the seeds they depend on, and reviews in
@@ -141,7 +143,8 @@ only signed metadata counts. This repo is the reference implementation on public
 - Set `$env:PYTHONUTF8 = "1"` before running dbt or mf.
 - Run `dbt` and `mf` from inside `fec_semantic\`. Partial parsing is off on purpose.
 - Pinned toolkit: dbt-core 1.12.7, dbt-duckdb 1.11.1, dbt-metricflow 0.16.0, duckdb 2.0.1, mcp 2.3.0,
-  streamlit 1.67.0, pyyaml 6.0.4, sqlglot 30.34.0 (parses native SQL in Power BI queries, C5), fastapi 0.168.3, uvicorn 0.54.0, playwright 1.66.1 (tests only).
+  streamlit 1.67.0, pyyaml 6.0.4, sqlglot 30.34.0 (parses native SQL in Power BI queries, C5), fastapi 0.168.3, uvicorn 0.54.0, playwright 1.66.1 (tests only),
+  PyJWT 2.15.1 and cryptography 50.0.2 (checking a sign-in).
 - The web app's pages need Node.js 24.24.0 or newer. `web/package-lock.json` pins every browser package.
 - `$env:COUNTERSIGN_OFFLINE = "1"` turns on the gateway's offline mode locally (no real model calls, `.env`
   not read). Leave it unset to draft with a real model.
@@ -162,10 +165,11 @@ The same checks (without the data steps) run in GitHub Actions on every push; se
 - **While fixing, re-run only what failed,** with `CI=true` and `COUNTERSIGN_OFFLINE=1` set, as the pipeline does:
   `python -m unittest tests.test_x.Class.test_y`, or `python scripts/check_ai_safety.py --only "part of the check's name"`
   (repeatable; `--list` prints every name). A partial safety run writes no report and never replaces the full run.
-  To save time, Claude may run several of these test commands side by side, each in its own process, with a throwaway helper
+  To save time, Claude may run two of these test commands side by side, each in its own process, with a throwaway helper
   kept outside the repo. It is only for fixing: the pipeline and CI never use it and run every test one after another in one
   process (`python -m unittest discover -s tests -t .`), and only that run counts as a full run. A result is read from the exit
   code, never from the printed text. Every test writes only to its own temporary folder; keep it that way.
+- **Never keep the computer busy on purpose.** At most two test processes at once. Repeat a new browser test 5 times at most. Stop every process and container you started.
 - **When the full pipeline runs** depends on what changed. A mixed change, or one you're not sure about, takes the stricter group.
   - **Docs or text only** (`docs/`, `README.md`, `CLAUDE.md`): only the checks that read those files. That is always the safety check
     "email addresses in the repo", and `scan_lineage.py --svg FEC --check` if the lineage picture changed. `reference/`, and descriptions in
@@ -254,6 +258,8 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/countersign_core/lineage_decision.py`, `lineage_signing.py` + `docs/lineage_decisions.md` | An owner's signed decision about a lineage gap (R-099, commit 1): a link or an explanation (`lineagegap:<node>`, section `metadata`) or an exception until a date (`lineageexception:<table>`, section `waivers`), with `sign.py sign --gap` or `--exception`. `lineage_decision.py` is the shape and plain `Facts`, which any part may load; `lineage_signing.py` is a person's side: who may decide (`lineage.decisions` in `organization.yml`), refusals, whether each still counts, and who may withdraw. It reads the ledger, so no lineage or AI module may load it, except one function in `scan_lineage.py` (and `scan_warehouse.py`) that hands them on as plain values. Public models only |
 | `scripts/countersign_core/lineage_decided.py` | What a decision changes (R-099, commit 2): whether each still counts today, the ones that count put in the graph, exceptions judged once every table has its row. Plain values in; never the ledger |
 | `run_web.ps1` + `scripts/web_app/` + `docs/web_app.md` | The web app (R-046, R-099): `run_web.ps1 [-Practice] [-WithExamples]` builds the pages if they changed and serves http://127.0.0.1:8510. `main.py` (start, routes), `guard.py` (the one address, refusals, headers), `session.py` (which project, the newest reading, why an action can't be used, and from a form to a signature), `reviews.py` (the one-time checks). Coverage, Map, Table and Decisions; signing and withdrawing in a practice copy only |
+| `scripts/web_app/oidc_client.py`, `sign_in.py` + `scripts/countersign_core/web_identity.py` | Signing in to the web app (platform plan, commit 1), in a practice copy only: the OpenID Connect client (one host, every check of a token, fixed words for a refusal), sessions and the way there and back (memory only, two cookies), and whose request it is (`during`, called only by `session.py`). People are known by issuer and subject in the git-ignored `governance/private/people.jsonl`, never by name. `identity.SsoSource` answers for a web request; nothing can be signed that way yet. Tested through `tests/fake_oidc.py` |
+| `scripts/countersign_core/practice_people.py` + `fixtures/sign_in/` | Keycloak for `run_web.ps1 -Practice -People`: checks first, starts one container (never pulls, 127.0.0.1:8180, 1 GB, new passwords each start), and removes only that one. Claude never starts it |
 | `web/` + `scripts/build_web.py` | The pages (React, TypeScript, Vite). `build_web.py` installs the pinned packages, builds into the git-ignored `web/dist/` only when the source changed, and records the source's hash, which the service checks. `--generate` writes `web/src/generated/` from Python: run it after a change to `lineage_draw.PALETTE`, an icon, `product.py` or the filters |
 | `scripts/countersign_core/lineage_screens.py`, `web_rules.py` | What each screen shows, as plain data made from `lineage_view`; and what the web app must keep to, which the safety checks and tests ask |
 | `scripts/countersign_core/lineage_review.py` | From a form to a signature (web app, commit 4): `check` (problems by field, now and after), `sign` and `withdraw` (everything again; `Changed`, with what changed in words, when anything differs) and `was_written`. The one place on the screens' side that writes. A person's side: no AI or lineage module may load it |
@@ -273,7 +279,14 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
 
-## Current work: the web app, first slice (R-099, R-046)
+## Current work: a hostable app with real sign-in (N-001, N-004)
+
+`docs/plans/platform.md` (approved 2026-12-29 with the owner's changes; seven commits). **Commit 1 is built:** signing in to a practice copy through Keycloak
+(`run_web.ps1 -Practice -People`), sessions, signing out, the way back from the sign-in page, and the settings `adapters.web_identity` (`none`; `sso` is refused
+on the real project until commit 7) and `sign_in`. Nobody gets in without a role; Viewer and Admin are known roles that never sign. Signing is off with `-People`
+until commit 2. Without it, practice works as before. 236 safety checks.
+
+## Before it: the web app, first slice (R-099, R-046)
 
 **The product was renamed from Countersign to Counterscribe** on 2026-12-27 (`docs/plans/counterscribe_rename.md`), between web app commits 1 and 2. Screens, reports and
 messages take the name and motto from `scripts/countersign_core/product.py`; never write the name into a string. The old name stays on purpose in the package `countersign_core`,

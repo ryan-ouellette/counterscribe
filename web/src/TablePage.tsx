@@ -6,7 +6,7 @@ import { DecisionCard } from './DecisionCard'
 import { COVERAGE, takeWanted, toMap } from './go'
 import { ACCEPTED_ICON } from './generated/core'
 import { Unread } from './Map'
-import { Failed, Icon, Status, Title, upper, Working } from './parts'
+import { Failed, Icon, Nobody, Status, Title, upper, Working } from './parts'
 import { Picture } from './Picture'
 import { Result } from './Steps'
 
@@ -70,7 +70,7 @@ function Shown(showing: Showing) {
       </div>
       <section className="card">
         <h2>Decide</h2>
-        {t.nobody && <p id={nobody}>Nobody can sign: {t.nobody}</p>}
+        {t.nobody && <Nobody id={nobody} why={t.nobody} />}
         {t.cant_accept && <p>{t.cant_accept}</p>}
         <Decide t={t} on={decide} nobody={nobody} />
       </section>

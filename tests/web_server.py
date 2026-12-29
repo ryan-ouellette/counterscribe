@@ -23,8 +23,8 @@ from session import Session  # noqa: E402
 
 
 class Served:
-    def __init__(self, session: Session, port: int):
-        self.session, self.port, self.url = session, port, f"http://127.0.0.1:{port}"
+    def __init__(self, session: Session, port: int, app=None):
+        self.app, self.session, self.port, self.url = app, session, port, f"http://127.0.0.1:{port}"
 
     def ask(self, path: str, method: str = "GET", headers: dict | None = None, host: str | None = None, body: str | None = None,
             **values) -> tuple[int, dict, bytes]:
@@ -57,13 +57,14 @@ class Served:
 
 
 @contextlib.contextmanager
-def serving(project, banner: str = "", pages: dict[str, bytes] | None = None):
-    """Fails, never skips, when the pages aren't built: a test that didn't run would look like one that passed."""
+def serving(project, banner: str = "", pages: dict[str, bytes] | None = None, sign_in=None):
+    """sign_in: gets this app's address and gives the SignIn that people use (tests/fake_oidc.py). Fails, never skips, when the pages aren't built: a test that didn't run would look like one that passed."""
     pages = build_web.built_pages() if pages is None else pages
     listener = socket.create_server(("127.0.0.1", 0))
     port = listener.getsockname()[1]
-    session = Session(project, banner)
-    server = uvicorn.Server(uvicorn.Config(service.make_app(session, pages, port), access_log=False, log_level="critical", ws="none", lifespan="off", server_header=False))
+    session = Session(project, banner, sign_in(f"http://127.0.0.1:{port}") if sign_in else None)
+    app = service.make_app(session, pages, port)
+    server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="critical", ws="none", lifespan="off", server_header=False))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
     thread.start()
     try:
@@ -72,7 +73,7 @@ def serving(project, banner: str = "", pages: dict[str, bytes] | None = None):
             if time.monotonic() > limit or not thread.is_alive():
                 raise AssertionError("the web app's service didn't start")
             time.sleep(0.01)
-        yield Served(session, port)
+        yield Served(session, port, app)
     finally:
         server.should_exit = True
         thread.join(30)

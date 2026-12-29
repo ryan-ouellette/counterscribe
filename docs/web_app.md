@@ -23,6 +23,45 @@ powershell -ExecutionPolicy Bypass -File .\run_web.ps1
 Then open http://127.0.0.1:8510. **Press Ctrl+C in the window to stop it.** If you close the window instead, a practice copy's folder may stay in your temp
 folder. Nothing in it can sign any more, and you can delete it.
 
+## Let made-up people sign in
+
+This needs Docker Desktop and about 3 GB of free memory. It starts Keycloak, a sign-in service, on this computer only. **Nothing can be signed this way yet:** every
+Sign and Withdraw button says so. Without `-People`, practice works as above and needs no Docker.
+
+1. **Once, download the image** (about 265 MB). The app never does this by itself:
+
+   ```powershell
+   docker pull quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
+   ```
+2. **Start it.** It first checks Docker, OpenMetadata, the memory, port 8180 and the image, and says in one line what is missing:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\run_web.ps1 -Practice -WithExamples -People
+   ```
+   After up to two minutes the window shows six made-up people and their passwords. The passwords work for this run only.
+3. **Sign in:** open http://127.0.0.1:8510 and press **Go to the sign-in page**. Type a username and password there. You come back to the page you wanted.
+4. **Sign out:** press **Sign out**. Keycloak asks "Do you want to log out?", because the app puts no token in an address. Confirm, and you are back at Sign in.
+5. **Stop:** press Ctrl+C in the window. It removes Keycloak and the practice copy. If you closed the window instead, the next start says which container is left
+   and how to remove it.
+
+| Who | Role | What they get |
+| --- | --- | --- |
+| owner, analyst, product | Business Owner, Business Analyst, Product Owner | Every screen, and "Signing as" with their name and role |
+| viewer, admin | Viewer, Admin | Every screen, and "Signed in as". Neither role ever signs |
+| visitor | None | "You don't have access. Ask your administrator.", their own name, in case it is the wrong account, and Sign out. The service gives them nothing else, whatever address they ask for |
+
+| What the page may say | What it means |
+| --- | --- |
+| You are signed out | Nobody is signed in. Every screen needs it |
+| Your session has ended | After 30 minutes without use, after 8 hours, or when the app was started again. Signing in goes back to where you were |
+| You came back without signing in | You cancelled, or pressed Back. Nothing changed |
+| The sign-in service can't be reached | Keycloak doesn't answer. Look in the window you started the app from |
+| The sign-in service's answer couldn't be trusted | A check of the token failed. The window says which, and never what the token held |
+| That sign-in was already used, took too long, or was replaced | Start again on that page |
+
+The settings are `adapters.web_identity` and `sign_in` in `governance/organization.yml`. **This project itself refuses to start with real sign-in** until it is built for it.
+Which role or group gives which role is in `sign_in.roles`: Viewer, a role that signs, or Admin. One that isn't listed gives nothing.
+
 ## Coverage
 
 | Part | What it says |
@@ -161,7 +200,16 @@ they could repeat something from the file.
 - It starts only on pages built from the source you have.
 - It loads nothing from the AI side.
 
-Eight safety checks prove these on every run.
+
+Where people sign in:
+
+- Every address is refused unless somebody with a role asks. Only the page itself, signing in and signing out are open.
+- The browser holds a random number, in a cookie that no script can read and no other site can use. It never gets a token.
+- A token is believed only when its signature, algorithm, service, app, times and one-time numbers are all right. It is fetched by the app itself, from one host.
+- No token, code, secret or name is in a log, an error, an address or the browser's storage. The list of people holds no names, and git ignores it.
+- **One gap:** a browser sends a cookie for 127.0.0.1 to every port on it, so another local server you open could read screens as you. It can't sign.
+
+Twelve safety checks prove these on every run.
 
 **It can't tell a person from a program.** Another program on this computer, or an AI that controls the browser, could tick, type and press Sign or Withdraw. That is why
 the real project is only read here until there is real sign-in.

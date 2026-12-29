@@ -1,7 +1,8 @@
 """What the web app is serving: which project, who is signing, and the newest reading of its lineage (docs/plans/web_app.md, section 2).
 
 Holds no rule about lineage or signing: it calls the core and keeps the answer. The real project is only ever read here. banner is what
-main.py hands over when it made a practice copy itself. Signing needs more than that: the core is asked, each time, whether this process made the
+main.py hands over when it made a practice copy itself. sign_in is there when people sign in to use it (sign_in.py): then every request is one
+person's, or nobody's, and nothing can be signed yet (docs/plans/platform.md, commit 1). Signing needs more than that: the core is asked, each time, whether this process made the
 project's folder (lineage_signing.signs_on_a_screen). No setting, file or request can claim either.
 
     review(form)               a filled-in form checked: the problems beside their fields, or the confirm step with a one-time token
@@ -14,21 +15,27 @@ project's folder (lineage_signing.signs_on_a_screen). No setting, file or reques
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import secrets
 import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 
-from countersign_core import lineage_review, lineage_screens, lineage_signing, lineage_view
+from countersign_core import lineage_review, lineage_screens, lineage_signing, lineage_view, web_identity
 from countersign_core.lineage_decision import EXCEPTION, KINDS, LINK, LOAD, WITHDRAWN, Fact
 from countersign_core.model_files import staged_or_tracked_data_files
 from countersign_core.project import Project
 from countersign_core.settings import SettingsError, UnreadableSettings, load_setting
 from reviews import MINUTES, NotUsable, Reviews
+from sign_in import SESSION, SignIn, cookie
 
 READS_ONLY = "Signing on this screen works in a practice copy only. Use sign.py, or wait for sign-in."
+NOT_YET = "Signing with a real sign-in is not built yet."
+SIGN_IN_FIRST = "Sign in first"
+ABOUT = "/api/session"                                  # what the page asks first: the one refusal that says whose session it is
+NO_ACCESS = {"problem": "You don't have access. Ask your administrator.", "why": "no access"}
 DONE = {False: "signed", True: "withdrawn"}
 WITHDRAW = "withdraw"                                    # the kind of a form that takes a decision back
 NOT_SIGNED_NOW = "That decision isn't signed any more. Read again to see what is."
@@ -70,20 +77,39 @@ class Reading:
 
 
 class Session:
-    def __init__(self, project: Project, banner: str = ""):
-        self.project, self.banner = project, banner
+    def __init__(self, project: Project, banner: str = "", sign_in: SignIn | None = None):
+        self.project, self.banner, self.sign_in = project, banner, sign_in
+        self.off = NOT_YET if sign_in else READS_ONLY    # why nothing can be signed, where that is so
+        self.open: frozenset[str] = frozenset()          # what anybody may ask for: the page itself and signing out. main.py says which
+        self.signed_out: frozenset[str] = frozenset()    # and what somebody who isn't signed in needs as well, to do so
         self._lock = threading.Lock()                    # requests run side by side: one works it out, the others wait for it
         self._newest: Reading | None = None
         self._signing = threading.Lock()                 # one signature or withdrawal at a time, from the last check until it is written
         self._reviews = Reviews()
 
     def only_read(self) -> bool:
-        return not (self.banner and lineage_signing.signs_on_a_screen(self.project))
+        return self.sign_in is not None or not (self.banner and lineage_signing.signs_on_a_screen(self.project))
 
-    def about(self) -> dict:
+    @contextlib.contextmanager
+    def during(self, path: str, headers: list[tuple[bytes, bytes]]) -> Iterator[tuple[int, dict] | None]:
+        """One request, as its own person's. Gives the answer it is refused with, or None. The only place that says who a request is from, and
+        whether they get in. Every address is refused unless it is listed, so a new one is closed until somebody has a role."""
+        person, _ = self.sign_in.who(cookie(headers, SESSION))
+        with web_identity.during(person):
+            if web_identity.may_enter(person) or path in self.open or (person is None and path in self.signed_out):
+                yield None
+            else:
+                yield (401, {"problem": SIGN_IN_FIRST}) if person is None else (403, {**NO_ACCESS, "name": person.name} if path == ABOUT else NO_ACCESS)
+
+    def about(self, sid: str = "") -> dict:
         """The top of every screen. Worked out for each request, never once at the start."""
-        return {"practice": bool(self.banner), "banner": self.banner, "reads_only": READS_ONLY if self.only_read() else "",
+        said = {"practice": bool(self.banner), "banner": self.banner, "reads_only": READS_ONLY if self.only_read() and not self.sign_in else "",
                 "signer": lineage_screens.who(self.project)}
+        if self.sign_in is None:
+            return said
+        person = web_identity.current()
+        state = self.sign_in.who(sid)[1]
+        return {**said, "sign_in": {"state": state, "name": person.name if person else "", "roles": list(person.roles) if person else [], "off": self.off}}
 
     def reading(self, again: bool = False) -> Reading:
         """The newest reading. again: work it out now. When that fails there is none, so an old one is never shown as if it were current."""
@@ -127,9 +153,10 @@ class Session:
 
     def _why_not(self, nobody: str, refused: list[str]) -> list[str]:
         """The core's reason comes first, on the real project too: sign.py would refuse the same."""
+        off = [self.off] if self.sign_in else []
         if nobody:
-            return []                                    # said once, above
-        return [f"Not available: {why}" for why in refused] or ([READS_ONLY] if self.only_read() else [])
+            return off                                   # why this person can't is said once, above
+        return [f"Not available: {why}" for why in refused] + off or ([self.off] if self.only_read() else [])
 
     def _asked(self, now: Reading, fact: Fact, nobody: str) -> lineage_screens.Asked:
         tables = lineage_signing.tables_of(now.state, fact.item)
@@ -244,7 +271,7 @@ class Session:
 
     def _practice_only(self) -> None:
         if self.only_read():
-            raise OnlyRead(READS_ONLY)
+            raise OnlyRead(self.off)
 
     def _forget(self) -> None:
         """The next screen works lineage out again, so none shows what was true before a signature."""

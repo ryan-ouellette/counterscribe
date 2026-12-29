@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import mark from '../counterscribe-mark.svg'
-import { ask, asProblem, isStopped, useNewest, whenRead, type Problem, type Session } from './api'
+import { ask, asProblem, isStopped, useNewest, whenRead, whenSignedOut, type Problem, type Session } from './api'
 import { Coverage, EVERYTHING } from './Coverage'
 import { Decisions } from './Decisions'
 import { MOTTO, NAME, RISK_ICON } from './generated/core'
-import { COVERAGE, DECISIONS, toMap, usePlace, type Place } from './go'
+import { arrived, COVERAGE, DECISIONS, toMap, usePlace, type Place } from './go'
 import { Map } from './Map'
-import { Failed, Icon } from './parts'
+import { Failed, Icon, People } from './parts'
+import { NoAccess, SignIn, Who } from './SignIn'
+import { NO_ACCESS } from './signingIn'
 import { TablePage } from './TablePage'
 
 export function App() {
@@ -25,38 +27,80 @@ export function App() {
   }, [newest])
   useEffect(load, [load])
 
+  // Nobody is signed in any more: every screen goes at once, and the service says why
+  const shown = useRef(false)
+  const start = useCallback(() => { setSession(undefined); setDecisions(null); load() }, [load])
+  useEffect(() => whenSignedOut(start), [start])
+  useEffect(() => {
+    const back = (e: PageTransitionEvent) => { if (e.persisted) start() } // the browser kept this page as it was, and somebody may have signed out since
+    window.addEventListener('pageshow', back)
+    return () => window.removeEventListener('pageshow', back)
+  }, [start])
+  const state = session?.sign_in?.state ?? 'in'
+  useEffect(() => { if (problem?.why === NO_ACCESS) arrived() }, [problem])
+  useEffect(() => { if (session && state === 'in') { shown.current = true; arrived() } }, [session, state])
+
   useEffect(() => whenRead((found) => setDecisions(found.decisions)), [])
 
   // Nothing is shown before it is known whether this is a practice copy
+  if (problem?.why === NO_ACCESS) return (
+    <>
+      <header><div className="top"><Brand /></div></header>
+      <main id="content" tabIndex={-1}><NoAccess name={problem.name} left={start} /></main>
+    </>
+  )
   if (problem) return <main><Failed title="The app couldn't start" problem={problem} again={load} /></main>
   if (!session) return null
-  return (
+  const { sign_in, signer } = session
+  if (state !== 'in') return (
     <>
+      <header>
+        {session.banner && <Banner>{session.banner}</Banner>}
+        <div className="top"><Brand /></div>
+      </header>
+      <main id="content" tabIndex={-1}><SignIn state={state} taken={shown.current} /></main>
+    </>
+  )
+  return (
+    <People value={!!sign_in}>
       <a className="skip" href="#content" onClick={(e) => { e.preventDefault(); document.getElementById('content')?.focus() }}>Skip to content</a>
       <header>
-        {session.banner && <p className="banner"><Icon path={RISK_ICON} /> {session.banner}</p>}
+        {session.banner && <Banner>{session.banner}</Banner>}
         <div className="top">
-          <div className="brand">
-            <img src={mark} alt="" width="36" height="36" />
-            <span className="name">{NAME}</span>
-            <span className="motto">{MOTTO}</span>
-          </div>
+          <Brand />
           <nav aria-label="Lineage">
             <span className="group" aria-hidden="true">Lineage</span>
             <Tab to={COVERAGE} on={place.screen === 'coverage'}>Coverage</Tab>
             <Tab to={toMap()} on={place.screen === 'map'}>Map</Tab>
             <Tab to={DECISIONS} on={place.screen === 'decisions'}>{decisions === null ? 'Decisions' : `Decisions (${decisions})`}</Tab>
           </nav>
-          <p className="signer">
-            {session.signer.problem ? `Nobody can sign: ${session.signer.problem}` : <>Signing as: <b>{session.signer.name}</b>, {session.signer.role}</>}
-          </p>
+          {sign_in ? <Who session={session} left={start} /> : (
+            <p className="signer">
+              {signer.problem ? `Nobody can sign: ${signer.problem}` : <>Signing as: <b>{signer.name}</b>, {signer.role}</>}
+            </p>
+          )}
         </div>
         {session.reads_only && <p className="reads-only">This is the real project, and it is only read here. {session.reads_only}</p>}
+        {sign_in && <p className="reads-only">{signer.problem ? <>You can look, but you can't sign: {signer.problem}.</> : sign_in.off}</p>}
       </header>
       <main id="content" tabIndex={-1}>
         <Screen place={place} coverage={<Coverage wanted={wanted} setWanted={setWanted} />} />
       </main>
-    </>
+    </People>
+  )
+}
+
+function Banner({ children }: { children: string }) {
+  return <p className="banner"><Icon path={RISK_ICON} /> {children}</p>
+}
+
+function Brand() {
+  return (
+    <div className="brand">
+      <img src={mark} alt="" width="36" height="36" />
+      <span className="name">{NAME}</span>
+      <span className="motto">{MOTTO}</span>
+    </div>
   )
 }
 

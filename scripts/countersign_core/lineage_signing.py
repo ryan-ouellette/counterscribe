@@ -14,7 +14,7 @@
     withdrawn(...)         the decisions somebody took back
     tables_to_link(...), teams_to_name(...), days_to_accept(...)
                            what a form on a screen offers. to_sign judges what was filled in all the same
-    signs_on_a_screen(...) whether a screen may sign here: only in a practice copy that this same process made
+    signs_on_a_screen(...) whether a screen may sign here: only in a practice copy that this same process made, and that nobody has to sign in to
 
 Lineage and AI code never load this module: it reads the ledger. What a decision changes, and when it stops counting, is in
 lineage_decided.py, which gets the signed text handed in.
@@ -416,7 +416,7 @@ def days_to_accept(state: State) -> tuple[dt.date, dt.date]:
 
 def signs_on_a_screen(project: Project) -> bool:
     """A screen can't tell a person from a program, so on a real project it only reads, until there is real sign-in."""
-    return practice.made_here(project)
+    return practice.made_here(project) and not practice.has_people(project)
 
 
 def _links_signed(project: Project, but: str) -> dict[str, list[str]]:

@@ -1,10 +1,13 @@
 """The web app's service (R-099, R-046; docs/plans/web_app.md): turns a request into one call to the core, and the answer into JSON.
 
     python scripts/web_app/main.py                                 serve this project. It is only read
-    python scripts/web_app/main.py --practice [--with-examples]    make a practice copy, serve it, and delete it at the end
+    python scripts/web_app/main.py --practice [--with-examples] [--people]    make a practice copy, serve it, and delete it at the end
 
 run_web.ps1 builds the pages first and then starts this. It listens on 127.0.0.1:8510 only (guard.py), logs no request, keeps no page in the
 browser's cache and loads nothing from the internet. It never starts on pages that don't match their source (scripts/build_web.py).
+
+With --people as well, made-up people sign in to the practice copy through Keycloak, which this starts in Docker and removes at the end
+(countersign_core/practice_people.py). Nothing can be signed there yet.
 
 Two calls write: POST /api/lineage/sign, which signs one decision, and POST /api/lineage/withdraw, which takes one back, and only in a practice copy
 that this same process made. guard.py refuses them anywhere else before anything here sees them, and session.py asks again.
@@ -16,6 +19,7 @@ Exit code 1 when there are no matching pages, the practice copy can't be made, o
 from __future__ import annotations
 
 import argparse
+import html
 import sys
 from pathlib import Path
 
@@ -34,10 +38,22 @@ import build_web  # noqa: E402
 from countersign_core import lineage_screens, practice  # noqa: E402
 from countersign_core.product import NAME as PRODUCT  # noqa: E402
 from countersign_core.project import DEFAULT_ROOT, Project  # noqa: E402
-from guard import HOST, PORT, SIGN, WITHDRAW, Guard  # noqa: E402
-from session import CantRead, Form, OnlyRead, Reading, Session  # noqa: E402
+from countersign_core.settings import MissingSettings, SettingsError, UnreadableSettings, load_setting, load_settings  # noqa: E402
+from countersign_core.practice_people import NotStarted, PracticePeople  # noqa: E402
+from guard import BACK, HOST, PORT, SIGN, SIGN_IN, SIGN_OUT, WITHDRAW, Guard  # noqa: E402
+from oidc_client import Client, NotReachable, Provider, port_taken  # noqa: E402
+from session import NOT_YET, CantRead, Form, OnlyRead, Reading, Session  # noqa: E402
+from sign_in import SESSION, TRIP, TRIP_MINUTES, UNREACHABLE, SignIn, cookie  # noqa: E402
 
 KINDS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
+
+
+RETURN_SCRIPT = "/auth/back.js"
+RETURN_PAGE = f"""<!doctype html>
+<html lang="en" data-to="PLACE"><head><meta charset="utf-8"><title>Signing in | {PRODUCT}</title><script src="{RETURN_SCRIPT}" defer></script></head>
+<body><p>Going back to {PRODUCT}. If nothing happens, <a href="/">open it here</a>.</p></body></html>
+"""
+RETURN_CODE = "location.replace('/' + document.documentElement.dataset.to)\n"      # in place of this page, so its address isn't kept
 
 
 def make_app(session: Session, pages: dict[str, bytes], port: int = PORT) -> Guard:
@@ -73,8 +89,47 @@ def make_app(session: Session, pages: dict[str, bytes], port: int = PORT) -> Gua
         return problem(500, f"something went wrong inside {PRODUCT} ({e.__class__.__name__})")
 
     @app.get("/api/session")
-    def about():
-        return session.about()
+    def about(request: Request):
+        return session.about(cookie(request.scope["headers"], SESSION))
+
+    # ---- signing in and out, where people do (docs/plans/platform.md, section 2.7). Anywhere else these addresses don't exist
+
+    @app.exception_handler(NotReachable)
+    async def not_reachable(_: Request, __: NotReachable):
+        return JSONResponse({"problem": "The sign-in service can't be reached", "why": UNREACHABLE}, 503)
+
+    def people() -> SignIn:
+        if session.sign_in is None:
+            raise HTTPException(404)
+        return session.sign_in
+
+    @app.post(SIGN_IN)
+    def go(request: Request, back: str = Body("", max_length=200, embed=True)):
+        address, trip = people().start(back, cookie(request.scope["headers"], SESSION))
+        answer = JSONResponse({"to": address})
+        answer.set_cookie(TRIP, trip, max_age=TRIP_MINUTES * 60, path=BACK, httponly=True, samesite="lax")
+        return answer
+
+    @app.get(BACK)
+    def come_back(request: Request):
+        """Not a redirect: that would still count as coming from the other site. This page is our own, and its one script opens the next."""
+        found = people().come_back(request.query_params.multi_items(), cookie(request.scope["headers"], TRIP))
+        answer = Response(RETURN_PAGE.replace("PLACE", html.escape(found.to, quote=True)), media_type=KINDS[".html"])
+        answer.delete_cookie(TRIP, path=BACK, httponly=True, samesite="lax")
+        if found.sid:
+            answer.set_cookie(SESSION, found.sid, path="/", httponly=True, samesite="strict")
+        return answer
+
+    @app.get(RETURN_SCRIPT)
+    def back_script():
+        people()
+        return Response(RETURN_CODE, media_type=KINDS[".js"])
+
+    @app.post(SIGN_OUT)
+    def leave(request: Request):
+        answer = JSONResponse({"to": people().end(cookie(request.scope["headers"], SESSION))})
+        answer.delete_cookie(SESSION, path="/", httponly=True, samesite="strict")
+        return answer
 
     def about_reading(now: Reading) -> dict:
         """Which reading an answer is from, and how many decisions are signed: the menu shows it. None when that couldn't be looked up."""
@@ -143,17 +198,40 @@ def make_app(session: Session, pages: dict[str, bytes], port: int = PORT) -> Gua
             raise HTTPException(404)
         return Response(pages[name], media_type=KINDS.get(Path(name).suffix, "application/octet-stream"))
 
-    return Guard(app, port, lambda: not session.only_read())
+    session.open = frozenset({"/", *(f"/{name}" for name in pages), BACK, RETURN_SCRIPT, SIGN_OUT})
+    session.signed_out = frozenset({"/api/session", SIGN_IN})
+    if session.sign_in is None:
+        return Guard(app, port, lambda: not session.only_read())
+    return Guard(app, port, lambda: not session.only_read(), session.during, NOT_YET)
 
 
 class CantServe(RuntimeError):
     """The address couldn't be opened."""
 
 
-def serve(project: Project, pages: dict[str, bytes], banner: str = "") -> None:
+def why_not_real(project: Project) -> str:
+    """Why this project itself isn't served, or nothing. A file that is missing or isn't YAML is shown on the screen, as before."""
+    try:
+        if load_setting(project, "adapters.web_identity") != "none":
+            return ("adapters.web_identity is sso, and signing in on a real project is not built yet. Set it to none in governance/organization.yml: "
+                    "the web app then only reads")
+    except (MissingSettings, UnreadableSettings):
+        pass
+    except SettingsError as e:
+        return str(e)
+    return ""
+
+
+def signing_in(project: Project, secret: str) -> SignIn:
+    found = load_settings(project).get("sign_in")
+    provider = Provider(found["issuer"], found["client_id"], secret, found["subject_claim"], found["roles_claim"], found["fresh"]["clock_difference_seconds"])
+    return SignIn(project, Client(provider), found, f"http://{HOST}:{PORT}", lambda said: print(said, flush=True))
+
+
+def serve(project: Project, pages: dict[str, bytes], banner: str = "", sign_in: SignIn | None = None) -> None:
     print(f"Open http://{HOST}:{PORT} in a browser. Ctrl+C here stops {PRODUCT}.", flush=True)
     try:
-        uvicorn.run(make_app(Session(project, banner), pages, PORT), host=HOST, port=PORT, access_log=False, log_level="warning", proxy_headers=False,
+        uvicorn.run(make_app(Session(project, banner, sign_in), pages, PORT), host=HOST, port=PORT, access_log=False, log_level="warning", proxy_headers=False,
                     server_header=False, ws="none")
     except SystemExit:
         raise CantServe(f"{HOST}:{PORT} couldn't be opened. Is {PRODUCT} already running in another window?") from None
@@ -163,9 +241,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--practice", action="store_true", help="serve a throwaway copy with made-up data instead of this project")
     parser.add_argument("--with-examples", action="store_true", help="with --practice: start with four made-up decisions already signed")
+    parser.add_argument("--people", action="store_true", help="with --practice: made-up people sign in, through Keycloak in Docker. Nothing can be signed yet")
     args = parser.parse_args(argv)
     if args.with_examples and not args.practice:
         parser.error("--with-examples goes with --practice")
+    if args.people and not args.practice:
+        parser.error("--people goes with --practice")
     try:
         pages = build_web.built_pages()
     except build_web.NotBuilt as e:
@@ -174,17 +255,31 @@ def main(argv: list[str] | None = None) -> int:
     copy = None
     try:
         if not args.practice:
+            if why := why_not_real(Project(DEFAULT_ROOT)):
+                print(f"{PRODUCT} didn't start: {why}")
+                return 1
             print("Serving this project. It is only read here.")
             serve(Project(DEFAULT_ROOT), pages)
             return 0
+        people = PracticePeople(f"http://{HOST}:{PORT}", port_taken) if args.people else None
+        if people:
+            people.check()
         print("Making the practice copy. This takes about ten seconds.", flush=True)
         with practice.make(Project(DEFAULT_ROOT), examples=args.with_examples) as copy:
             print(practice.BANNER)
-            serve(copy.project, pages, practice.BANNER)
+            if people is None:
+                serve(copy.project, pages, practice.BANNER)
+            else:
+                practice.people_sign_in(copy, people.issuer, people.client_id, people.roles, people.links)
+                sign_in = signing_in(copy.project, people.secret)
+                print("Starting Keycloak. This takes up to two minutes.", flush=True)
+                with people.running(sign_in.client.reachable):
+                    print(people.said(), flush=True)
+                    serve(copy.project, pages, practice.BANNER, sign_in)
     except practice.PracticeError as e:
         print(f"No practice copy: {e}")
         return 1
-    except CantServe as e:
+    except (CantServe, NotStarted) as e:
         print(f"{PRODUCT} didn't start: {e}")
         return 1
     except KeyboardInterrupt:                            # Ctrl+C: how a person stops it

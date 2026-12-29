@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useRef, type ReactNode } from 'react'
 import { asProblem, type Problem } from './api'
 import { hasMoved } from './go'
 import { LOOKS, NAME } from './generated/core'
@@ -57,6 +57,14 @@ export function Failed({ title, problem, again }: { title: string; problem: Prob
       <button type="button" onClick={() => { (document.querySelector('h1') ?? document.getElementById('content'))?.focus(); again() }}>Try again</button>
     </div>
   )
+}
+
+/** Whether people sign in here. Then why nobody can sign is about the person reading it. */
+export const People = createContext(false)
+
+/** Why nobody can sign, said once on a screen. id: what each button that can't be used points to. */
+export function Nobody({ id, why, className }: { id: string; why: string; className?: string }) {
+  return <p id={id} className={className}>{useContext(People) ? "You can't" : 'Nobody can'} sign: {why}</p>
 }
 
 export interface Action { name: string; about?: string; why: string[] }

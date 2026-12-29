@@ -7,6 +7,7 @@ export interface Session {
   banner: string
   reads_only: string
   signer: { name: string; role: string; problem: string }
+  sign_in?: { state: 'in' | 'out' | 'ended'; name: string; roles: string[]; off: string }    // only where people sign in. off: why nothing can be signed
 }
 
 export interface Model {
@@ -160,10 +161,14 @@ export type Models = List<Model> & { scan: string; notes: string[] }
 export class Problem extends Error {
   details: string
   gone: boolean
-  constructor(words: string, details = '', gone = false) {
+  why: string                  // a word for what the page itself explains
+  name: string                 // who is signed in, for the no-access page only
+  constructor(words: string, details = '', gone = false, why = '', name = '') {
     super(words)
     this.details = details
     this.gone = gone
+    this.why = why
+    this.name = name
   }
 }
 
@@ -177,6 +182,10 @@ export function send<Answer>(path: string, body: object): Promise<Answer> {
   return answerTo<Answer>(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 }
 
+let signedOut: () => void = () => {}
+/** Who is told that a request was refused because nobody is signed in any more. */
+export const whenSignedOut = (tell: () => void) => { signedOut = tell }
+
 async function answerTo<Answer>(path: string, how: RequestInit, signal?: AbortSignal): Promise<Answer> {
   let answer: Response
   try {
@@ -187,7 +196,8 @@ async function answerTo<Answer>(path: string, how: RequestInit, signal?: AbortSi
   }
   const body = await answer.json().catch(() => null)
   signal?.throwIfAborted() // the page asked for something newer while this was read: that is no error, and no answer either
-  if (!answer.ok || body === null) throw new Problem(body?.problem ?? 'The app gave an answer that can’t be read.', body?.details, answer.status === 404)
+  if (answer.status === 401) signedOut()
+  if (!answer.ok || body === null) throw new Problem(body?.problem ?? 'The app gave an answer that can’t be read.', body?.details, answer.status === 404, body?.why, body?.name)
   return body as Answer
 }
 

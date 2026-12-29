@@ -3,6 +3,7 @@
     import_problems(scripts)         only scripts/web_app/ loads a web framework, and it loads nothing from the AI side
     listen_problems(scripts)         one fixed address, 127.0.0.1, with no option or setting for it
     write_problems(scripts)          only the calls guard.py names may be sent; one place in the service signs and one withdraws, each through one place in the core
+    sign_in_problems(scripts)        one file reaches the sign-in service, one place says who a request is from, and every cookie is out of a script's reach
     page_problems(built files)       the built pages load nothing from another address, and run no text as code
     source_problems(web)             the pages' own source gives every name to the browser as text, and links only inside the app
     package_problems(root)           browser packages: exact versions, checksums, one registry, and no package runs code of its own
@@ -85,7 +86,7 @@ def write_problems(scripts: Path) -> list[str]:
         """A path as it is written, or as the constant of guard.py that it names."""
         node = fixed.get(node.id, node) if isinstance(node, ast.Name) else node
         return node.value if isinstance(node, ast.Constant) else ast.unparse(node)
-    allowed = [text(n) for n in fixed["POSTS"].elts]
+    allowed = [text(n) for name in ("POSTS", "SIGN_POSTS") for n in fixed[name].elts]
     for path in sorted((scripts / APP_DIR).glob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
@@ -108,6 +109,36 @@ def write_problems(scripts: Path) -> list[str]:
         found = [f.name for f in review.body if isinstance(f, ast.FunctionDef) for n in ast.walk(f) if isinstance(n, ast.Call) and writes in ast.unparse(n.func)]
         if found != [place]:
             problems.append(f"lineage_review.py calls {writes} in {found}, not once in {place}")
+    return problems
+
+
+NETWORK = {"urllib.request", "http.client", "socket", "ssl", "requests", "httpx", "aiohttp", "urllib3", "jwt"}
+COOKIES = {"SESSION": ("'strict'", "'/'"), "TRIP": ("'lax'", "BACK")}          # by the name of its constant in sign_in.py: SameSite, and where it is sent
+
+
+def sign_in_problems(scripts: Path) -> list[str]:
+    problems, said_who, opened = [], [], []
+    for path in sorted(p for p in scripts.rglob("*.py") if "__pycache__" not in p.parts and p.name != "check_ai_safety.py"):
+        rel, tree = path.relative_to(scripts).as_posix(), ast.parse(path.read_text(encoding="utf-8"))
+        in_app = rel.startswith(f"{APP_DIR}/")
+        if in_app and rel != f"{APP_DIR}/oidc_client.py":
+            problems += [f"{rel} imports {name}; only oidc_client.py may reach the sign-in service" for name in _imports(path)
+                         if name in NETWORK or name.split(".")[0] in NETWORK]
+        for f in [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]:
+            for node in [n for n in ast.walk(f) if isinstance(n, ast.Call)]:
+                called = ast.unparse(node.func)
+                if called == "web_identity.during":
+                    said_who.append(f"{rel}:{f.name}")
+                if rel == f"{APP_DIR}/oidc_client.py" and called.endswith("_opener.open"):
+                    opened.append(f.name)
+        for node in [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ("set_cookie", "delete_cookie")]:
+            name, given = ast.unparse(node.args[0]) if node.args else "", {k.arg: ast.unparse(k.value) for k in node.keywords}
+            if not in_app or name not in COOKIES or given.get("httponly") != "True" or (given.get("samesite"), given.get("path")) != COOKIES[name]:
+                problems.append(f"{rel}:{node.lineno} sets a cookie that a script can read, or that goes somewhere else")
+    if said_who != [f"{APP_DIR}/session.py:during"]:
+        problems.append(f"who a request is from is said in {said_who}, not once in session.py")
+    if opened != ["_send"]:
+        problems.append(f"oidc_client.py opens an address in {opened}, not once in _send")
     return problems
 
 

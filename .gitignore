@@ -37,6 +37,9 @@ governance/ai_gateway_log.jsonl
 # Requirements doc, build spec and decision trail: kept outside the repo (docs/plans/enterprise.md, answer 12)
 Requirements/
 
+# Who signed in, when people sign in to the web app (governance/private/people.jsonl): never committed. .githooks/pre-commit refuses it too
+governance/private/
+
 # Power BI Service scans: a tenant's metadata (people's names and emails included), so never committed.
 # Fixture runs land here too; the fixture tenant itself is committed under fixtures/powerbi_service/.
 scans/

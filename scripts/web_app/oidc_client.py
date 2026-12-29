@@ -1,0 +1,295 @@
+"""Signing in with OpenID Connect (N-001; docs/plans/platform.md, sections 2.1 and 2.2): the "authorization code" flow with PKCE.
+
+    Client(provider)
+        reachable()                     whether the service answers with a published configuration that can be used
+        begin(back_to)                  (where to send the browser, the Trip to keep until it returns)
+        finish(code, trip, back_to)     the code swapped for an ID token, and the token checked: a SignedIn, or Refused, or NotReachable
+        sign_out(back_to)               where to send the browser to end the service's own session, or "" when it has no such page
+    port_taken(issuer)                  whether something listens at that address already
+
+The one file of the web app that may reach the network, and only the host in sign_in.issuer. The service's other addresses are read from what it
+publishes there, and each must be on that same host: a configuration that points anywhere else is refused before anything is sent. No redirect
+is followed, no proxy is used, every call has a timeout and every answer a size cap. Offline mode and CI allow this computer only.
+
+An ID token is believed only when every check below holds. Asking for something is never enough. A refusal is one of REASONS: fixed words, never
+anything from the token, the code, the secret or the service's answer. PyJWT does the cryptography.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import secrets
+import socket
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass, field
+
+import jwt
+
+from countersign_core import runtime
+from countersign_core.settings import SIGN_IN_LOCAL
+
+ALGORITHMS = {"RS256": "RSA", "PS256": "RSA", "ES256": "EC"}         # each with the kind of key it needs. Never "none", and never a shared secret
+CONFIGURATION = "/.well-known/openid-configuration"
+SCOPE = "openid profile"                                             # profile: the name, for "Signing as"
+TIMEOUT_SECONDS = 10
+MOST_BYTES = 1024 * 1024
+MOST_CODE = 8192
+NEEDED = ["iss", "sub", "aud", "exp", "iat", "nonce"]
+
+REASONS = {
+    "answer": "the sign-in service gave no usable answer",
+    "code": "the sign-in service didn't accept the one-time code",
+    "form": "the token couldn't be read",
+    "algorithm": "the token is signed in a way that isn't accepted",
+    "key": "the token names a key that the service doesn't publish",
+    "signature": "the token's signature is wrong",
+    "issuer": "the token is from another service",
+    "audience": "the token is for another app",
+    "expired": "the token's time had run out. Is this computer's clock right?",
+    "early": "the token's time is still to come. Is this computer's clock right?",
+    "nonce": "the token belongs to another sign-in",
+    "missing": "the token lacks something it must have",
+}
+
+
+class Refused(RuntimeError):
+    """Nobody is signed in. reason: one of REASONS."""
+
+    def __init__(self, reason: str):
+        super().__init__(REASONS[reason])
+        self.reason = reason
+
+
+class NotReachable(RuntimeError):
+    """The sign-in service doesn't answer, or its configuration can't be used. The text is fixed words."""
+
+
+@dataclass(frozen=True)
+class Provider:
+    """What sign_in in organization.yml says, and the secret."""
+    issuer: str
+    client_id: str
+    secret: str = field(repr=False)
+    subject_claim: str = "sub"
+    roles_claim: str = "roles"
+    clock_difference: int = 30
+
+
+@dataclass(frozen=True)
+class Trip:
+    """What must come back unchanged."""
+    state: str = field(repr=False)
+    nonce: str = field(repr=False)
+    verifier: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class SignedIn:
+    subject: str = field(repr=False)
+    name: str = field(repr=False)
+    roles: tuple[str, ...] = field(repr=False)                       # as the service names them
+
+
+class _NoRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_):
+        return None
+
+
+def _random() -> str:
+    return secrets.token_urlsafe(32)
+
+
+def _place(address: str) -> tuple[str, str | None, int | None]:
+    """(scheme, host, port) of an address, with the port written out."""
+    parts = urllib.parse.urlsplit(address)
+    return parts.scheme, parts.hostname, parts.port or {"https": 443, "http": 80}.get(parts.scheme)
+
+
+def port_taken(issuer: str) -> bool:
+    _, host, port = _place(issuer)
+    if host not in SIGN_IN_LOCAL:
+        raise ValueError("only for an address on this computer")
+    with socket.socket() as s:
+        s.settimeout(2)
+        return s.connect_ex((SIGN_IN_LOCAL[1], port)) == 0
+
+
+class Client:
+    def __init__(self, provider: Provider):
+        self.provider = provider
+        self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirects())
+        self._lock = threading.Lock()
+        self._published: dict | None = None
+        self._keys: dict[str, dict] | None = None
+
+    # ---- the one place bytes leave
+
+    def _send(self, address: str, form: dict[str, str] | None = None, headers: dict[str, str] | None = None) -> tuple[int, dict]:
+        """(status, the JSON it answered). A form is posted; otherwise it is a GET."""
+        ours = _place(self.provider.issuer)
+        if _place(address) != ours or ours[0] not in ("https", "http") or (ours[0] == "http" and ours[1] not in SIGN_IN_LOCAL):
+            raise NotReachable("the sign-in service names an address on another host, so nothing was sent")
+        if runtime.offline() and ours[1] not in SIGN_IN_LOCAL:
+            raise NotReachable("offline mode is on, so the sign-in service isn't asked")
+        sent = {"Accept": "application/json", **(headers or {})}
+        if ours[1] in SIGN_IN_LOCAL:                     # by number: Windows takes seconds to find that nothing listens under the name's other number
+            parts = urllib.parse.urlsplit(address)
+            sent["Host"] = parts.netloc
+            address = parts._replace(netloc=f"{SIGN_IN_LOCAL[1]}:{ours[2]}").geturl()
+        body = urllib.parse.urlencode(form).encode("ascii") if form is not None else None
+        try:
+            with self._opener.open(urllib.request.Request(address, data=body, headers=sent), timeout=TIMEOUT_SECONDS) as answer:
+                status, data = answer.status, answer.read(MOST_BYTES + 1)
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code, {}                        # what it says about an error is never kept
+        except (OSError, ValueError, urllib.error.URLError):
+            raise NotReachable("the sign-in service doesn't answer") from None
+        except Exception:                                # a half answer (http.client's own errors)
+            raise NotReachable("the sign-in service doesn't answer") from None
+        try:
+            found = json.loads(data) if len(data) <= MOST_BYTES else None
+        except (ValueError, RecursionError):
+            found = None
+        return status, found if isinstance(found, dict) else {}
+
+    # ---- what the service publishes
+
+    def _configuration(self, now: bool = False) -> dict:
+        """now: ask again. Before the browser is sent anywhere, so nobody lands on the page of a service that has stopped."""
+        with self._lock:
+            if self._published is not None and not now:
+                return self._published
+        status, found = self._send(self.provider.issuer.rstrip("/") + CONFIGURATION)
+        if status != 200 or found.get("issuer") != self.provider.issuer:
+            raise NotReachable("the sign-in service publishes no configuration for this address")
+        needed = ("authorization_endpoint", "token_endpoint", "jwks_uri")
+        given = [found.get(name) for name in needed] + ([found["end_session_endpoint"]] if found.get("end_session_endpoint") else [])
+        try:
+            same = all(isinstance(a, str) and _place(a) == _place(self.provider.issuer) and not urllib.parse.urlsplit(a).fragment for a in given)
+        except ValueError:
+            same = False
+        if not same:
+            raise NotReachable("the sign-in service names an address that is missing or on another host, so it isn't used")
+        with self._lock:
+            self._published = found
+        return found
+
+    def reachable(self) -> bool:
+        try:
+            self._configuration()
+            return True
+        except NotReachable:
+            return False
+
+    def _key(self, kid: str) -> dict:
+        """A key the service publishes. The list is read again when it doesn't have this one, because services change their keys."""
+        for again in (False, True):
+            with self._lock:
+                known = self._keys
+            if known is None or again:
+                status, found = self._send(self._configuration()["jwks_uri"])
+                if status != 200 or not isinstance(found.get("keys"), list):
+                    raise NotReachable("the sign-in service doesn't publish its keys")
+                known = {k["kid"]: k for k in found["keys"] if isinstance(k, dict) and isinstance(k.get("kid"), str) and k.get("use", "sig") == "sig"}
+                with self._lock:
+                    self._keys = known
+            if kid in known:
+                return known[kid]
+        raise Refused("key")
+
+    # ---- the way there and back
+
+    def begin(self, back_to: str) -> tuple[str, Trip]:
+        trip = Trip(_random(), _random(), _random())
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(trip.verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
+        return self._address("authorization_endpoint", response_type="code", client_id=self.provider.client_id, redirect_uri=back_to, scope=SCOPE,
+                             state=trip.state, nonce=trip.nonce, code_challenge=challenge, code_challenge_method="S256"), trip
+
+    def sign_out(self, back_to: str) -> str:
+        """No token goes along (it would be in the address), so the service may ask the person to confirm."""
+        if not self._configuration(now=True).get("end_session_endpoint"):
+            return ""
+        return self._address("end_session_endpoint", client_id=self.provider.client_id, post_logout_redirect_uri=back_to)
+
+    def _address(self, which: str, **values: str) -> str:
+        address = self._configuration(now=True)[which]
+        return address + ("&" if "?" in address else "?") + urllib.parse.urlencode(values)
+
+    def finish(self, code: str, trip: Trip, back_to: str) -> SignedIn:
+        if not 1 <= len(code) <= MOST_CODE:
+            raise Refused("code")
+        form = {"grant_type": "authorization_code", "code": code, "redirect_uri": back_to, "code_verifier": trip.verifier}
+        headers = {}
+        if "client_secret_basic" in (self._configuration().get("token_endpoint_auth_methods_supported") or ["client_secret_basic"]):
+            pair = ":".join(urllib.parse.quote_plus(t) for t in (self.provider.client_id, self.provider.secret))
+            headers["Authorization"] = "Basic " + base64.b64encode(pair.encode("ascii")).decode("ascii")
+        else:
+            form |= {"client_id": self.provider.client_id, "client_secret": self.provider.secret}
+        status, answer = self._send(self._configuration()["token_endpoint"], form, headers)
+        if status >= 500:
+            raise NotReachable("the sign-in service has a problem of its own")
+        if status != 200:
+            raise Refused("code")
+        if not isinstance(answer.get("id_token"), str):
+            raise Refused("answer")
+        return self._person(self._checked(answer["id_token"], trip.nonce))
+
+    # ---- the ID token
+
+    def _checked(self, token: str, nonce: str) -> dict:
+        """The token's claims, when every check holds."""
+        try:
+            header = jwt.get_unverified_header(token)
+        except jwt.PyJWTError:
+            raise Refused("form") from None
+        algorithm, kid = header.get("alg"), header.get("kid")
+        if algorithm not in ALGORITHMS:
+            raise Refused("algorithm")
+        if not isinstance(kid, str):
+            raise Refused("key")
+        key = self._key(kid)
+        if key.get("kty") != ALGORITHMS[algorithm] or key.get("alg", algorithm) != algorithm:
+            raise Refused("algorithm")
+        try:
+            claims = jwt.decode(token, jwt.PyJWK(key, algorithm).key, algorithms=[algorithm], audience=self.provider.client_id, issuer=self.provider.issuer,
+                                leeway=self.provider.clock_difference, options={"require": NEEDED})
+        except jwt.InvalidSignatureError:
+            raise Refused("signature") from None
+        except jwt.MissingRequiredClaimError:
+            raise Refused("missing") from None
+        except jwt.ExpiredSignatureError:
+            raise Refused("expired") from None
+        except jwt.ImmatureSignatureError:
+            raise Refused("early") from None
+        except jwt.InvalidIssuerError:
+            raise Refused("issuer") from None
+        except jwt.InvalidAudienceError:
+            raise Refused("audience") from None
+        except (jwt.PyJWTError, ValueError, TypeError):
+            raise Refused("form") from None
+        others = isinstance(claims["aud"], list) and set(claims["aud"]) != {self.provider.client_id}
+        if (others or "azp" in claims) and claims.get("azp") != self.provider.client_id:
+            raise Refused("audience")                    # for several apps, and this isn't the one it was given to
+        if not isinstance(claims["nonce"], str) or not hmac.compare_digest(claims["nonce"].encode(), nonce.encode()):
+            raise Refused("nonce")
+        return claims
+
+    def _person(self, claims: dict) -> SignedIn:
+        subject, name, roles = claims.get(self.provider.subject_claim), claims.get("name"), claims.get(self.provider.roles_claim, [])
+        if not isinstance(subject, str) or not 1 <= len(subject) <= 255:
+            raise Refused("missing")
+        roles = [roles] if isinstance(roles, str) else roles
+        if not isinstance(roles, list) or not all(isinstance(r, str) for r in roles):
+            raise Refused("form")
+        shown = "".join(c for c in name if c.isprintable()).strip()[:100] if isinstance(name, str) else ""
+        return SignedIn(subject, shown, tuple(roles))
+
+
+__all__ = ["Client", "NotReachable", "Provider", "REASONS", "Refused", "SignedIn", "Trip", "port_taken"]

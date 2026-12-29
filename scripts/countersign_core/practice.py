@@ -2,6 +2,8 @@
 
     with make(Project(...), examples=True) as copy:     a new folder outside the repo, deleted again at the end
         copy.project                                    the project in it
+    people_sign_in(copy, issuer, ...)                   from now on people sign in to use it on a screen, at the service this process started. Nothing can be signed
+                                                        on a screen then, until signing with a real sign-in is built
     made_here(project)                                  whether this process made that folder: the only thing that lets made-up data be
                                                         signed outside a test run (lineage_signing.py asks, and nothing else does)
 
@@ -33,7 +35,7 @@ from typing import Iterator
 
 import yaml
 
-from . import scan_store, service_scan, settings_edit
+from . import scan_store, service_scan, settings_edit, web_identity
 from .identity import _git_env
 from .project import Project
 
@@ -49,6 +51,7 @@ BECAUSE = "Made up, for practice"
 SALES_ANSWERS = "fixtures/warehouse/contoso/sales/answers.json"
 
 _MADE: set[Path] = set()                                  # the folders this process made, and nothing else ever adds to it
+_PEOPLE: set[Path] = set()                                # the ones people sign in to
 
 
 class PracticeError(RuntimeError):
@@ -65,6 +68,28 @@ class Copy:
 
 def made_here(project: Project) -> bool:
     return project.root.resolve() in _MADE
+
+
+def has_people(project: Project) -> bool:
+    return project.root.resolve() in _PEOPLE
+
+
+def people_sign_in(copy: Copy, issuer: str, client_id: str, roles: dict[str, str], links: dict[str, str]) -> None:
+    """links: the ID the service gives a made-up person -> the made-up signer they already are here."""
+    project = copy.project
+    if not made_here(project):
+        raise PracticeError("only a practice copy that this program made can have made-up people signing in")
+    _PEOPLE.add(project.root.resolve())
+    settings_edit.set_value(project.settings, "sign_in", {**_sign_in_off(), "issuer": issuer, "client_id": client_id, "roles": dict(roles)})
+    settings_edit.set_value(project.settings, "adapters.web_identity", "sso")
+    for subject, signer in links.items():
+        web_identity.link(project, issuer, subject, signer)
+
+
+def _sign_in_off() -> dict:
+    """A practice copy never takes the project's own sign-in service."""
+    return {"issuer": None, "client_id": "counterscribe", "subject_claim": "sub", "roles_claim": "roles", "roles": {},
+            "fresh": {"ask": "max_age", "context": "", "clock_difference_seconds": 30}, "session": {"hours": 8, "idle_minutes": 30}}
 
 
 @contextlib.contextmanager
@@ -88,6 +113,7 @@ def make(repo: Project, examples: bool = False) -> Iterator[Copy]:
         yield copy
     finally:
         _MADE.discard(root)
+        _PEOPLE.discard(root)
         copy.left_behind = not _delete(root)
 
 
@@ -112,11 +138,15 @@ def _settings(project: Project, planned: dict) -> None:
     """The committed settings, with the Contoso parts only and every Contoso model public."""
     settings = yaml.safe_load(project.settings.read_text(encoding="utf-8"))
     lineage = settings["lineage"]
+    if "sign_in" not in settings:                        # the last commit is older than these settings
+        settings_edit.add_top_level(project.settings, "sign_in", {})
+        settings_edit.set_value(project.settings, "adapters", {**settings["adapters"], "web_identity": "none"})
     scanned = [team for e in settings["service_rules"]["owning_teams"] for team in e["groups"]]     # so a certified model there says why it is refused
 
     def contoso(entries: list[dict], name: str) -> list[dict]:
         return [e for e in entries if str(e[name]).removeprefix("pbi:").startswith("contoso-")]
     for key, value in {
+        "adapters.web_identity": "none", "sign_in": _sign_in_off(),
         "adapters.ai_providers": [], "adapters.governance_catalog": "none", "adapters.service_scanner": "fixture",
         "adapters.model_source": "pbip_folder",
         "model_source.folders": [{"folder": f, "sensitivity": "public", "lowered_because": BECAUSE} for f in MODELS],

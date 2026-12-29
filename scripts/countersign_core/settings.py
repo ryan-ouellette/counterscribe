@@ -35,6 +35,7 @@ import copy
 import difflib
 import functools
 import re
+import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable
@@ -51,6 +52,7 @@ SETTINGS_VERSION = 1
 # Adapter choices: what is built, and what is known but not built yet.
 BUILT = {
     "identity": ("git_signers",),
+    "web_identity": ("none", "sso"),
     "ledger_store": ("jsonl",),
     "semantic_model_platform": ("dbt",),
     "governance_catalog": ("none", "fixture", "openmetadata"),
@@ -59,6 +61,7 @@ BUILT = {
 }
 LATER = {
     "identity": ("sso",),
+    "web_identity": (),
     "ledger_store": ("postgres",),
     "semantic_model_platform": ("power_bi",),
     "governance_catalog": ("collibra",),
@@ -94,6 +97,11 @@ MODEL_METRIC_TABLE_FROM = ("columns", "property")    # how a model record says i
 OPENMETADATA_HOSTS = ("localhost", "127.0.0.1")
 OPENMETADATA_PORT = 8585
 OPENMETADATA_SCHEME = "http"
+# Signing in to the web app (platform plan, section 2.1). scripts/web_app/oidc_client.py uses the same words.
+SIGN_IN_LOCAL = ("localhost", "127.0.0.1")           # the only hosts plain http is accepted for: this computer
+VIEWER, ADMIN = "Viewer", "Admin"                    # roles that let somebody into the web app and never sign. The ones that sign are ledger.ROLES
+SUBJECT_CLAIMS = ("sub", "oid")                      # oid: Entra, the same person across apps
+_CLAIM = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
 _RELEASE = re.compile(r"\d{1,3}\.\d{1,3}\.\d{1,3}")
 _FIELD_KEY = re.compile(r"[a-z][a-z0-9_]{0,63}")
 _CATALOG_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,49}")
@@ -1523,6 +1531,69 @@ def _lineage_block(key: str, value: dict, project: Project | None) -> list[str]:
             if patterns.found_in(text) or any(p in text.lower() for p in people)]
 
 
+def _issuer(key: str, value: Any, _: Project | None) -> list[str]:
+    """An https address with no query, name or password in it; http for this computer only. The value is never repeated."""
+    if value is None:
+        return []
+    if not isinstance(value, str):
+        return [f"{key}: must be the sign-in service's address or null, found {_kind(value)}"]
+    try:
+        parts = urllib.parse.urlsplit(value)
+        host, _port = parts.hostname, parts.port
+    except ValueError:
+        host = parts = None
+    if parts is None or not host or parts.query or parts.fragment or parts.username is not None or parts.password is not None \
+            or any(c.isspace() or ord(c) < 32 for c in value) or value.endswith("/."):
+        return [f"{key}: is not a web address {PRODUCT} can use (value not shown)"]
+    if parts.scheme != "https" and not (parts.scheme == "http" and host in SIGN_IN_LOCAL):
+        return [f"{key}: must start with https. Plain http is accepted on this computer only ({' or '.join(SIGN_IN_LOCAL)})"]
+    return []
+
+
+def _claim(key: str, value: Any, _: Project | None) -> list[str]:
+    return [] if isinstance(value, str) and _CLAIM.fullmatch(value) else [f"{key}: must be the name of one claim: letters, digits and _"]
+
+
+def _service_name(key: str, value: Any, _: Project | None) -> list[str]:
+    ok = isinstance(value, str) and 1 <= len(value) <= 200 and value == value.strip() and value.isprintable()
+    return [] if ok else [f"{key}: must be a text of 1 to 200 characters, with no space at either end"]
+
+
+def _directory_roles(key: str, value: Any, _: Project | None) -> list[str]:
+    if not isinstance(value, dict):
+        return [f"{key}: must be a map of directory role or group to signing role, found {_kind(value)}"]
+    problems = []
+    for name, role in value.items():
+        problems += _service_name(f"{key} (a name)", name, None)
+        if role not in (*ROLES, VIEWER, ADMIN):
+            problems.append(f"{key}: a role must be one of {', '.join((*ROLES, VIEWER, ADMIN))}, found {_shown_value(role)}")
+    return problems
+
+
+def _only(value: Any) -> Check:
+    def check(key: str, found: Any, _: Project | None) -> list[str]:
+        return [] if type(found) is type(value) and found == value else [f"{key}: isn't built yet; must be {_flow_word(value)}"]
+    return check
+
+
+def _flow_word(value: Any) -> str:
+    return '""' if value == "" else str(value)
+
+
+def _sign_in_problems(data: Any) -> list[str]:
+    """Across blocks: signing in needs a service, an app name there and at least one role, and each role must be one that may sign at all."""
+    try:
+        if data["adapters"]["web_identity"] != "sso":
+            return []
+        block, allowed = data["sign_in"], data["signing"]["allowed_roles"]
+        problems = [] if block["issuer"] else ["sign_in.issuer: adapters.web_identity is sso, so it needs the sign-in service's address"]
+        if not block["roles"]:
+            problems.append("sign_in.roles: adapters.web_identity is sso, so it needs at least one role")
+        return problems + _not_allowed("sign_in.roles", [r for r in dict.fromkeys(block["roles"].values()) if r not in (VIEWER, ADMIN)], allowed)
+    except (KeyError, TypeError, AttributeError):
+        return []                                            # each key's own rule says what is wrong
+
+
 def _per_model_toggle(feature: str) -> dict:
     return {"default": Leaf(_toggle_off(feature), "not built: must stay false"),
             "per_model": Leaf(_per_model_empty(feature), "not built: must stay {}")}
@@ -1536,7 +1607,9 @@ SHAPE: dict = {
         "rubric": Leaf(_file(lambda p: p.rubric), "fixed path for now"),
     },
     "adapters": {
-        "identity": Leaf(_adapter("identity"), "built; read from step 4"),
+        "identity": Leaf(_adapter("identity"), "built; who signs with a command; read from step 4"),
+        "web_identity": Leaf(_adapter("web_identity"), "built: none (the web app only reads), sso (people sign in; a practice copy only, and "
+                                                       "nothing can be signed that way yet)"),
         "ledger_store": Leaf(_adapter("ledger_store"), "built; read from step 5"),
         "ai_providers": Leaf(_ai_providers, "built; enforced by the AI gateway (not agents over MCP)"),
         "semantic_model_platform": Leaf(_adapter("semantic_model_platform"), "only dbt is built"),
@@ -1555,6 +1628,22 @@ SHAPE: dict = {
             "enabled": Leaf(_flag, "built; sign.py sign --batch (R-093)"),
             "roles": Leaf(_bulk_roles, "built; who may sign in bulk"),
             "max_items": Leaf(_whole_number(2, 1000), "built; the largest batch"),
+        },
+    },
+    "sign_in": {
+        "issuer": Leaf(_issuer, "built; the sign-in service (OpenID Connect). Everything else about it is read from what it publishes"),
+        "client_id": Leaf(_service_name, f"built; {PRODUCT}'s name at that service"),
+        "subject_claim": Leaf(_one_of(SUBJECT_CLAIMS), "built; sub, or oid for Entra"),
+        "roles_claim": Leaf(_claim, "built; the claim that holds a person's roles or groups"),
+        "roles": Leaf(_directory_roles, "built; the service's role or group -> Viewer, a signing role or Admin. One that isn't listed gives nothing, and nobody gets in without one"),
+        "fresh": {
+            "ask": Leaf(_only("max_age"), "not built: must stay max_age"),
+            "context": Leaf(_only(""), "not built: must stay empty"),
+            "clock_difference_seconds": Leaf(_whole_number(0, 120), "built; how far the service's clock and this one may differ"),
+        },
+        "session": {
+            "hours": Leaf(_whole_number(1, 24), "built; the longest a person stays signed in"),
+            "idle_minutes": Leaf(_whole_number(1, 480), "built; signed out after this long without a request"),
         },
     },
     "sensitivity": {
@@ -1990,7 +2079,7 @@ def settings_problems(path: Path, project: Project) -> list[str]:
         data, duplicates = _read(path)
     except yaml.YAMLError as e:
         return UnreadableSettings("", e).problems
-    return duplicates + _walk(SHAPE, data, "", project) + _decision_role_problems(data)
+    return duplicates + _walk(SHAPE, data, "", project) + _decision_role_problems(data) + _sign_in_problems(data)
 
 
 def load_settings(project: Project | None = None) -> Settings:

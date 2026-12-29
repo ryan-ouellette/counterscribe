@@ -40,7 +40,8 @@ What is checked:
                    lines and the one link annotation change, an ending never reaches AI or hides a changed body, only a current
                    signature is written, nothing is written in CI or while Desktop is open, and an undo gives back the bytes
     web app    the local web app listens on 127.0.0.1 only and refuses other hosts and sites; only its own folder loads a web
-                   framework, with nothing from the AI side; its pages load nothing from outside; its packages are pinned
+                   framework, with nothing from the AI side; its pages load nothing from outside; its packages are pinned. Signing in: a wrong
+                   token is refused, one host is reached, nobody gets in without a role, and nothing secret is written down
     reports    generated reports change only when their content does, so a second pipeline run leaves git clean
 """
 
@@ -534,7 +535,7 @@ def _():
 # signing, signed definitions, the person's screens, and the ledger store (the only thing that can append)
 PERSON_MODULES = {"signing", "lineage_signing", "snapshots", "inbox", "review", "ledger_store", "pbi_items", "pbi_links",
                   "pbi_review", "model_writeback", "catalog_entries", "catalog_writes", "catalog_shells",
-                  "catalog_approvals", "practice", "lineage_review"}
+                  "catalog_approvals", "practice", "practice_people", "lineage_review"}
 AI_SCRIPTS = ("ai_gateway", "draft_catalog", "draft_metric", "draft_model", "mcp_server")
 
 
@@ -582,6 +583,8 @@ NON_AI_NETWORK = {
     "openmetadata_api.py": {"localhost", "127.0.0.1"},
     # Writing to the same local OpenMetadata (C8d): one POST and one PATCH on metrics, run by the owner only.
     "openmetadata_write_api.py": {"localhost", "127.0.0.1"},
+    # Signing in to the web app: names no host. It reaches the one in sign_in.issuer, which "sign-in reaches one host only" proves.
+    "web_app/oidc_client.py": set(),
 }
 # Named but never connected to: the token's scope identifier, sent as a form value to login.microsoftonline.com.
 # powerbi_admin_api.check_request() refuses any host outside its ALLOWED_HOSTS before a request is sent. (The Fabric
@@ -630,7 +633,7 @@ def _():
         offenders.append("openmetadata_write_api's hosts, port or scheme differ from what this check allows")
     assert not offenders, "; ".join(offenders)
     return ("no model endpoints or network libraries outside the gateway; no script names Microsoft Graph; "
-            + ", ".join(f"{k} may reach {', '.join(sorted(v))} only" for k, v in NON_AI_NETWORK.items()))
+            + ", ".join(f"{k} may reach {', '.join(sorted(v)) or 'the host in sign_in.issuer'} only" for k, v in NON_AI_NETWORK.items()))
 
 
 @check("structure", "the gateway sends nothing except through send()")
@@ -1134,7 +1137,7 @@ def _():
 
 @check("identity", "who may sign is read from one place, and only a person source is built")
 def _():
-    from countersign_core import identity, settings as org
+    from countersign_core import identity, settings as org, web_identity, web_rules
     from countersign_core.project import Project
     project = Project()
     problems = list(identity.leftover_problems(project))
@@ -1144,6 +1147,22 @@ def _():
     configured = org.load_settings(project).get("adapters.identity")
     if configured not in identity.SOURCES:
         problems.append(f"adapters.identity is {configured!r}, not a built person source")
+    # somebody who signed in to the web app: only inside their own request, only through session.py, and nothing can be recorded that way yet
+    if org.load_settings(project).get("adapters.web_identity") != "none":
+        problems.append("adapters.web_identity isn't none: the web app has no real sign-in on this project yet")
+    if type(identity.identity_source(project)) is not identity.GitSigners:
+        problems.append("a command asks something other than git who is signing")
+    person = web_identity.Person("https://login.contoso.example", "made-up", "Contoso Owner", ("Business Owner",), "contoso-owner")
+    with web_identity.during(person):
+        who = identity.acting(project)
+        try:
+            who.entry_fields()
+            problems.append("somebody who signed in to the web app can be written to the ledger")
+        except identity.IdentityError:
+            pass
+        if not who.ok:
+            problems.append("the person of a request isn't recognised, so this proves nothing")
+    problems += web_rules.sign_in_problems(SCRIPTS)
     for path in _python_files():
         rel = path.relative_to(PROJECT_ROOT).as_posix()
         if rel in (IDENTITY_MODULE, "scripts/countersign_core/settings.py", "scripts/check_ai_safety.py"):
@@ -1153,7 +1172,8 @@ def _():
                 problems.append(f"{rel}:{node.lineno} reads allowed_roles itself")
     assert not problems, "; ".join(problems)
     return (f"allowed_roles lives only in {project.rel(project.settings)} (signing.allowed_roles), read only by "
-            f"identity.py and settings.py; adapters.identity is {configured}, the only built source")
+            f"identity.py and settings.py; adapters.identity is {configured}, the only built source for a command. A web request asks only who signed in, "
+            f"and nothing can be recorded that way yet")
 
 
 @check("identity", "no environment variable, setting or AI path becomes a signer")
@@ -1164,6 +1184,7 @@ def _():
     import subprocess
     from unittest import mock
     import mcp_server
+    from countersign_core import web_identity
     from countersign_core.identity import GitSigners, acting
     from countersign_core.project import Project
     token = secrets.token_hex(5)
@@ -1192,12 +1213,16 @@ def _():
         assert (seen.name, seen.email) == listed, "a GIT_CONFIG_* variable changed the identity the source reports"
         assert who.signer is not None and who.signer.id == "person-a" and not who.problems, \
             "the listed person was not recognised with the variables set"
+        # a web request where people sign in: git's person is never a stand-in, for nobody or for somebody whose role doesn't sign
+        for person in (None, *(web_identity.Person("https://login.contoso.example", "made-up", "Contoso Viewer", roles, "person-a") for roles in ((), ("Viewer",), ("Admin",), ("Viewer", "Admin")))):
+            with mock.patch.dict(os.environ, variables), web_identity.during(person):
+                assert acting(project).signer is None, "a web request got a signer that nobody signed in as"
     words = ("sign", "apply", "certify", "approve", "revoke", "reject", "identity", "signer", "role")
     tools = {t.name for t in asyncio.run(mcp_server.server.list_tools())}
     bad = sorted(t for t in tools if any(w in t.lower() for w in words))
     assert not bad, f"MCP tools that could act for a person: {bad}"
     return ("GIT_CONFIG_* and CI variables don't change the identity; the settings can name only a built person "
-            f"source; none of the {len(tools)} MCP tools signs, applies, certifies, revokes, rejects or names a signer")
+            f"source; a web request has no signer unless somebody with a role that signs is signed in; none of the {len(tools)} MCP tools signs, applies, certifies, revokes, rejects or names a signer")
 
 
 # ---------------------------------------------------------------- ledger
@@ -8855,6 +8880,169 @@ def _():
         said = _needs_all_four(project, session, lambda: session.review(taking)["confirm"], session.withdraw, "withdrawn", signed["tables"][0]["name"])
         assert session.withdraw(session.review(form)["confirm"]["token"], True, "Staff Uploads") == {"result": "used"}, "a check for signing withdraws"
     return said
+
+
+@contextlib.contextmanager
+def _made_up_service():
+    """The made-up sign-in service of the tests (tests/fake_oidc.py), on this computer."""
+    if str(PROJECT_ROOT) not in sys.path:
+        sys.path.insert(0, str(PROJECT_ROOT))
+    from tests.fake_oidc import FakeOidc
+    with FakeOidc() as there:
+        yield there
+
+
+@check("web app", "a token that is wrong in any one way signs nobody in")
+def _():
+    import time
+    import jwt
+    with _made_up_service() as there:
+        from tests import fake_oidc as fake
+        from oidc_client import Client, NEEDED, REASONS, Refused
+        client, back = Client(there.provider()), "http://127.0.0.1:1/auth/callback"
+
+        def arrive(claims=lambda c: c, token=there.signed, other_trip=False) -> str:
+            there.claims, there.token = claims, token
+            address, trip = client.begin(back)
+            code = dict(there.visit(address))["code"]
+            try:
+                client.finish(code, client.begin(back)[1] if other_trip else trip, back)
+            except Refused as e:
+                assert str(e) == REASONS[e.reason], "a refusal says more than its fixed words"
+                return e.reason
+            return "signed in"
+        now = int(time.time())
+        ways = {"another key": ("signature", dict(token=lambda c: there.signed(c, fake.OTHER_KEY))),
+                "no signature": ("algorithm", dict(token=lambda c: jwt.encode(c, None, algorithm="none", headers={"kid": "k1"}))),
+                "a shared secret": ("algorithm", dict(token=lambda c: jwt.encode(c, "made-up " * 8, algorithm="HS256", headers={"kid": "k1"}))),
+                "an unpublished key": ("key", dict(token=lambda c: there.signed(c, fake.OTHER_KEY, kid="k2"))),
+                "another issuer": ("issuer", dict(claims=lambda c: {**c, "iss": "https://somebody.example"})),
+                "another app": ("audience", dict(claims=lambda c: {**c, "aud": "another-app"})),
+                "given to another app": ("audience", dict(claims=lambda c: {**c, "azp": "another-app"})),
+                "too old": ("expired", dict(claims=lambda c: {**c, "iat": now - 900, "exp": now - 600})),
+                "not yet": ("early", dict(claims=lambda c: {**c, "iat": now + 600})),
+                "another sign-in's nonce": ("nonce", dict(claims=lambda c: {**c, "nonce": "another"})),
+                "another trip's secret": ("code", dict(other_trip=True)),
+                **{f"no {name}": ("missing", dict(claims=lambda c, name=name: {k: v for k, v in c.items() if k != name})) for name in NEEDED}}
+        assert arrive() == "signed in", "a right token is refused too, so this proves nothing"
+        got = {what: arrive(**how) for what, (_, how) in ways.items()}
+        wrong = [f"{what}: {got[what]}, not {reason}" for what, (reason, _) in ways.items() if got[what] != reason]
+        assert not wrong, "; ".join(wrong)
+    return f"{len(ways)} ways, each refused for its own reason; the same token left alone signs in"
+
+
+@check("web app", "signing in reaches one host only")
+def _():
+    from unittest import mock
+    from countersign_core import web_rules
+    problems = web_rules.sign_in_problems(SCRIPTS)
+    assert not problems, "; ".join(problems)
+    with _made_up_service() as there:
+        from oidc_client import Client, NotReachable, Provider
+        from countersign_core import runtime
+        client = Client(there.provider())
+        client.begin("http://127.0.0.1:1/auth/callback")
+        places = {"another host": "https://somebody.example/x", "another port": "http://localhost:1/x", "another scheme": there.issuer.replace("http:", "https:")}
+        for name in ("authorization_endpoint", "token_endpoint", "jwks_uri", "end_session_endpoint"):
+            for what, address in places.items():
+                with mock.patch.dict(there.configuration, {name: address}):
+                    before = len(there.asked)
+                    try:
+                        Client(there.provider()).begin("http://127.0.0.1:1/auth/callback")
+                        raise AssertionError(f"{name} on {what} was believed")
+                    except NotReachable:
+                        assert len(there.asked) == before + 1, "something was sent after it"
+        with mock.patch.object(client._opener, "open") as opened:
+            for one in (client, Client(Provider("http://somebody.example", "a", "b"))):
+                try:
+                    one._send("https://somebody.example/x")
+                    raise AssertionError("an address elsewhere was asked")
+                except NotReachable:
+                    pass
+            with mock.patch.object(runtime, "offline", return_value=True):
+                away = Client(Provider("https://login.contoso.example", "a", "b"))
+                away._opener = client._opener
+                assert not away.reachable(), "offline mode reaches a sign-in service"
+            assert not opened.called, "something was sent elsewhere"
+    return "one file, and one place in it, opens an address, and only at the host in sign_in.issuer: no redirect, no proxy, no other host the service names, nothing offline"
+
+
+@contextlib.contextmanager
+def _people(say=lambda _: None):
+    """A practice copy that made-up people sign in to, served on a free port, with the made-up service. enter(who): that person's cookie."""
+    import urllib.parse
+    from countersign_core import practice
+    with _made_up_service() as there, _test_run(False), practice.make(_Project(PROJECT_ROOT), examples=True) as copy:
+        from tests.web_server import serving
+        clock = [0.0]
+        with serving(copy.project, practice.BANNER, {"index.html": b"page"}, lambda home: there.sign_in(copy, home, say=say, clock=lambda: clock[0])) as app:
+            ours = {"Origin": app.url, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json"}
+            away = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
+
+            def enter(who, trip=None):
+                _, headers, body = app.ask("/auth/in", "POST", ours, body="{}")
+                given = urllib.parse.urlencode(there.visit(json.loads(body)["to"], who))
+                sent = {**away, "Cookie": headers["set-cookie"].split(";")[0] if trip is None else trip}
+                back = app.ask(f"/auth/callback?{given}", headers=sent)
+                found = re.search(r"counterscribe_session=[\w-]+", back[1]["set-cookie"])
+                return found[0] if found else "", headers["set-cookie"], back
+            yield copy.project, there, app, ours, enter, clock
+
+
+@check("web app", "nobody gets in without a role, a session ends, and the way back from signing in needs its own trip")
+def _():
+    with _people() as (project, there, app, ours, enter, clock):
+        from guard import POSTS
+        lineage = ("/api/lineage/models", "/api/lineage/map", "/api/lineage/decisions", "/api/anything-new")
+
+        def ask(cookie):
+            return [app.ask(path, headers={"Cookie": cookie}) for path in lineage]
+        cookie, trip, back = enter("owner")
+        assert [a[0] for a in ask(cookie)] == [200, 200, 200, 404], "somebody with a role gets nothing, so this proves nothing"
+        names = {m.name for m in app.session.reading().view.models}
+        assert re.search(r"HttpOnly; Path=/; SameSite=strict$", back[1]["set-cookie"]), "the session cookie isn't strict, or a script can read it"
+        assert re.search(r"HttpOnly; Max-Age=600; Path=/auth/callback; SameSite=lax$", trip), "the trip cookie goes further or lasts longer than it should"
+        assert not enter("owner", trip="")[0] and not enter("owner", trip="counterscribe_trip=another")[0], "somebody signs in without their own trip"
+        for who in ("visitor", "stranger"):              # no role, and one that isn't in the settings
+            theirs = enter(who)[0]
+            for status, _, body in [*ask(theirs), app.ask("/api/session", headers={"Cookie": theirs})]:
+                assert status == 403 and not any(n in body.decode() for n in names), f"{who} gets something"
+        ledger = (project.root / "governance" / "signoffs.jsonl").read_bytes()
+        for one in ("", cookie, enter("viewer")[0], enter("admin")[0]):
+            assert {app.ask(p, "POST", {**ours, "Cookie": one}, body="{}")[0] for p in POSTS} == {403}, "a call that signs is let through"
+        assert (project.root / "governance" / "signoffs.jsonl").read_bytes() == ledger, "something was written"
+        clock[0] += 30 * 60
+        for one in ("", cookie, "counterscribe_session=made-up"):
+            assert all(status == 401 and not any(n in body.decode() for n in names) for status, _, body in ask(one)), "a request from nobody gets something"
+    return "no role, an unknown role, no session, an ended one and a made-up one all get nothing, an address nobody listed included; another trip signs nobody in; nothing can be signed"
+
+
+@check("web app", "no token, code, secret or name from signing in is in a log, a page, an error or a file")
+def _():
+    import io
+    said, out = [], io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), _people(said.append) as (project, there, app, ours, enter, clock):
+        from tests.fake_oidc import PEOPLE, SECRET
+        cookie, trip, back = enter("owner")
+        shown = [back[2].decode(), *(app.ask(p, headers={"Cookie": cookie})[2].decode() for p in ("/api/lineage/models", "/api/lineage/map", "/api/lineage/decisions"))]
+        there.claims = lambda c: {**c, "aud": "another-app"}
+        shown.append(enter("owner")[2][2].decode())
+        there.answer = (400, b"words of the service")
+        shown.append(enter("owner")[2][2].decode())
+        there.answer, there.claims = None, lambda c: c
+        theirs = {"Cookie": enter("visitor")[0]}
+        shown += [app.ask(p, headers=theirs)[2].decode() for p in ("/api/lineage/models", "/api/lineage/decisions")]
+        own = app.ask("/api/session", headers=theirs)[2].decode()        # the no-access page may show somebody their own name
+        assert [p.name for p in PEOPLE.values() if p.name in own] == [PEOPLE["visitor"].name], "the no-access page names somebody else, or nobody"
+        files = [f.read_bytes().decode("utf-8", "replace") for f in (project.root / "governance").rglob("*") if f.is_file()]
+        people = (project.root / "governance" / "private" / "people.jsonl").read_text(encoding="utf-8")
+        assert len(there.tokens) >= 3 and len(said) == 3, "nothing was refused or said, so this proves nothing"
+        secret = [*there.tokens, "made-up-code", "made-up-access-token", SECRET, cookie.split("=")[1], trip.split(";")[0].split("=")[1], "words of the service"]
+        for what, texts in (("the window", [out.getvalue(), *said]), ("a page or an error", [*shown, own]), ("a file", files)):
+            assert not [1 for value in secret for text in texts if value in text], f"{what} holds a token, a code or a secret"
+        names = [p.name for p in PEOPLE.values()]
+        assert not [1 for n in names for text in (out.getvalue(), *said, *shown, people) if n in text], "a name is somewhere other than on the person's own screen"
+    return f"{len(shown)} answers, {len(files)} files and what the window says hold none, after a sign-in, two refusals and somebody without access"
 
 
 @check("web app", "browser packages are pinned to exact versions and run no install scripts")

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Counterscribe pre-commit hook (Connectors C5): never commit a Power BI data file.
+# Counterscribe pre-commit hook (Connectors C5): never commit a Power BI data file, or who signed in (governance/private/).
 # Turned on by setup.ps1 (git config --local core.hooksPath .githooks), like the pre-push hook.
 #
 # A PBIP project's .pbi/ folder holds a copy of the model's DATA (cache.abf) and per-user settings
@@ -17,6 +17,7 @@ while IFS= read -r path; do
     reason=""
     case "/$lower/" in
         */.pbi/*) reason="inside a .pbi folder (a Power BI data cache and local settings)" ;;
+        /governance/private/*) reason="inside governance/private (who signed in)" ;;
     esac
     if [ -z "$reason" ]; then
         case "$lower" in

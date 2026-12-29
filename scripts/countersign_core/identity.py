@@ -13,10 +13,12 @@ commit guard's list of people (commit_identity.py).
                     people()                     everyone the source lists
                     ledger_fields(identity)      the identity fields every ledger entry records
 
-GitSigners is the only source: git user.name and user.email on this machine, matched against
+Two sources. A request of a web app that people sign in to (web_identity.asked()) gets SsoSource: the person of that request, and nobody when
+nobody is signed in, never whoever git names on this computer. Everything else gets the one adapters.identity names:
+
+GitSigners is the only source for commands: git user.name and user.email on this machine, matched against
 governance/signers.yml. It reads git with every GIT_* environment variable removed, because variables such
-as GIT_CONFIG_COUNT and GIT_CONFIG_PARAMETERS can change what git config reports. A later single sign-on
-source (N-001) and directory-group roles (N-002) would be a second implementation; they are not built.
+as GIT_CONFIG_COUNT and GIT_CONFIG_PARAMETERS can change what git config reports.
 
 Outside any source, in this core, so every source gets them:
     identity_source(project)   reads adapters.identity in governance/organization.yml; only git_signers exists
@@ -32,7 +34,8 @@ No message repeats a git name or email address that doesn't match a listed signe
 The identity= and source= parameters exist for tests only. sign.py, the review app, the MCP server and the
 AI side never pass them (a safety check enforces it), and an identity passed in still has to match a person
 the organization lists. Nothing here reads a token, a service account or an environment variable that
-names a signer, so the AI can never become one.
+names a signer, so the AI can never become one. An ID token is checked in full by scripts/web_app/oidc_client.py before anybody counts as signed in,
+and nothing can be signed that way yet: Acting.entry_fields refuses it (docs/plans/platform.md, commit 2).
 """
 
 from __future__ import annotations
@@ -44,17 +47,20 @@ from typing import Protocol
 
 import yaml
 
+from . import web_identity
 from .ledger import ROLES
 from .product import NAME as PRODUCT
 from .project import Project
 from .settings import SettingsError, load_settings
 
 GIT_SOURCE = "git_signers"
+WEB_SOURCE = "sso"
+NOT_BUILT = "signing with a real sign-in is not built yet"
 
 
 @dataclass(frozen=True)
 class Identity:
-    source: str            # "git_signers" today; "sso" later
+    source: str            # "git_signers", or "sso" for somebody who signed in to the web app
     subject: str           # a stable ID from the source (git: the email, lower case)
     name: str
     email: str
@@ -87,6 +93,7 @@ class IdentitySource(Protocol):
     def confirms(self, signer_id: str, identity: Identity) -> list[str]: ...
     def people(self) -> dict[str, Signer]: ...
     def ledger_fields(self, identity: Identity) -> dict: ...
+    def nobody(self, identity: Identity) -> str: ...      # why this identity is no signer
 
 
 # ---------------------------------------------------------------- the git source
@@ -151,6 +158,52 @@ class GitSigners:
     def ledger_fields(self, identity: Identity) -> dict:
         return {"git_name": identity.name, "git_email": identity.email}
 
+    def nobody(self, identity: Identity) -> str:
+        return f"this machine's {self.label} identity does not match anyone listed in {self.where}"
+
+
+# ---------------------------------------------------------------- the web app's source: who signed in
+
+class SsoSource:
+    """The person whose request this is (web_identity.py). It has no setting, file or variable of its own to ask, so nothing else can name one."""
+    name = WEB_SOURCE
+    label = "sign-in"
+    where = "the sign-in service"
+
+    def __init__(self, project: Project):
+        self.project = project
+
+    def current(self) -> Identity:
+        person = web_identity.current()
+        return Identity(self.name, person.subject, person.name, "") if person else Identity(self.name, "", "", "")
+
+    def people(self) -> dict[str, Signer]:
+        """The people the organization lists. The same for every request, because one reading of lineage serves them all: never who is signed in."""
+        return GitSigners(self.project).people()
+
+    def signer_for(self, identity: Identity) -> Signer | None:
+        person = web_identity.current()
+        if person is None or identity != self.current() or not person.signer or len(person.signing) != 1:
+            return None
+        return Signer(person.signer, person.name, "", person.signing[0])
+
+    def confirms(self, signer_id: str, identity: Identity) -> list[str]:
+        signer = self.signer_for(identity)
+        return [] if signer is not None and signer.id == signer_id else ["the person who signed in is not that signer"]
+
+    def ledger_fields(self, identity: Identity) -> dict:
+        return {}
+
+    def nobody(self, identity: Identity) -> str:
+        person = web_identity.current()
+        if person is None:
+            return "nobody is signed in"
+        if len(person.signing) > 1:
+            return "you have several roles that sign, and choosing one is not built yet"
+        if not person.roles:
+            return "you don't have access"
+        return f"{' and '.join(person.roles)} {'is a role' if len(person.roles) == 1 else 'are roles'} that can't sign"
+
 
 SOURCES = {GIT_SOURCE: GitSigners}
 
@@ -158,7 +211,10 @@ SOURCES = {GIT_SOURCE: GitSigners}
 # ---------------------------------------------------------------- the core: source, roles, acting
 
 def identity_source(project: Project, settings=None) -> IdentitySource:
-    """The identity source organization.yml names (adapters.identity). Raises SettingsError or IdentityError."""
+    """The identity source organization.yml names (adapters.identity), or the person who signed in when this is a request of theirs.
+    Raises SettingsError or IdentityError."""
+    if web_identity.asked():
+        return SsoSource(project)
     settings = settings or load_settings(project)
     name = settings.get("adapters.identity")
     if name not in SOURCES:
@@ -231,6 +287,8 @@ class Acting:
         """What every ledger entry records about who signed: signer, signer_role and the source's fields."""
         if self.signer is None:
             raise IdentityError("no signer: nothing to record")
+        if self.source_name == WEB_SOURCE:
+            raise IdentityError(NOT_BUILT)
         return {"signer": self.signer.id, "signer_role": self.signer.role, **self.ledger_fields}
 
     def shown_as(self) -> str:
@@ -260,8 +318,7 @@ def acting(project: Project, signer_id: str | None = None, typed_role: str | Non
     if signer_id is None:
         signer = source.signer_for(identity)
         if signer is None:
-            result.problems.append(f"this machine's {source.label} identity does not match anyone listed "
-                                   f"in {source.where}")
+            result.problems.append(source.nobody(identity))
     else:
         result.problems += source.confirms(signer_id, identity)
         signer = source.people().get(signer_id)

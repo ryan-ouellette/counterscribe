@@ -16,7 +16,10 @@ files:                                     # the other governance files, relativ
   rubric: governance/rubric.yml            # the rubric (versioned and hashed into every ledger entry)
 
 adapters:
-  identity: git_signers                    # built (git config plus signers.yml). Later: sso
+  identity: git_signers                    # who signs with a command. Built (git config plus signers.yml). Later: sso
+  web_identity: none                       # who uses the web app. none: whoever is at this computer, and it only reads.
+                                           # sso: people sign in (sign_in below). Built for a practice copy only: this
+                                           # project refuses to start with it
   ledger_store: jsonl                      # built (governance/signoffs.jsonl). Later: postgres
   ai_providers: [claude, gemini, ollama]   # the only AI providers Countersign may call; the gateway refuses
                                            # any other. Built: claude, gemini, ollama. Later: azure_openai.
@@ -43,6 +46,23 @@ signing:
     enabled: true                          # false: sign.py sign --batch is refused
     roles: [Business Owner]                # who may sign in bulk, also in allowed_roles
     max_items: 50                          # the largest batch, 2 to 1000; a larger set is refused, never cut short
+
+sign_in:                                   # signing in to the web app through your own sign-in service (OpenID Connect). Used when
+                                           # adapters.web_identity is sso; docs/plans/platform.md, section 2.1
+  issuer: null                             # the service's address, https. http is for a practice copy on this computer only
+  client_id: counterscribe                 # this app's name at the service
+  subject_claim: sub                       # which claim is the person's ID: sub, or oid (Entra: the same person across apps)
+  roles_claim: roles                       # which claim holds a person's roles or groups
+  roles: {}                                # the service's role or group -> Viewer (reads), a role that signs (Business Analyst,
+                                           # Business Owner, Product Owner) or Admin (never signs by itself). One that isn't
+                                           # listed here gives nothing, and nobody gets into the app without a role
+  fresh:                                   # a new proof at each signature. ask and context aren't built: leave them as they are
+    ask: max_age
+    context: ""
+    clock_difference_seconds: 30           # how far the service's clock and this one may differ: 0 to 120
+  session:
+    hours: 8                               # signed out after this long, whatever happens: 1 to 24
+    idle_minutes: 30                       # and after this long without doing anything: 1 to 480
 
 sensitivity:                               # what may reach AI, by level (R-091, R-033). Levels, lowest to highest:
                                            # public, internal, confidential, restricted. The gateway's safety

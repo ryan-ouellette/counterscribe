@@ -1,6 +1,6 @@
 # Real sign-in, and a database for the ledger (N-001, N-002, N-004, N-006, N-007)
 
-Status: **approved on 2026-12-29 with the owner's seven changes, which are worked in below. Nothing is built, installed or started.** The answers are in section 13. Commit 1 starts when the owner says so.
+Status: **approved on 2026-12-29 with the owner's seven changes, which are worked in below. Commit 1 is built,** with one more change of the owner's: no access without a role, and three kinds of role (sections 2.4 and 4.1). The answers are in section 13.
 
 **In short:** a person signs in through the organization's own sign-in service, and proves who they are again for each signature. The ledger can live in PostgreSQL,
 where several people sign at once and the database itself refuses edits. Seven commits. The first shows a sign-in screen, the second a signature that needs a fresh
@@ -126,15 +126,26 @@ the `openid` scope only.
 
 | Situation | What happens |
 | --- | --- |
-| **No role** | You are signed in and can read what you may see. Every action is disabled: "No group gives you a role here." |
-| **Several roles** | The screen offers the ones that may make this decision. If only one may, it is used. The entry records that one. No role is ever picked silently from several |
-| **A role we don't know** | It is ignored, and never gives anything |
+| **No role** | **No access** (the owner's change of 2026-12-29). You see one page: "You don't have access. Ask your administrator.", your own name, so that a wrong account shows, and a Sign out button. The service gives nothing else: no other names, counts, models, map or decisions, whatever address is asked for |
+| **Several roles** | You may do what any of them allows. For a decision, the screen offers the signing roles that may make it. If only one may, it is used. The entry records the signing role that was used, never Viewer or Admin. No role is ever picked silently from several |
+| **A role we don't know** | It is ignored, and never gives anything, also beside one we know. On its own it means no access |
 | **Left, or the account was disabled** | The next signature fails at the provider, at once. An open session can read for up to 8 hours (30 minutes when idle). Old signatures stay valid: they were true when made |
 | **They owned something** | Their models show "the owner has no account any more". An admin names a new owner in the settings. Nothing is reassigned by itself |
 
+**Three kinds of role** (the owner's change of 2026-12-29). All come from the organization's own roles or groups, through `sign_in.roles`. The names on their side are theirs to choose, and nothing gives a role by itself.
+
+| Kind | May | May not |
+| --- | --- | --- |
+| **Viewer** | Read the models they were given access to | Sign, withdraw or change anything |
+| **Signing roles:** Business Analyst, Business Owner, Product Owner | Read their models, and make the decisions the settings allow for their role and team | Decide outside their role, team or models |
+| **Admin** | Manage who has access, link people to signer IDs, and read the audit trail, as each of these gets built. Until there are admin screens, with commands and settings | **Sign, by default.** An admin who should also sign needs a signing role too |
+
+- `signing.allowed_roles` doesn't change. Neither Viewer nor Admin can be added to it. Emergency signing by an admin (R-091) stays off and isn't built here.
+- Admin doesn't mean "sees every model". Which models an admin sees is a setting, like for everyone else (section 4.1).
+
 ### 2.5 From a signed-in person to a signer ID
 
-- A `people` list maps *issuer + subject* to a **signer ID**. A new person gets a random one, such as `p-7c1e09ab`, the first time they sign in with a role.
+- A `people` list maps *issuer + subject* to a **signer ID**. A new person gets a random one, such as `p-7c1e09ab`, the first time they sign in with a role that signs. A Viewer or Admin gets none.
 - **Your ID stays yours.** An admin links a subject to an existing signer ID with a command. It is never done from a name or an email, because those can change hands. Until then you are signed in, but as somebody new.
 - Inside a request, `SsoSource.current()` returns the person of **that request**, held in a context variable that only `session.py` sets. The core asks as it does now. With nobody signed in, it refuses.
 
@@ -359,8 +370,9 @@ These are today's values. If you sign something first, the numbers change and th
 
 `countersign_core/access.py`, a new module with two functions that every call goes through:
 
-- **`may_see(person, model)`**: from settings, directory groups to models. **With real sign-in, nobody sees a model that no setting gives them.** With git, the answer stays "all".
-- **`may_sign(person, kind, place)`**: may see it, has a role for this kind, and speaks for its team. The rules are today's; `lineage.decisions.teams` can also name directory groups, not only signer IDs.
+- **`may_see(person, model)`**: from settings, directory groups to models. **With real sign-in, nobody sees a model that no setting gives them,** a Viewer and an Admin included. Without a role nobody gets this far (section 2.4). With git, the answer stays "all".
+  Until commit 4, everyone who gets in on a practice copy sees all its made-up models.
+- **`may_sign(person, kind, place)`**: may see it, has a signing role for this kind, and speaks for its team. The rules are today's; `lineage.decisions.teams` can also name directory groups, not only signer IDs.
 
 ```yaml
 access:
@@ -555,7 +567,7 @@ Measured on 2026-12-29: 16 GB in the computer, **0.8 GB free**. Docker's virtual
 powershell -ExecutionPolicy Bypass -File .\run_web.ps1 -Practice -WithExamples -People
 ```
 
-It starts Keycloak and PostgreSQL with three made-up people (Contoso Owner, Analyst and Product), prints their throwaway passwords, and deletes everything at the end. **For two people at once,** use a normal window and a private one. The Owner and the Analyst both speak for the
+It starts Keycloak and PostgreSQL with six made-up people (Contoso Owner, Analyst and Product, a Viewer, an Admin, and a Visitor who has no access), prints their throwaway passwords, and deletes everything at the end. **For two people at once,** use a normal window and a private one. The Owner and the Analyst both speak for the
 Stores team, so both can open Price List and race. Without `-People`, practice works as today and needs no Docker.
 
 The permission for made-up signers stays in the process's memory, and covers only the provider this process started. The real project refuses it.
@@ -597,11 +609,11 @@ Checked on 2026-12-29 on PyPI, GitHub, Docker Hub and quay.io.
 
 | | What it does | What you can see or check |
 | --- | --- | --- |
-| **1. Sign in** | Provider settings, sign-in, session, sign-out, the way back from the sign-in page (2.7), `people`, the Keycloak practice mode, the low-load rule in CLAUDE.md. Signing is off with `-People` for now | **Sign in as Contoso Owner, see "Signing as" and the role, sign out.** Someone without a role sees why nothing can be signed |
-| **2. Prove it at each signature** | The proof and its order of saving, schema 4, roles from the token, several roles. The practice ledger is still a file | **Sign with a fresh sign-in.** The table shows the result. Go back, or cancel the sign-in: nothing is signed |
+| **1. Sign in** | Provider settings, sign-in, session, sign-out, the way back from the sign-in page (2.7), `people`, the Keycloak practice mode, the low-load rule in CLAUDE.md. Signing is off with `-People` for now | **Sign in as Contoso Owner, see "Signing as" and the role, sign out.** A Viewer and an Admin can look, and see "Signed in as". Someone without a role sees the no-access page and nothing else |
+| **2. Prove it at each signature** | The proof and its order of saving, schema 4, roles from the token, several roles. A Viewer or Admin can't sign or get a proof, whatever the browser sends. The practice ledger is still a file | **Sign with a fresh sign-in.** The table shows the result. Go back, or cancel the sign-in: nothing is signed |
 | **3. The database** | PostgreSQL store, definitions and proofs, permissions, comparing by decision, CI's database | **Two windows, two people, one table:** one signs, the other reads "Someone signed this decision in the meantime". Then two tables: both sign |
-| **4. Who sees what** | `access.py`, groups for teams, hidden models | The Analyst sees Stores only. The map shows "something you don't have access to" |
-| **5. Trail, backup, anchor** | The audit trail, backup with the proofs, tested restore, anchor | Sign, back up, restore, compare. Change a line in a practice database as its owner: `verify` says which |
+| **4. Who sees what** | `access.py`, groups for teams, hidden models. Which models each person sees | The Analyst sees Stores only. The map shows "something you don't have access to" |
+| **5. Trail, backup, anchor** | The audit trail, which only an Admin reads, backup with the proofs, tested restore, anchor | Sign, back up, restore, compare. Change a line in a practice database as its owner: `verify` says which |
 | **6. Your 114, on a copy** | Move, compare, export, go back | One command: the same 114 entries, the same hash, the same file. **Your ledger isn't touched** |
 | **7. The real project** | An outside provider, the check command, your signer ID, CLAUDE.md, the finished threat model | **You sign one real decision on a screen.** Only if 6.2 holds. FEC has no gap today, so it would need something to decide (question 6) |
 
@@ -610,7 +622,7 @@ Checked on 2026-12-29 on PyPI, GitHub, Docker Hub and quay.io.
 | | Checks | New checks | Tests to add, about |
 | --- | --- | --- | --- |
 | Now | 232 | | |
-| 1 | 236 | A token wrong in any one way is refused; sign-in reaches one host only; cookies and sessions, and the way back; no token, code or name in a log, page or error | 70 |
+| 1 | 236 | A token wrong in any one way is refused; sign-in reaches one host only; nobody gets in without a role, cookies and sessions, and the way back; no token, code or name in a log, page or error | 70 |
 | 2 | 239 | No signature without a new proof for that very decision; neither schema 4 nor a saved proof holds a name or email, the 114 stay valid, and git signatures stay schema 3 until a signed-in one is there; a proof can't be used twice, by another person, or be the first sign-in | 50 |
 | 3 | 242 | The database itself refuses edits; two writers never lose, double or misplace an entry; both stores write the same bytes | 50 |
 | 4 | 244 | Every call goes through the one access function; nothing hidden leaks in counts, search or errors | 35 |

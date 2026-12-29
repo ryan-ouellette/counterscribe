@@ -3,7 +3,7 @@ import { useRead, type DecisionsAnswer } from './api'
 import { NOTHING_WRITTEN, useDeciding, type Forms } from './deciding'
 import { DecisionCard } from './DecisionCard'
 import { COVERAGE, signAgain } from './go'
-import { Failed, Title, Working } from './parts'
+import { Failed, Nobody, Title, Working } from './parts'
 import { Result } from './Steps'
 
 export function Decisions() {
@@ -35,7 +35,7 @@ function Groups({ answer, forms, setForms, started, done }: Showing) {
   })
   return (
     <>
-      {answer.nobody && <p id={nobody} className="card">Nobody can sign: {answer.nobody}</p>}
+      {answer.nobody && <Nobody id={nobody} why={answer.nobody} className="card" />}
       {answer.problem && <p className="card failed">Couldn't check the decisions: {answer.problem}.</p>}
       {!answer.problem && !answer.groups.length && <p className="card">No decisions yet. Open a table that needs attention on <a href={COVERAGE}>Coverage</a>.</p>}
       {answer.groups.map((g) => (

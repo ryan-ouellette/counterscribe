@@ -176,6 +176,50 @@ class SettingsTest(TempProject):
         self.set_setting("notices.naming_notice_every_days", 14)
         self.assertEqual(load_settings(self.project).get("retention.backup_days"), 30)   # recorded-only values may change
 
+    def test_signing_in_is_off_and_its_settings_are_checked(self):
+        for path in (DEMO, TEMPLATE):
+            self.assertIn("web_identity: none", self.path(path).read_text(encoding="utf-8"))
+        for key, value, words in (
+                ("sign_in.issuer", "http://login.contoso.example", "must start with https"), ("sign_in.issuer", "https://a:b@login.contoso.example", "not a web address"),
+                ("sign_in.issuer", "https://login.contoso.example/?x=1", "not a web address"), ("sign_in.issuer", 5, "must be the sign-in service's address"),
+                ("sign_in.client_id", " a", "1 to 200 characters"), ("sign_in.subject_claim", "email", "sub"), ("sign_in.roles_claim", "a b", "one claim"),
+                ("sign_in.roles", {"a": "Owner"}, "a role must be one of"), ("sign_in.roles", {"a": "viewer"}, "a role must be one of"), ("sign_in.roles", [], "must be a map"),
+                ("sign_in.fresh.ask", "prompt", "isn't built yet"), ("sign_in.fresh.context", "x", "isn't built yet"),
+                ("sign_in.fresh.clock_difference_seconds", 121, "0"), ("sign_in.session.hours", 25, "1"), ("sign_in.session.idle_minutes", 0, "1"),
+                ("adapters.web_identity", "saml", "unknown adapter")):
+            with self.subTest(key, value=value):
+                before = self.path(DEMO).read_bytes()
+                self.set_setting(key, value)
+                found = self.problems()
+                self.assertTrue(any(p.startswith(key) and words in p for p in found), found)
+                if key == "sign_in.issuer" and isinstance(value, str):
+                    self.assertNotIn("contoso", " ".join(found))
+                self.path(DEMO).write_bytes(before)
+
+    def test_signing_in_needs_a_service_and_a_role(self):
+        self.set_setting("adapters.web_identity", "sso")
+        self.assertEqual([p.split(":")[0] for p in self.problems()], ["sign_in.issuer", "sign_in.roles"])
+        self.set_setting("sign_in.issuer", "http://localhost:8180/realms/x")
+        self.set_setting("sign_in.roles", {"readers": "Viewer", "helpers": "Admin", "owners": "Business Owner"})
+        self.assertEqual(load_settings(self.project).get("sign_in.session"), {"hours": 8, "idle_minutes": 30})
+
+    def test_viewer_and_admin_can_never_be_roles_that_sign(self):
+        for role in ("Viewer", "Admin"):
+            for key in ("signing.allowed_roles", "signing.bulk.roles", "lineage.decisions.roles.exception"):
+                with self.subTest(role, key=key):
+                    before = self.path(DEMO).read_bytes()
+                    self.set_setting(key, ["Business Owner", role])
+                    self.assertTrue(any(p.startswith(key) for p in self.problems()), key)
+                    self.path(DEMO).write_bytes(before)
+
+    def test_a_role_that_signs_must_be_allowed_to(self):
+        self.set_setting("adapters.web_identity", "sso")
+        self.set_setting("sign_in.issuer", "https://login.contoso.example")
+        self.set_setting("sign_in.roles", {"a": "Business Analyst", "b": "Viewer"})
+        self.assertEqual(load_settings(self.project).get("sign_in.roles")["b"], "Viewer")
+        self.set_setting("signing.allowed_roles", ["Business Owner", "Product Owner"])
+        self.assertTrue(any(p.startswith("sign_in.roles") for p in self.problems()), self.problems())
+
     # 14
     def test_every_problem_is_listed_in_one_run(self):
         self.set_setting("settings_version", 2)
@@ -197,7 +241,7 @@ class SettingsTest(TempProject):
         good = run()
         self.assertEqual(good.returncode, 0, good.stdout + good.stderr)
         self.assertIn(f"all {len(S.keys())} settings present and valid", good.stdout)
-        self.assertRegex(good.stdout, r"adapters\.identity\s+git_signers\s+built; read from step 4")
+        self.assertRegex(good.stdout, r"adapters\.identity\s+git_signers\s+built; who signs with a command; read from step 4")
         self.assertRegex(good.stdout, r"toggles\.built_in_catalog\s+false\s+not built: must stay false")
         self.assertRegex(good.stdout, r"retention\.backup_days\s+90\s+recorded only")
         self.assertIn("Starter template (governance/templates/organization.yml): valid", good.stdout)

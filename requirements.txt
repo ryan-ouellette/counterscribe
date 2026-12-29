@@ -28,4 +28,9 @@ uvicorn==0.54.0
 playwright==1.66.1
 greenlet==3.5.6
 
+# Signing in to the web app (scripts/web_app/oidc_client.py): PyJWT checks the sign-in service's token, with cryptography for its signature. mcp
+# brings both already; they are pinned because our own code uses them now.
+PyJWT==2.15.1
+cryptography==50.0.2
+
 # AI models are called with the Python standard library, through scripts/ai_gateway.py only.

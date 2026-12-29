@@ -589,6 +589,16 @@ class Rules(unittest.TestCase):
             self.finds(rule, "scripts/countersign_core/lineage_review.py", "def was_written(project: Project, seen: Checked) -> bool:",
                        f"def was_written(project: Project, seen: Checked) -> bool:\n    {core}", f"not once in {place}")
 
+    def test_another_way_to_sign_in_is_found(self):
+        rule, main, session, client = web_rules.sign_in_problems, "scripts/web_app/main.py", "scripts/web_app/session.py", "scripts/web_app/oidc_client.py"
+        self.assertEqual(rule(self.root / "scripts"), [])
+        self.finds(rule, session, "import threading", "import threading\nimport urllib.request", "only oidc_client.py may reach")
+        self.finds(rule, session, "    def reading(self", "    def other(self):\n        web_identity.during(None)\n\n    def reading(self", "not once in session.py")
+        self.finds(rule, client, "    def reachable(self)", "    def other(self):\n        self._opener.open('')\n\n    def reachable(self)", "not once in _send")
+        self.finds(rule, main, 'answer.set_cookie(SESSION, found.sid, path="/", httponly=True, samesite="strict")', 'answer.set_cookie(SESSION, found.sid, path="/", httponly=True, samesite="lax")', "sets a cookie")
+        self.finds(rule, main, 'answer.set_cookie(SESSION, found.sid, path="/", httponly=True,', 'answer.set_cookie(SESSION, found.sid, path="/", httponly=False,', "sets a cookie")
+        self.finds(web_rules.write_problems, "scripts/web_app/guard.py", "SIGN_POSTS = (SIGN_IN, SIGN_OUT)", "SIGN_POSTS = (SIGN_IN,)", "lets .* through")
+
     def test_a_web_framework_elsewhere_and_the_ai_side_here_are_found(self):
         (self.root / "scripts" / "other.py").write_text("from fastapi import FastAPI\nimport uvicorn\n", encoding="utf-8")
         self.finds(web_rules.import_problems, "scripts/web_app/session.py", "import threading", "import ai_gateway\nimport threading", "other.py imports fastapi.*uvicorn.*AI side")
