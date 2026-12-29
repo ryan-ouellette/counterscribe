@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { asProblem, ask, send, type Again, type Confirm, type Draft, type Looked, type Review, type TablePage, type Written } from './api'
+import { asProblem, ask, send, type Again, type Confirm, type Decision, type Draft, type Looked, type Review, type Signed, type TablePage, type Written } from './api'
 import { upper } from './parts'
 
 // From a form to the ledger: check it, show what it changes, then write it. Signing and withdrawing go through the same steps, and only one is
@@ -7,8 +7,10 @@ import { upper } from './parts'
 
 const REVIEWS = '/api/lineage/reviews'
 
+/** again: whether Sign again opened it. Changing one that is in use starts from its old answers too. */
+type Old = Again & { again: boolean }
 /** What someone wrote and hasn't signed. open: the kind of decision being made, or the card a decision is being withdrawn on. */
-export interface Forms { open: string; drafts: Record<string, Draft>; old: Record<string, Again>; reasons: Record<string, string> }
+export interface Forms { open: string; drafts: Record<string, Draft>; old: Record<string, Old>; reasons: Record<string, string> }
 export const NOTHING_WRITTEN: Forms = { open: '', drafts: {}, old: {}, reasons: {} }
 
 const TAKING = 'withdraw/'
@@ -43,6 +45,7 @@ export function useDeciding({ t, forms, setForms, started, done }: Asked) {
   const [step, setStep] = useState<Step>(FORM)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState('')
+  const [asTheyAre, setAsTheyAre] = useState<Signed[]>([]) // each check brings them, and they are newer than the page around the form
   const sending = useRef(false)
   const here = useRef(true)
   // The keyboard's place follows what a person pressed. It never moves because the page was read again.
@@ -60,7 +63,10 @@ export function useDeciding({ t, forms, setForms, started, done }: Asked) {
   const reason = forms.reasons[taking] ?? ''
 
   const go = (to: Step) => { setStep(to); setMoves((n) => n + 1) }
-  const shown = ({ problems, confirm }: Review, said = '') => go(confirm ? { is: 'confirm', confirm, said } : { is: 'form', problems, said })
+  const shown = ({ problems, confirm, decisions }: Review, said = '') => {
+    setAsTheyAre(decisions)
+    go(confirm ? { is: 'confirm', confirm, said } : { is: 'form', problems, said })
+  }
   const corrected = (fields: object) => setStep((s) => (s.is === 'form' ? { ...s, problems: s.problems.filter((p) => !(p.field in fields)) } : s))
 
   /** One thing at a time: a second press while the first is on its way does nothing. */
@@ -75,15 +81,15 @@ export function useDeciding({ t, forms, setForms, started, done }: Asked) {
   const opening = (to: Forms, at: Step) => { started(); setFailed(''); setForms(to); go(at) }
 
   /** The form filled in with what was signed. What someone already changed in it is kept. */
-  const again = (decision: string) => once(async () => {
+  const again = (decision: string, pressed = true) => once(async () => {
     const known = Object.values(forms.old).find((o) => o.id === decision)
-    if (known && forms.drafts[known.kind]) return opening({ ...forms, open: known.kind }, FORM)
+    if (known && forms.drafts[known.kind]) return opening({ ...forms, open: known.kind, old: { ...forms.old, [known.kind]: { ...known, again: pressed } } }, FORM)
     started()
     setFailed('')
     try {
       const old = await ask<Again>(`/api/lineage/tables/${encodeURIComponent(t!.id)}/again`, { decision })
       const { place, sources, words, source_kind, team, until } = old
-      if (here.current) opening({ ...forms, open: old.kind, old: { ...forms.old, [old.kind]: old }, drafts: { ...forms.drafts, [old.kind]: { place, sources, words, source_kind, team, until } } },
+      if (here.current) opening({ ...forms, open: old.kind, old: { ...forms.old, [old.kind]: { ...old, again: pressed } }, drafts: { ...forms.drafts, [old.kind]: { place, sources, words, source_kind, team, until } } },
         { is: 'form', problems: old.wrong, said: '', old: true })
     } catch (e) {
       if (here.current) setFailed(`What was signed couldn't be opened. ${upper(asProblem(e).message)}`)
@@ -99,13 +105,16 @@ export function useDeciding({ t, forms, setForms, started, done }: Asked) {
     else go({ is: 'unknown', token, looking: false, forgotten: found?.result === 'unknown' })
   }
 
+  const old = action && forms.old[action.kind]
   return {
-    action, card, way, draft, reason, step, busy, failed, moves, again,
-    old: action && forms.old[action.kind],
+    action, card, way, draft, reason, step, busy, failed, moves, again, old,
+    title: old?.again ? old.title : action?.name ?? '',
+    /** A decision's own line: what the last check said of it, or what the page was read with. */
+    now: (d: Decision): Decision => ({ ...d, ...asTheyAre.find((x) => x.id === d.id) }),
     open(kind: string) {
       if (sending.current) return
       const old = t?.actions.find((a) => a.kind === kind)?.old
-      if (old && !forms.drafts[kind]) void again(old)
+      if (old && (!forms.drafts[kind] || forms.old[kind]?.id === old)) void again(old, false)
       else opening({ ...forms, open: kind }, FORM)
     },
     withdraw(on: string) { if (!sending.current) opening({ ...forms, open: on }, FORM) },

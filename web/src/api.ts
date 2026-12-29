@@ -69,7 +69,8 @@ export interface MapAnswer extends Read {
   unread: string
 }
 
-export interface Decision {
+/** One signed decision, as the service last said it is. */
+export interface Signed {
   id: string
   kind: string
   about: string
@@ -84,6 +85,9 @@ export interface Decision {
   until: string
   times: number
   remarks: string[]
+}
+
+export interface Decision extends Signed {
   tables: { id: string; name: string; model: string }[]
   withdraw: string[] | null    // why not; empty when nothing is against it, and null when there is nothing to withdraw
   again: string[] | null
@@ -100,7 +104,7 @@ export interface TablePage extends Table, Read {
   remarks: string[]
   matters: string
   uses: { words: string; items: string[] }[]
-  todo: { text: string; open: string[] }[]
+  todo: string[]
   in_settings: string[]
   built: { name: string; maybe: string; answers: { question: string; answer: string; why: string }[] }[]
   signed: Decision[]
@@ -117,11 +121,11 @@ export type Places = List<Place> & { note: string }
 /** What a person filled in. Every ID is one the service gave. */
 export interface Draft { place: string; sources: Place[]; words: string; source_kind: string; team: string; until: string }
 
-/** What was signed, as the form it came from. wrong: the answers that no longer fit. */
-export interface Again extends Draft { id: string; kind: string; signed_on: string; remarks: string[]; wrong: Review['problems'] }
+/** What was signed, as the form it came from. title: the form's, after Sign again. wrong: the answers that no longer fit. */
+export interface Again extends Draft { id: string; kind: string; title: string; signed_on: string; remarks: string[]; wrong: Review['problems'] }
 
-/** A form after it was checked: what is wrong, or what is about to be signed or withdrawn and what it changes. */
-export interface Review { problems: { field: string; words: string }[]; confirm: Confirm | null }
+/** A form after it was checked: what is wrong, or what is about to be signed or withdrawn and what it changes. decisions: every signed one, as it is now. */
+export interface Review { problems: { field: string; words: string }[]; confirm: Confirm | null; decisions: Signed[] }
 export interface Confirm {
   token: string
   name: string

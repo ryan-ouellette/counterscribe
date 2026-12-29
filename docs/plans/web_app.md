@@ -536,6 +536,14 @@ note that Inbox and Review move to the web app.
 - **The HTML view still names the command,** not the web app (section 7.3 of the lineage decisions plan): on the real project the web app only reads.
 - **The manual accessibility pass** is `docs/web_app_accessibility.md`. It hasn't been done, so nothing claims AA.
 
+### The follow-up to commit 5 (2026-12-29)
+
+- **CI has two jobs side by side:** the safety checks moved to their own, and both must pass. `ci_rules.py` finds a safety check group, a check or the unit tests that no job runs, and a
+  job or step that could be skipped or fail unseen. A safety check asks it in one job and a unit test in the other, so each job notices when the other is gone.
+- **Sign again** has its own title, "Sign this link again". Change the link keeps its own.
+- **To do has no buttons.** What a signed decision asks for comes first, on every project. A line then points to Decide, so a table whose only other step is a setting never says "Nothing to do".
+- **Every check brings each decision as it is now,** also when nothing is refused: the confirm step could already differ from a page read earlier. The rest of the page changes with Read again.
+
 ## 12. Risks
 
 ### Is this the right choice?

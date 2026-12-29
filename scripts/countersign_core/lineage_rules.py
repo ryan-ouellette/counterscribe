@@ -262,7 +262,7 @@ def cards(ends: tuple[Reached, ...], owner: str, possible: dict[str, Possible]) 
     return list(dict.fromkeys(out))
 
 
-def _decision_cards(row: Row) -> list[str]:
+def decision_cards(row: Row) -> list[str]:
     """What a signed decision that needs a look asks for."""
     out = []
     for f in row.decisions:
@@ -293,7 +293,7 @@ def _accepted_cards(row: Row) -> None:
     """An accepted table's cards: until when, then what would close the gap for good. The settings that would do it too come last, apart."""
     signed = next(f for f in row.decisions if f.kind == ld.EXCEPTION and f.counts)
     out = [f"Accepted until {ld.day_words(row.accepted_until)}, by a {signed.signer_role}. It still counts as failed, and after that day it is an open "
-           "problem again", *_decision_cards(row)]
+           "problem again", *decision_cards(row)]
     for r in row.reached:
         name = r.node.label
         how = {"table": f"its owner signs what fills {name} (the missing link, or how it's loaded), or a dbt model or a load record names it",
@@ -419,7 +419,7 @@ def run(project: Project, now: dt.datetime | None = None, where: str | None = No
             if r.accepted_until:
                 _accepted_cards(r)
             else:
-                r.todo = _decision_cards(r) + r.todo
+                r.todo = decision_cards(r) + r.todo
     max_bytes = int(load_setting(project, "model_source.max_file_kb")) * 1024
     usage, notes = work_out(project, built, scanned, all_rows, scan_rows, block, max_bytes, links)
     if catalog_problem and any(r.owner == NO_OWNER for r in all_rows):

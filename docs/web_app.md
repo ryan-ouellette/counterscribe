@@ -53,8 +53,8 @@ missing link, explain how it's loaded, or accept it as an exception. In a practi
 When nobody can sign on this computer, one line says so in place of those reasons.
 
 For a table that couldn't be checked, **To do** gives the step for its reason, and only one Counterscribe acts on. When there is none, it says so.
-Where an owner can decide on this page, To do starts with the buttons that open the forms. The lines for `organization.yml` are folded under
-**Settings that would also do it**: they are for whoever keeps that file.
+A signed decision that needs a look, such as one that needs review, always comes first in To do. Where an owner can decide on this page, a line points to
+**Decide**, which has the buttons. The lines for `organization.yml` are folded under **Settings that would also do it**: they are for whoever keeps that file.
 
 When a link or an explanation is already signed and in use, its button says **Change the link** or **Change the explanation**. The form opens with what was
 signed, and the confirm step says what the new one replaces.
@@ -73,7 +73,7 @@ The table's page then says the new status. Coverage, Map and Decisions show it t
 
 | What the page may say | What it means |
 | --- | --- |
-| Nothing was signed, because the facts changed | It says what changed, such as "Its status was Broken chain when you checked, and is now Couldn't check." If only the ledger moved, it says that someone signed or withdrew something else in the meantime. Read the new facts, then tick and type again |
+| Nothing was signed, because the facts changed | It says what changed, such as "Its status was Broken chain when you checked, and is now Couldn't check." If only the ledger moved, it says that someone signed or withdrew something else in the meantime. Read the new facts, then tick and type again. The decision's own line on the page says what it is now, too |
 | This check is more than 10 minutes old | Nothing was signed. Check again |
 | This check was already used | A check works once. Nothing more was signed |
 | Another program was writing to the ledger | Nothing was signed. Try again in a moment |
@@ -90,9 +90,10 @@ lists it under Withdrawn.
 
 ## Sign again
 
-A decision that needs review, has ended, ends soon or was signed long ago has **Sign again**. It opens the form on the table's page with the old answers. An
-answer that no longer fits is marked, with why: a table that has left the warehouse, a team that is gone, or a last day that must be later. When nothing needs
-to change, press **Continue** and sign the same words again: that says they are still true.
+A decision that needs review, has ended, ends soon or was signed long ago has **Sign again**. It opens the form on the table's page with the old answers,
+under "Sign this link again" (or this explanation, or this exception). An answer that no longer fits is marked, with why: a table that has left the warehouse,
+a team that is gone, or a last day that must be later. When nothing needs to change, press **Continue** and sign the same words again: that says they are
+still true.
 
 ## A five-minute demo
 

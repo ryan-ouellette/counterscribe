@@ -196,10 +196,13 @@ class Session:
             raise CantRead(e.words if isinstance(e, UnreadableSettings) else str(e), getattr(e, "details", "")) from None
 
     def _shown(self, found: lineage_review.Checked, name: str, names: str = "table") -> dict:
-        """The problems, or the confirm step. Only what can be written gets a token."""
+        """The problems, or the confirm step, and every signed decision as it is now, because the page around the form may be older. Only what can be
+        written gets a token."""
+        state = self._from_core(lambda: lineage_signing.load(self.project))
         name = lineage_screens.clean(name).strip()       # as the page shows it, so it can be typed
         token = "" if found.problems else self._reviews.add(found, name, names)
-        return lineage_screens.confirm(found, name, token, MINUTES, names)
+        return {**lineage_screens.confirm(found, name, token, MINUTES, names),
+                "decisions": lineage_screens.as_they_are([*state.report.decisions.found, *lineage_signing.withdrawn(state)])}
 
     def sign(self, token: str, checked: bool, name: str) -> dict:
         return self._write(token, checked, name, False, lambda seen: lineage_review.sign(self.project, seen))

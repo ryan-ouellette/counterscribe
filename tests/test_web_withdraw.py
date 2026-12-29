@@ -206,6 +206,24 @@ class Changed(Decided):
             self.assertEqual(self.said(c, self.take), ["Its status was Declared source (by an owner) when you checked, and is now Couldn't check."])
         self.nothing_was_written()
 
+    def test_every_check_brings_each_decision_as_it_is_now(self):
+        """The page around the form may be older, so its lines come from here."""
+        def states(review: dict) -> dict[str, tuple]:
+            return {d["about"]: (d["state"], d["counts"]) for d in review["decisions"]}
+        listed = {d["about"]: (d["state"], d["counts"]) for g in self.app.json("/api/lineage/decisions")["groups"] for d in g["items"]}
+        first = self.review(self.taking())
+        self.assertEqual(states(first), listed)
+        price = next(a for a in listed if "PRICE_LIST" in a)
+        self.assertEqual(listed[price], (ld.IN_USE, True))
+        with changed(self.project.root / "fixtures/warehouse/contoso/stores/answers.json", "{"):
+            review = self.take(first["confirm"])["review"]
+        self.assertEqual(states(review)[price], (ld.CANT_CHECK, False))
+        self.assertNotIn("Contoso Owner", json.dumps(review["decisions"]))
+        c = self.confirm(self.taking())
+        self.take(self.confirm(self.taking()))
+        self.assertEqual(states(self.take(c)["review"])[price][0], ld.WITHDRAWN)
+        self.assertEqual(states(self.review(self.staff(words="short")))[price][0], ld.WITHDRAWN)             # with problems too
+
     def test_what_someone_else_did_to_the_same_decision(self):
         c = self.confirm(self.taking())
         self.assertEqual(self.take(self.confirm(self.taking())), {"result": "withdrawn"})
@@ -239,7 +257,8 @@ class SignAgain(Decided):
         self.assertTrue(old["remarks"])
         self.assertNotIn("wh:", json.dumps(old))
         form = self.form(ld.LINK, words=old["words"], sources=[s["id"] for s in old["sources"]], place=old["place"])
-        self.assertEqual(self.review(form), {"problems": [wrong], "confirm": None})          # sent as it was, it is refused beside the same field
+        answer = self.review(form)
+        self.assertEqual((answer["problems"], answer["confirm"]), ([wrong], None))          # sent as it was, it is refused beside the same field
         self.assertEqual(self.press(self.confirm({**form, "sources": [self.source("landing.orders")]})), {"result": "signed"})
         self.assertEqual(self.table(*CUSTOMERS)["decision"], "by an owner")
 

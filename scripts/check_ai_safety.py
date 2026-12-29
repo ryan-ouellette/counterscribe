@@ -19,7 +19,7 @@ What is checked:
     filters    restricted, unclassified and sample-value content is withheld
     agents     the MCP server filters answers and rejects sensitive drafts
     structure  no code outside ai_gateway.py can reach a model, and every MCP tool is governed
-    ci         the CI workflow uses no secrets and runs the gateway offline
+    ci         the CI workflow uses no secrets and runs the gateway offline, and its jobs leave out no check and no test
     rules      "not checked" never counts as passed, and no environment variable makes stand-ins count
     identity   this repo commits only as a listed signer, and the commit identity guard knows only the allow-list
     settings   the organization settings file and its starter template are valid and claim nothing unbuilt
@@ -710,12 +710,11 @@ def _():
     triggers = doc.get("on", doc.get(True)) or {}            # YAML 1.1 reads the key `on` as True
     if "pull_request_target" in triggers:
         problems.append("pull_request_target runs fork code with a write token")
-    if re.search(r"secrets\.|secrets\[", text):
+    if re.search(r"secrets\.|secrets\[|github\.token|GITHUB_TOKEN", text):
         problems.append("the workflow refers to secrets")
     steps = [s for job in (doc.get("jobs") or {}).values() for s in job.get("steps") or []]
     for name, job in (doc.get("jobs") or {}).items():
-        if "permissions" in job:
-            problems.append(f"job {name} sets its own permissions")
+        problems += [f"job {name} sets its own {key}" for key in ("permissions", "secrets", "environment") if key in job]
     for step in steps:
         uses = step.get("uses")
         if uses and not re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", uses):
@@ -724,7 +723,18 @@ def _():
             problems.append("checkout must set persist-credentials: false")
     assert not problems, "; ".join(problems)
     pinned = sum(1 for s in steps if s.get("uses"))
-    return f"contents: read only, no secrets, {pinned} actions pinned to commit IDs, checkout keeps no credentials"
+    return f"contents: read only, no secrets in any of {len(doc['jobs'])} jobs, {pinned} actions pinned to commit IDs, checkout keeps no credentials"
+
+
+@check("ci", "every safety check group and every unit test runs in a CI job, and no job or step may be skipped or fail unseen")
+def _():
+    from countersign_core import ci_rules
+    # Read from this file: the checks below this one aren't registered yet while it runs
+    checks = ci_rules.safety_checks(Path(__file__))
+    _, doc = _workflow()
+    problems = ci_rules.problems(doc, checks)
+    assert not problems, "; ".join(problems)
+    return f"{len(set(checks.values()))} groups, every check in them and every unit test, over {len(doc['jobs'])} jobs"
 
 
 @check("ci", "CI runs the gateway offline: no real model call, no .env, no provider key")
@@ -776,12 +786,13 @@ def _():
                              timeout=30).stdout.strip()
     assert not tracked, ".env is tracked by git"
     _, doc = _workflow()
-    steps = [s for job in doc["jobs"].values() for s in job.get("steps") or []]
-    guard = next((i for i, s in enumerate(steps) if "-e .env" in (s.get("run") or "") and "exit 1" in s["run"]), None)
-    assert guard is not None, "the workflow has no step that fails when a .env file is present"
-    install = next((i for i, s in enumerate(steps) if "pip install" in (s.get("run") or "")), len(steps))
-    assert guard < install, "the .env guard must run before anything is installed"
-    return ".env is ignored and untracked; the workflow fails before installing anything if one is present"
+    for name, job in doc["jobs"].items():
+        steps = job.get("steps") or []
+        guard = next((i for i, s in enumerate(steps) if "-e .env" in (s.get("run") or "") and "exit 1" in s["run"]), None)
+        assert guard is not None, f"the workflow's job {name} has no step that fails when a .env file is present"
+        install = next((i for i, s in enumerate(steps) if "pip install" in (s.get("run") or "")), len(steps))
+        assert guard < install, f"job {name}: the .env guard must run before anything is installed"
+    return ".env is ignored and untracked; each of the workflow's jobs fails before installing anything if one is present"
 
 
 @check("ci", "stand-in build results stay inside CI tests", needs=(Access.MANIFEST,))
@@ -1393,10 +1404,9 @@ def _():
     steps = [step for job in workflow["jobs"].values() for step in job.get("steps", [])]
     assert any("sign.py check-append" in str(step.get("run", "")) for step in steps), \
         "the workflow must run sign.py check-append"
-    checkout = next((s for job in workflow["jobs"].values() for s in job.get("steps", [])
-                     if str(s.get("uses", "")).startswith("actions/checkout")), None)
-    assert checkout and str((checkout.get("with") or {}).get("fetch-depth")) == "0", \
-        "the workflow's checkout must set fetch-depth: 0 so check-append sees every version of the ledger"
+    checkouts = [s for s in steps if str(s.get("uses", "")).startswith("actions/checkout")]
+    assert checkouts and all(str((s.get("with") or {}).get("fetch-depth")) == "0" for s in checkouts), \
+        "every checkout of the workflow must set fetch-depth: 0 so check-append, and this check, see every version of the ledger"
     result = append_only_problems(Project())
     assert result.ok, "; ".join(result.problems)
     ledger = PROJECT_ROOT / "governance" / "signoffs.jsonl"

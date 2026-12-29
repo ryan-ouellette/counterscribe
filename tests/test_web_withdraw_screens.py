@@ -17,10 +17,11 @@ from tests.web_server import changed, serving
 from countersign_core import signing
 from countersign_core.ledger import LedgerError
 from countersign_core.lineage_decision import CONFIRM
+from countersign_core.lineage_screens import DECIDE
 
 WITHDRAW = "/api/lineage/withdraw"
 WHY = "The job was switched off last month"
-CHANGE = "Change the link"
+CHANGE, AGAIN = "Change the link", "Sign this link again"
 PRICES, CUSTOMERS = ("Contoso Stores", "Price List"), ("Contoso Sales", "Customers")
 
 
@@ -184,8 +185,36 @@ class WithdrawScreens(Signer):
                                                            "and is now Couldn't check.")
             expect(page.get_by_role("heading", name="You are about to withdraw a link")).to_be_focused()      # it may still be taken back, with a new tick
             expect(page.get_by_label("I have checked this")).not_to_be_checked()
+            card = self.card(page, "PRICE_LIST")                                             # and its own line says the same as the note below it
+            expect(card.locator("p.muted").first).to_contain_text("Can't be checked now, so it counts for nothing.")
+            expect(card).to_contain_text("it counts for nothing now")
+            expect(card).not_to_contain_text("In use")
             self.accessible(page)
         self.assertEqual(self.signed(), 0)
+
+    def test_the_decision_s_own_line_is_as_new_as_the_confirm_step(self):
+        page = self.page()
+        self.go(page, "Decisions")
+        card = self.card(page, "PRICE_LIST")
+        expect(card).to_contain_text("In use.")
+        with changed(self.copy.project.root / "fixtures/warehouse/contoso/stores/answers.json", "{"):
+            self.reason(page, card)                                                          # nothing was refused: the first check already knows
+            expect(card.locator("p.muted").first).to_contain_text("Can't be checked now, so it counts for nothing.")
+        page.get_by_role("button", name="Read again").click()
+        expect(self.card(page, "PRICE_LIST")).to_contain_text("In use.")
+        self.assertEqual(self.signed(), 0)
+
+    def test_one_that_someone_else_withdrew_says_so_and_can_t_be_withdrawn_twice(self):
+        page, other = self.ready(), self.ready()
+        self.button(other).click()
+        self.result(other, "Withdrawn. Price List is now: Broken chain.")
+        self.button(page).click()
+        expect(page.get_by_role("alert")).to_contain_text("Someone withdrew this decision in the meantime.")
+        card = self.card(page, "PRICE_LIST")
+        expect(card).to_contain_text("Withdrawn by a Business Owner on ")
+        expect(card).not_to_contain_text("In use")
+        expect(card.get_by_role("button", name=re.compile("^Withdraw the "))).to_have_count(0)
+        self.assertEqual(self.signed(), 1)
 
     def test_a_ledger_that_refuses(self):
         page = self.ready()
@@ -216,7 +245,7 @@ class WithdrawScreens(Signer):
     def stale(self, page) -> None:
         form = self.decide(page)
         expect(form.get_by_role("heading", level=4, name="1 answer no longer fits")).to_be_focused()
-        expect(form.get_by_role("heading", level=3, name=LINK)).to_be_visible()
+        expect(form.get_by_role("heading", level=3)).to_have_text([AGAIN])
         expect(form).to_contain_text("These are the answers signed on ")
         expect(form.get_by_label("Note")).to_have_value("The nightly job copies the staging table into this one")
         expect(form.get_by_role("list", name="Picked")).to_contain_text("staging.stg_customers")
@@ -258,8 +287,19 @@ class WithdrawScreens(Signer):
         self.decide(page).get_by_role("button", name=ACCEPT).click()
         expect(self.decide(page).get_by_role("heading", level=3, name=ACCEPT)).to_be_focused()
         self.card(page, "dbo.Customer").get_by_role("button", name=re.compile("^Sign again ")).click()
-        expect(self.decide(page).get_by_role("heading", level=3, name=LINK)).to_be_focused()
+        expect(self.decide(page).get_by_role("heading", level=3, name=AGAIN)).to_be_focused()
         expect(self.decide(page).get_by_label("Note")).to_have_value("A new note that somebody typed")
+
+    def test_every_kind_has_its_own_title_after_sign_again(self):
+        fd.sign(self.copy.project, "door-counts", now=dt.datetime.now().astimezone() - dt.timedelta(365), words="The door counters send their counts each night")
+        fd.sign(self.copy.project, "scorecard", days=3)
+        for table, title in ((("Contoso Stores", "Footfall"), "Sign this explanation again"), (("Contoso Supply", "Supplier Scorecard"), "Sign this exception again")):
+            with self.subTest(title):
+                page = self.page()
+                self.open_table(page, *table)
+                page.get_by_role("button", name=re.compile("^Sign again ")).click()
+                expect(self.decide(page).get_by_role("heading", level=3)).to_have_text([title])
+                self.accessible(page)
 
     def test_a_yearly_confirm_is_two_steps(self):
         fd.sign(self.copy.project, "price-list", now=dt.datetime.now().astimezone() - dt.timedelta(365), words="The pricing job copies the till prices every night")
@@ -271,7 +311,7 @@ class WithdrawScreens(Signer):
         expect(page.get_by_role("heading", level=3)).to_have_count(1)                     # the same decision is under In use too, and opens there no form
         section.get_by_role("button", name="Cancel").click()
         section.get_by_role("button", name=re.compile("^Sign again ")).click()
-        expect(self.decide(page).get_by_role("heading", level=3, name=CHANGE)).to_be_focused()
+        expect(self.decide(page).get_by_role("heading", level=3, name=AGAIN)).to_be_focused()
         expect(self.decide(page)).to_contain_text(CONFIRM[1:])
         self.accessible(page)
         self.go_on(page)
@@ -285,6 +325,7 @@ class WithdrawScreens(Signer):
         page, _ = self.prices()
         self.open_form(page, CHANGE)
         form = self.decide(page)
+        expect(form.get_by_role("heading", level=3)).to_have_text([CHANGE])
         expect(form.get_by_label("Note")).to_have_value(re.compile("^The pricing job copies"))
         expect(form.get_by_role("list", name="Picked").get_by_role("listitem")).to_have_count(1)
         form.get_by_label("Note").fill(REASON)
@@ -301,12 +342,14 @@ class WithdrawScreens(Signer):
 
     # ---- To do
 
-    def test_to_do_starts_with_the_actions_and_folds_the_settings(self):
+    def test_to_do_leads_with_the_decision_to_review_and_folds_the_settings(self):
         page = self.page()
         self.open_table(page, *CUSTOMERS)
         todo = page.locator("section.card").filter(has=page.get_by_role("heading", level=2, name="To do"))
-        expect(todo.locator(".problem").first).to_have_text("Decide, on this page:")
-        expect(todo.get_by_role("button")).to_have_text([LINK, EXPLAIN, ACCEPT])
+        expect(todo.locator(".problem").first).to_contain_text("Look again at the link signed on ")
+        expect(todo.locator(".problem").nth(1)).to_have_text(DECIDE)
+        expect(todo.get_by_role("button")).to_have_count(0)
+        expect(self.decide(page).get_by_role("button")).to_have_text([LINK, EXPLAIN, ACCEPT])
         settings = todo.get_by_text("lineage.declared_sources").first
         expect(settings).to_be_hidden()
         todo.get_by_text("Settings that would also do it").click()

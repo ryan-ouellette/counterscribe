@@ -167,10 +167,10 @@ class Service(unittest.TestCase):
         for name, page in (("Old Promotions", self.table("Contoso Stores", "Old Promotions")), ("Postcodes", self.real("Contoso Stores", "Postcodes"))):
             self.assertIn("nobody can say what would be accepted", page["cant_accept"])
             self.assertIn("To do says how", page["cant_accept"])
-            self.assertIn("lineage.declared_sources", page["todo"][0]["text"])
+            self.assertIn("lineage.declared_sources", page["todo"][0])
             self.assertEqual(page["in_settings"], [])
         page = self.table("Contoso Stores", "Postcodes")                                                     # and the core lets this one be explained
-        self.assertEqual((page["todo"][0], len(page["in_settings"])), ({"text": lineage_screens.DECIDE, "open": [ld.LOAD]}, 1))
+        self.assertEqual((page["todo"], len(page["in_settings"])), ([lineage_screens.DECIDE], 1))
         self.assertEqual(len(self.table("Contoso Stores", "Old Promotions")["todo"]), 1)                      # and not this one
         self.assertEqual(self.table("Contoso Stores", "Staff Uploads")["cant_accept"], "")
 
@@ -179,14 +179,15 @@ class Service(unittest.TestCase):
         with serving(self.copy.project, pages=PAGES) as app:
             return self.table(model, name, app)
 
-    def test_to_do_starts_with_what_can_be_done_here_and_folds_the_settings(self):
+    def test_to_do_leads_with_the_decision_to_review_and_folds_the_settings(self):
         page, real = self.table("Contoso Sales", "Customers"), self.real("Contoso Sales", "Customers")
-        self.assertEqual(page["todo"][0], {"text": lineage_screens.DECIDE, "open": list(ld.KINDS)})
+        self.assertRegex(page["todo"][0], "^Look again at the link signed on .* until someone signs again or withdraws it$")
+        self.assertEqual((page["todo"][1], real["todo"][0]), (lineage_screens.DECIDE, page["todo"][0]))      # first where it is only read, too
         self.assertNotIn("organization.yml", json.dumps(page["todo"]))
         self.assertTrue(page["in_settings"])
         self.assertTrue(all("lineage." in c for c in page["in_settings"]))
-        here = {c["text"] for c in page["todo"][1:]} | set(page["in_settings"])                             # nothing is lost, and nothing is new
-        self.assertEqual(here, {c["text"] for c in real["todo"] if lineage_rules.SEE not in c["text"]})
+        here = {*page["todo"], *page["in_settings"]} - {lineage_screens.DECIDE}                              # nothing is lost, and nothing is new
+        self.assertEqual(here, {c for c in real["todo"] if lineage_rules.SEE not in c})
         self.assertEqual(real["in_settings"], [])
 
     def test_a_link_or_an_explanation_in_use_is_changed_not_added(self):
@@ -201,17 +202,17 @@ class Service(unittest.TestCase):
     def test_a_table_with_no_step_says_so_and_sends_nobody_to_to_do(self):
         page = self.table("Marketing Sandbox / Marketing Model", "(the whole model)")
         self.assertNotIn("To do", page["cant_accept"])
-        self.assertIn("There is no step for this one", page["todo"][0]["text"])
+        self.assertIn("There is no step for this one", page["todo"][0])
 
-    def test_to_do_opens_the_forms_here_and_points_to_the_guide_when_there_are_none(self):
-        for model, name, kinds in (("Contoso Stores", "Staff Uploads", [ld.EXCEPTION]), ("Contoso Supply", "Sales Customers", list(ld.KINDS))):
+    def test_to_do_points_to_decide_here_and_to_the_guide_when_nothing_can_be_decided(self):
+        for model, name in (("Contoso Stores", "Staff Uploads"), ("Contoso Supply", "Sales Customers")):
             here = self.table(model, name)["todo"]
-            self.assertEqual([c["open"] for c in here if c["open"]], [kinds])
+            self.assertEqual(here.count(lineage_screens.DECIDE), 1)
             self.assertNotIn(lineage_rules.SEE, json.dumps(here))
         with serving(self.copy.project, pages=PAGES) as app:
             page = self.table("Contoso Stores", "Staff Uploads", app)
         self.assertIsNone(page["form"])
-        self.assertEqual([c for c in page["todo"] if c["open"]], [])
+        self.assertNotIn(lineage_screens.DECIDE, page["todo"])
         self.assertIn(lineage_rules.SEE, json.dumps(page["todo"]))
 
     def test_the_real_project_gives_the_core_s_reason_first(self):
@@ -621,14 +622,17 @@ class Rules(unittest.TestCase):
 
 
 class Ci(unittest.TestCase):
-    def test_ci_builds_the_pages_before_the_tests_that_need_them(self):
-        job = yaml.safe_load((ROOT / ".github" / "workflows" / "checks.yml").read_text(encoding="utf-8"))["jobs"]["checks"]
-        ran = [s.get("run", s.get("uses", "")) for s in job["steps"]]
-        place = [next(i for i, r in enumerate(ran) if text in r) for text in ("setup-node@", "npm ci", "build_web.py", "unittest discover", "check_ai_safety.py")]
-        self.assertEqual(place, sorted(place))
-        self.assertEqual(job["timeout-minutes"], 30)
-        node = next(s for s in job["steps"] if "setup-node@" in s.get("uses", ""))["with"]["node-version"]
-        self.assertGreaterEqual(build_web._version(node), build_web._version(json.loads((ROOT / "web" / "package.json").read_text(encoding="utf-8"))["engines"]["node"]))
+    def test_each_ci_job_builds_the_pages_and_the_manifest_before_what_needs_them(self):
+        jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "checks.yml").read_text(encoding="utf-8"))["jobs"]
+        for name, last, minutes in (("checks", "unittest discover", 30), ("safety", "check_ai_safety.py", 15)):
+            with self.subTest(name):
+                job = jobs[name]
+                ran = [s.get("run", s.get("uses", "")) for s in job["steps"]]
+                place = [next(i for i, r in enumerate(ran) if text in r) for text in ("pip install", "dbt parse", "setup-node@", "npm ci", "build_web.py", last)]
+                self.assertEqual(place, sorted(place))
+                self.assertEqual(job["timeout-minutes"], minutes)
+                node = next(s for s in job["steps"] if "setup-node@" in s.get("uses", ""))["with"]["node-version"]
+                self.assertGreaterEqual(build_web._version(node), build_web._version(json.loads((ROOT / "web" / "package.json").read_text(encoding="utf-8"))["engines"]["node"]))
 
     def test_the_mark_is_named_after_the_product(self):
         self.assertIn(f'aria-label="{product.NAME}"', (ROOT / "web" / "counterscribe-mark.svg").read_text(encoding="utf-8"))

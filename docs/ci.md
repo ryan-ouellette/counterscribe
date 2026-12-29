@@ -1,8 +1,18 @@
 # CI checks
 
-Every push and pull request runs `.github/workflows/checks.yml` on GitHub Actions: one job on Ubuntu with
-Python 3.11 and a 30-minute limit. It uses no secrets, its token can only read the repository, the AI
-gateway is offline, and it never downloads FEC data. Older runs on the same branch are cancelled.
+Every push and pull request runs `.github/workflows/checks.yml` on GitHub Actions: two jobs side by side on Ubuntu with
+Python 3.11. **Both must pass.** Neither uses secrets, the token can only read the repository, the AI
+gateway is offline, and nothing downloads FEC data. Older runs on the same branch are cancelled.
+
+| Job | What it runs | Limit |
+|---|---|---|
+| `checks` | Every step below except the safety checks, with every unit test, one after another in one process | 30 minutes |
+| `safety` | Refuse `.env`, install, manifest, web app pages, then every AI safety check | 15 minutes |
+
+They run side by side to save time: the safety job makes the manifest and the web app's pages itself, so neither job waits for the other.
+`scripts/countersign_core/ci_rules.py` reads the workflow and fails when a safety check or a whole group runs in neither job, when the unit tests
+don't all run, or when a job or step could be skipped or fail unseen (`if`, `continue-on-error`, `|| true`). It is asked twice: by a safety check, and by
+`tests/test_ci_jobs.py` in the other job. So if one job goes away, the other one fails.
 
 ## What runs, in order
 
@@ -29,7 +39,7 @@ gateway is offline, and it never downloads FEC data. Older runs on the same bran
 | Browser packages | `npm ci --ignore-scripts` (in `web`) | Exactly what `web/package-lock.json` lists, each checked against its checksum. No package may run code of its own while installing |
 | Web app pages | `python scripts/build_web.py --skip-install` | Builds `web/` into the git-ignored `web/dist/`. Stops if `web/src/generated/` is out of date; then run `python scripts/build_web.py --generate` and commit the result |
 | Unit tests | `python -m unittest discover -s tests -t .` | Tests that need a dbt build use stand-in build results (below) |
-| Safety | `python scripts/check_ai_safety.py` | Uses a stand-in model; nothing leaves the runner |
+| Safety (its own job) | `python scripts/check_ai_safety.py` | Uses a stand-in model; nothing leaves the runner |
 
 **Browser tests.** `tests/test_web_screens.py`, `test_web_sign_screens.py` and `test_web_withdraw_screens.py` open the web app in the Chrome that GitHub's Ubuntu machines already have (Edge or Chrome on
 your computer), against a practice copy on the same machine. They download no browser. If none is found, the tests fail; they never skip.
@@ -128,8 +138,8 @@ steps above in order. This proves the stand-ins and offline mode, but not Linux.
 
 ## Branch protection (after the first green run)
 
-In the repository's settings, under Branches, a rule for `main` can require the `Checks (Ubuntu, Python 3.11)`
-status check to pass before merging, require a pull request, and block force pushes and deletion. It's
+In the repository's settings, under Branches, a rule for `main` can require the `Checks (Ubuntu, Python 3.11)` and
+`AI safety checks (Ubuntu, Python 3.11)` status checks to pass before merging (name both, or one could fail unnoticed), require a pull request, and block force pushes and deletion. It's
 optional for a one-person repository; decide after the first green run.
 
 ## Azure DevOps Pipelines
@@ -174,6 +184,28 @@ jobs:
     displayName: Sign-off ledger is append-only
   - script: python -m unittest discover -s tests -t .
     displayName: Unit tests
+- job: safety
+  timeoutInMinutes: 15
+  steps:
+  - checkout: self
+    persistCredentials: false
+    fetchDepth: 0
+  - script: test ! -e .env || { echo "##vso[task.logissue type=error]A .env file is in the checkout."; exit 1; }
+    displayName: Refuse a .env file
+  - task: UsePythonVersion@0
+    inputs: { versionSpec: '3.11' }
+  - script: python -m pip install -r requirements.txt
+    displayName: Install the pinned packages
+  - script: dbt parse
+    workingDirectory: fec_semantic
+    displayName: Manifest
+  - task: UseNode@1
+    inputs: { version: '24.24.0' }
+  - script: npm ci --ignore-scripts --no-audit --no-fund
+    workingDirectory: web
+    displayName: Install the pinned browser packages
+  - script: python scripts/build_web.py --skip-install
+    displayName: Build the web app's pages
   - script: python scripts/check_ai_safety.py
     displayName: AI safety checks
 ```

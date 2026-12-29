@@ -30,7 +30,7 @@ from .identity import acting
 from .lineage_decision import (CANT_CHECK, ENDED, EXCEPTION, IN_USE, LINK, LOAD, NEEDS_REVIEW, NOT_NEEDED, WITHDRAWN, WORDS, Fact, Facts, about, day_words)
 from .lineage_graph import NO_SOURCE, STATUSES
 from .lineage_scene import Group, Icon, Line, Rect, Scene, Words, clean, columns, picture_scene
-from .lineage_rules import SEE, in_settings
+from .lineage_rules import SEE, decision_cards, in_settings
 from .lineage_steps import beside, steps
 from .lineage_view import Box, ModelView, Picture, TableView, View, plural, seen_words
 from .product import NAME as PRODUCT
@@ -44,7 +44,8 @@ FILTERS = (ALL, ATTENTION, *STATUSES, ACCEPTED)
 MOST = 200                                               # tables in one answer; the rest is asked for with next
 ACTIONS = {LINK: "Add the missing link", LOAD: "Explain how it's loaded", EXCEPTION: "Accept as an exception"}
 CHANGES = {LINK: "Change the link", LOAD: "Change the explanation"}      # the same action, where one is signed and in use already
-DECIDE = "Decide, on this page:"
+AGAIN = "Sign this {} again"                                 # the form's title after Sign again
+DECIDE = "Choose what to do about this table, under Decide on this page."
 CANT_ACCEPT = "This can't be accepted, because nobody can say what would be accepted."
 FIRST_CHECK = " First make it possible to check: To do says how."
 NO_STEP = f"There is no step for this one: {PRODUCT} has no way to read further here. It stays \"Couldn't check\", which never counts as passed."
@@ -266,13 +267,15 @@ class Offered:
     last_day: str                                        # to this one
 
 
-def _todo(cards: list[str], ready: list[str]) -> tuple[list[dict[str, Any]], list[str]]:
-    """(the cards, the ones only a change of settings does). When a decision can be made on this page it comes first, in the place of the card that
-    says to look up how, and an owner doesn't meet settings before it. Otherwise the cards stay as every other list of them is."""
-    if not ready or not any(SEE in c for c in cards):
-        return [{"text": c, "open": []} for c in cards], []
-    others = [c for c in cards if SEE not in c]
-    return [{"text": DECIDE, "open": ready}, *({"text": c, "open": []} for c in others if not in_settings(c))], [c for c in others if in_settings(c)]
+def _todo(cards: list[str], look: list[str], ready: list[str]) -> tuple[list[str], list[str]]:
+    """(the cards, the ones only a change of settings does). look: what a signed decision asks for, such as one that needs review: it always comes
+    first. When a decision can be made on this page, a line that points to Decide takes the place of the card that says to look up how, and the
+    settings go apart. The buttons are in Decide only."""
+    first, others = [c for c in cards if c in look], [c for c in cards if c not in look]
+    if not ready or not any(SEE in c for c in others):
+        return [*first, *others], []
+    others = [c for c in others if SEE not in c]
+    return [*first, DECIDE, *(c for c in others if not in_settings(c))], [c for c in others if in_settings(c)]
 
 
 def _change(row: Any, kind: str, places: list[tuple[str, str]]) -> list[Fact]:
@@ -290,7 +293,7 @@ def a_table(view: View, which: str, nobody: str, actions: list[tuple[str, list[s
     unchecked = r.status == "not checked"
     first = steps(r, explain) if unchecked else []
     ready = [kind for kind, why, places in actions if offered is not None and places and not why]
-    todo, settings = _todo([*(first or [NO_STEP]), *beside(r)] if unchecked else r.todo, ready)
+    todo, settings = _todo([*(first or [NO_STEP]), *beside(r)] if unchecked else r.todo, decision_cards(r), ready)
     change = {kind: _change(r, kind, places) if kind in CHANGES else [] for kind, _, places in actions}
     return plain({
         **table(m, t), "model": m.name, "model_id": model_id(m), "scanned": m.scanned,
@@ -320,7 +323,7 @@ def decision_id(item: str) -> str:
 def again(signed: Fact, place: str, answers: dict[str, str], sources: Iterable[tuple[str, str]], wrong: Iterable[tuple[str, str]]) -> dict[str, Any]:
     """What was signed, as the form it came from. place: the node or table it is about. answers: words, source_kind, team and until. sources: the
     node and name of each table a link names. wrong: beside which field, and why that answer no longer fits."""
-    return plain({"id": decision_id(signed.item), "kind": signed.kind, "place": place_id(place), "sources": [{"id": place_id(key), "name": name} for key, name in sources],
+    return plain({"id": decision_id(signed.item), "kind": signed.kind, "title": AGAIN.format(WORDS[signed.kind]), "place": place_id(place), "sources": [{"id": place_id(key), "name": name} for key, name in sources],
                   **{field: Exact(answers[field]) for field in ("words", "source_kind", "team", "until")},
                   "signed_on": day_words(signed.signed_on), "remarks": signed.remarks(), "wrong": [{"field": about_, "words": words} for about_, words in wrong]})
 
@@ -347,13 +350,23 @@ def confirm(found: Checked, name: str, token: str, minutes: int, names: str = "t
 
 # ---------------------------------------------------------------- decisions
 
-def _decision(view: View, f: Fact, asked: Asked) -> dict[str, Any]:
-    """One signed decision: what was said, by which role and when, whether it counts, and what may be done. Never who signed."""
+def _said_of(f: Fact) -> dict[str, Any]:
+    """One signed decision: what was said, by which role and when, and whether it counts. Never who signed."""
     kind = WORDS[f.kind]
-    rows = {t.row.key: (m, t) for m in view.models for t in m.tables if t.row.key}
     return {"id": decision_id(f.item), "kind": kind[0].upper() + kind[1:], "about": f.label, "filled_from": list(f.sources), "words": Exact(f.words),
             "source_kind": f.source_kind, "team": f.team, "state": f.state, "counts": f.counts, "role": f.signer_role, "signed_on": day_words(f.signed_on),
-            "until": day_words(f.expires_on) if f.expires_on else "", "times": f.times, "remarks": f.remarks(),
+            "until": day_words(f.expires_on) if f.expires_on else "", "times": f.times, "remarks": f.remarks()}
+
+
+def as_they_are(facts: Iterable[Fact]) -> list[dict[str, Any]]:
+    """Every signed decision as it is at this moment, for a page that is open while a form on it is checked: its own lines may be older."""
+    return plain([_said_of(f) for f in facts])
+
+
+def _decision(view: View, f: Fact, asked: Asked) -> dict[str, Any]:
+    """The same, with the tables it is about in this view and what may be done about it."""
+    rows = {t.row.key: (m, t) for m in view.models for t in m.tables if t.row.key}
+    return {**_said_of(f),
             "tables": [{"id": table_id(m.scanned, t.row), "name": t.row.table, "model": m.name} for m, t in (rows[k] for k in asked.tables if k in rows)],
             "withdraw": None if f.state == WITHDRAWN else asked.withdraw, "again": asked.again, "here": asked.here}
 

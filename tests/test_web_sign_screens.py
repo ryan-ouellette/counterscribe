@@ -19,6 +19,7 @@ from countersign_core import signing
 from countersign_core.ledger import LedgerError
 from countersign_core.lineage_decision import day_words
 from countersign_core.lineage_draw import PALETTE
+from countersign_core.lineage_screens import DECIDE
 import reviews  # in scripts/web_app, which web_server puts on the path
 
 LINK, EXPLAIN, ACCEPT = "Add the missing link", "Explain how it's loaded", "Accept as an exception"
@@ -164,12 +165,13 @@ class SignScreens(Signer):
         expect(page.locator(".facts")).to_contain_text("Accepted until")
         expect(page.get_by_text("Signed.", exact=True)).to_have_count(0)
 
-    def test_to_do_opens_the_form_on_the_page(self):
+    def test_to_do_points_to_decide_and_has_no_buttons_of_its_own(self):
         page = self.staff()
         todo = page.locator("section.card").filter(has=page.get_by_role("heading", level=2, name="To do"))
         expect(todo).not_to_contain_text("docs/lineage_decisions.md")
-        todo.get_by_role("button", name=ACCEPT).click()
-        expect(self.decide(page).get_by_role("heading", level=3, name=ACCEPT)).to_be_focused()
+        expect(todo.locator(".problem").first).to_have_text(DECIDE)
+        expect(todo.get_by_role("button")).to_have_count(0)
+        expect(page.get_by_role("button", name=ACCEPT)).to_have_count(1)
 
     # ---- the form
 

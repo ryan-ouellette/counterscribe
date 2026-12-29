@@ -83,12 +83,7 @@ function Shown(showing: Showing) {
       <div className="pair">
         <section className="card">
           <h2>To do</h2>
-          {t.todo.length ? t.todo.map((x) => (
-            <div key={x.text}>
-              <p className="problem">{x.text}</p>
-              {x.open.length > 0 && <p className="buttons">{t.actions.filter((a) => x.open.includes(a.kind)).map((a) => <button key={a.kind} type="button" onClick={() => decide.open(a.kind)}>{a.name}</button>)}</p>}
-            </div>
-          )) : <p>Nothing to do.</p>}
+          {t.todo.length ? t.todo.map((x) => <p key={x} className="problem">{x}</p>) : <p>Nothing to do.</p>}
           {t.in_settings.length > 0 && <details><summary>Settings that would also do it</summary>{t.in_settings.map((x) => <p key={x} className="problem">{x}</p>)}</details>}
         </section>
         {t.built.length > 0 && (

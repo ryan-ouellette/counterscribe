@@ -8,13 +8,14 @@ import { AfterForm, fieldOf, Step, Wrong } from './Steps'
 interface Card { d: Decision; on: Deciding; group?: string; here?: string; nobody?: string; again: (d: Decision) => void }
 
 /** One signed decision: what was said, by which role and when, whether it counts, and what may be done. Never who. here: the table whose page this is on. */
-export function DecisionCard({ d, on, group = '', here, nobody, again }: Card) {
+export function DecisionCard({ d: read, on, group = '', here, nobody, again }: Card) {
+  const d = on.now(read)
   const withdraw = useRef<HTMLButtonElement>(null)
   const open = d.tables.filter((t) => t.id !== here)
   const about = `the ${d.kind.toLowerCase()} for ${d.about}`
-  const actions: Action[] = [...(d.withdraw ? [{ name: 'Withdraw', about, why: d.withdraw }] : []), ...(d.again ? [{ name: 'Sign again', about, why: d.again }] : [])]
-  const ready = d.here ? actions.filter((a) => !a.why.length) : []
   const gone = d.state === 'withdrawn'
+  const actions: Action[] = gone ? [] : [...(d.withdraw ? [{ name: 'Withdraw', about, why: d.withdraw }] : []), ...(d.again ? [{ name: 'Sign again', about, why: d.again }] : [])]
+  const ready = d.here ? actions.filter((a) => !a.why.length) : []
   const card = cardOf(group, d.id)
   const taking = on.card === card
   return (

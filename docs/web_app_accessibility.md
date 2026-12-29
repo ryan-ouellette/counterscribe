@@ -55,7 +55,7 @@ Look away from the screen where you can.
 | Press Sign | "Signed", then the table's new status, without looking for it |
 | On Decisions, Tab through the buttons | "Withdraw the link for ...", not only "Withdraw" |
 | Press Withdraw and go through it | The same as for Sign, with "Withdrawn" at the end |
-| Press Sign again under Needs review | "1 answer no longer fits", and which one |
+| Press Sign again under Needs review | "1 answer no longer fits", and which one. The form's heading above it is "Sign this link again" |
 
 - [ ] Every line above was as described.
 - [ ] Nothing important was only visible, and nothing was read twice in a way that confuses.

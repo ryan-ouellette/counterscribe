@@ -52,7 +52,7 @@ function Form({ t, on, step, cancel }: { t: TablePage; on: Deciding; step: Extra
   const place = action.places.find((p) => p.id === draft.place)
 
   return (
-    <Step on={on} title={action.name}>
+    <Step on={on} title={on.title}>
       {said && <p role="alert" className="notice">{said}</p>}
       {old && <p>These are the answers signed on {old.signed_on}.{old.remarks.map((r) => ` ${upper(r)}.`)}</p>}
       <Wrong on={on} id={id} problems={problems} labels={labels} old={step.old} />

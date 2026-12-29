@@ -209,7 +209,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/mcp_server.py` | Counterscribe as an MCP server for Claude Desktop |
 | `scripts/check_ai_safety.py`, `ai_exposure_report.py` | Leak tests and the exposure report |
 | `docs/changed_only_scans.md` | How changed-only Service scans work, for a non-technical Power BI admin: an example day, the 30 minutes, the two modified calls, the daily full scan, stale workspaces, call limits |
-| `.github/workflows/checks.yml` + `docs/ci.md` | CI on every push and pull request: no secrets, read-only token, gateway offline, stand-in build results for the unit tests; Azure DevOps notes |
+| `.github/workflows/checks.yml` + `docs/ci.md` | CI on every push and pull request, in two jobs that must both pass (`countersign_core/ci_rules.py`): no secrets, read-only token, gateway offline, stand-in build results for the unit tests; Azure DevOps notes |
 | `scripts/check_commit_identity.py` + `scripts/countersign_core/commit_identity.py` + `.githooks/pre-push` | Commit identity guard: `--history [--rev SHA]` checks every commit and annotated tag against its parent's `signers.yml`; `--configure [--signer ID]` (run by `setup.ps1`) sets the repo-level identity, `user.useConfigOnly` and `core.hooksPath` |
 | `scripts/countersign_core/runtime.py` | What "in CI", "offline" and "stand-ins allowed" mean, for the gateway and `dbt_state` |
 | `scripts/countersign_core/quiet_write.py` | Writes `report.json`, `ai_safety_report.json` and `ai_exposure_report.md` only when their content changes (timestamps left out of the comparison), as LF bytes, so a second pipeline run leaves git clean. A safety check proves it |
@@ -297,8 +297,9 @@ old results down at once when they change what they are about. 230 safety checks
 
 **Commit 5 is built, the last of this slice:** withdrawing on a table's page and on Decisions, and signing again with the old answers filled in (`lineage_signing.to_withdraw`, `old_answers`), in a
 practice copy only. Four calls can be sent, and `SIGN` and `WITHDRAW` write, each through its own one place in the core. A refusal because the facts changed says what changed. To do
-starts with the actions an owner can use here, with the settings folded. The check by hand with Narrator (`docs/web_app_accessibility.md`) is the owner's: until it is done, never claim WCAG AA.
-231 safety checks.
+starts with a decision that needs a look, then points to Decide, which has the only buttons, with the settings folded. The check by hand with Narrator (`docs/web_app_accessibility.md`) is the owner's: until it is done, never claim WCAG AA.
+231 safety checks. **Its follow-up is built:** CI has two jobs side by side, `checks` (every unit test) and `safety` (every safety check), and both must pass; `ci_rules.py` fails when a check or
+group runs in neither, asked by a safety check and by `tests/test_ci_jobs.py`. 232 safety checks.
 
 **Commit 2 is built:** the service and its guard, the Coverage screen (`docs/web_app.md`), the owner's new colors and mark (every color in
 `lineage_draw.PALETTE`, named by use; the committed FEC picture redrawn, and pinned as changed in color only), and faster settings (`settings._parse` keeps
