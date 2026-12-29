@@ -1,8 +1,9 @@
-"""The one-time tokens between the confirm step and Sign (docs/plans/web_app.md, section 4). In this process's memory only, so they are gone when it stops.
+"""The one-time tokens between the confirm step and Sign or Withdraw (docs/plans/web_app.md, section 4). In this process's memory only, so they are gone when it stops.
 
-    Reviews().add(seen, name)     a new token for what one person was shown, and the table's name they must type
+    Reviews().add(seen, name, names)
+                                  a new token for what one person was shown, and the name they must type
     take(token)                   what it was for. It works once, whatever happens next, and for MINUTES
-    look(token)                   the same, for whoever never heard the answer. It ends the token too, so a late request can't sign after this
+    look(token)                   the same, for whoever never heard the answer. It ends the token too, so a late request can't write after this
 
 A token is a random text that says nothing. What it stands for (the decision, the signer, the ledger's state and the facts shown) stays here.
 """
@@ -22,13 +23,14 @@ MOST = 50                                                # older ones are forgot
 @dataclass
 class Review:
     seen: Checked
-    name: str                                            # the table's name, as the page shows it
+    name: str                                            # as the page shows it
+    names: str                                           # what it is the name of: "table" or "place"
     made: float
     used: bool = False
 
 
 class NotUsable(RuntimeError):
-    """This token signs nothing. why: "old" or "used"."""
+    """This token writes nothing. why: "old" or "used"."""
 
     def __init__(self, why: str):
         super().__init__(why)
@@ -39,9 +41,9 @@ class Reviews:
     def __init__(self, clock=time.monotonic):            # a clock that no change of the computer's time moves
         self._clock, self._kept = clock, {}
 
-    def add(self, seen: Checked, name: str) -> str:
+    def add(self, seen: Checked, name: str, names: str = "table") -> str:
         token = secrets.token_urlsafe(32)
-        self._kept[token] = Review(seen, name, self._clock())
+        self._kept[token] = Review(seen, name, names, self._clock())
         while len(self._kept) > MOST:
             self._kept.pop(next(iter(self._kept)))
         return token

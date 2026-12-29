@@ -524,6 +524,18 @@ note that Inbox and Review move to the web app.
 - **Correcting a field** takes away its problem and its line in the list. The others stay, and Continue checks everything again.
 - **No fixture changed.** Contoso Sales / Customers suits a link or an explanation, and Contoso Stores / Staff Uploads an exception.
 
+### What commit 5 settled (2026-12-28)
+
+- **Four calls can be sent, and two write:** `POST /api/lineage/sign` and `POST /api/lineage/withdraw`. A check made for the one never does the other. `GET .../tables/{id}/again` gives a signed
+  decision's old answers and writes nothing.
+- **`signing.revoke` can be told which ledger the person saw,** as `commit` already was. Another entry in between stops it. The command doesn't use it, and no entry's format changed.
+- **What changed is worked out, not guessed:** each table's status then and now, the entries since, the signer and the date. It never names a person.
+- **Sign again** marks an answer by asking `to_sign` about the old ones, so the form and the signature can't disagree. The page it opens is remembered once and is never in the address.
+- **Change the link** opens with the old answers too, when there is one link to change. The owner asked for the name only.
+- **On Decisions** the name to type is the first table's. When no table is left, it is the place's.
+- **The HTML view still names the command,** not the web app (section 7.3 of the lineage decisions plan): on the real project the web app only reads.
+- **The manual accessibility pass** is `docs/web_app_accessibility.md`. It hasn't been done, so nothing claims AA.
+
 ## 12. Risks
 
 ### Is this the right choice?

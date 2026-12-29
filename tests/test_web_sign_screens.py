@@ -28,8 +28,8 @@ rgb = lambda name: "rgb({}, {}, {})".format(*bytes.fromhex(PALETTE[name][1:]))
 OFF, READY = (rgb("page"), "dashed"), (rgb("brand"), "solid")                             # how a button that can't be used looks, and Sign when it can
 
 
-class SignScreens(Browser):
-    """Every test starts from the same ledger."""
+class Signer(Browser):
+    """Every test starts from the same ledger. The tests of withdrawing use it too."""
 
     @classmethod
     def setUpClass(cls):
@@ -91,6 +91,8 @@ class SignScreens(Browser):
     def sent(self) -> int:
         return sum(u.endswith(SIGN) for u in self.asked)
 
+
+class SignScreens(Signer):
     # ---- from a form to every screen
 
     def test_an_explanation_with_the_keyboard_alone(self):
@@ -310,7 +312,7 @@ class SignScreens(Browser):
         self.sign(other)
         expect(other.get_by_role("status").filter(has_text="Signed. Customers is now")).to_be_focused()
         self.sign(page)
-        expect(page.get_by_role("alert")).to_have_text("Nothing was signed. The facts changed since you checked them.")
+        expect(page.get_by_role("alert")).to_have_text("Nothing was signed, because the facts changed. Someone signed something else in the meantime.")
         expect(page.get_by_role("heading", name="You are about to sign an exception")).to_be_focused()
         expect(page.get_by_label("I have checked this")).not_to_be_checked()
         expect(page.get_by_label("Type the table's name to sign")).to_have_value("")
@@ -327,7 +329,7 @@ class SignScreens(Browser):
             put(self.copy.project, "lineage.decisions.exception_max_days", 5)
             self.sign(page)
             expect(page.get_by_role("heading", name="There is 1 problem")).to_be_focused()
-            expect(page.get_by_role("alert")).to_contain_text("The facts changed")
+            expect(page.get_by_role("alert")).to_have_text("Nothing was signed, because the facts changed. It can't be signed as it is any more. The reason is below.")
             expect(self.decide(page).get_by_label("Reason")).to_have_value(REASON)
         self.assertEqual(self.signed(), 0)
 

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
-import { asProblem, type Decision, type Problem } from './api'
-import { hasMoved, toTable } from './go'
+import { asProblem, type Problem } from './api'
+import { hasMoved } from './go'
 import { LOOKS, NAME } from './generated/core'
 
 export function Icon({ path }: { path: string }) {
@@ -86,34 +86,6 @@ export function Blocked({ actions, nobody }: { actions: Action[]; nobody?: strin
       </div>
     )
   })
-}
-
-/** One signed decision: what was said, by which role and when, and whether it counts. Never who. here: the table whose page this is on. */
-export function DecisionCard({ d, here, nobody }: { d: Decision; here?: string; nobody?: string }) {
-  const open = d.tables.filter((t) => t.id !== here)
-  const about = `the ${d.kind.toLowerCase()} for ${d.about}`
-  const actions: Action[] = [...(d.withdraw ? [{ name: 'Withdraw', about, why: d.withdraw }] : []), ...(d.again ? [{ name: 'Sign again', about, why: d.again }] : [])]
-  const gone = d.state === 'withdrawn'
-  return (
-    <div className={d.counts ? 'said' : 'said off'}>
-      <p><b>{d.kind}: {d.about}</b></p>
-      {d.filled_from.length > 0 && <p>Filled from {d.filled_from.join(', ')}</p>}
-      {d.words && <p>“{d.words}”</p>}
-      {d.source_kind && <p>{upper(d.source_kind)}, {d.team}</p>}
-      {d.until && <p>Accepted until {d.until}{d.times > 1 && `, accepted ${d.times} times`}</p>}
-      <p className="muted small">
-        {gone ? 'Withdrawn' : 'Signed'} by a {d.role || 'signer whose role was not recorded'} on {d.signed_on}.{' '}
-        {!gone && `${upper(d.state)}${d.counts ? '' : ', so it counts for nothing'}.`}
-      </p>
-      {d.remarks.map((r) => <p key={r} className="small">{upper(r)}</p>)}
-      {open.length > 0 && (
-        <p className="buttons">{open.slice(0, 5).map((t) => <a key={t.id} className="button" href={toTable(t.id)}>Open {t.name}<span className="unseen"> in {t.model}</span></a>)}
-          {open.length > 5 && <span className="muted small">and {open.length - 5} more tables</span>}</p>
-      )}
-      {!here && !open.length && <p className="muted small">No table's trail reaches it now.</p>}
-      <Blocked actions={actions} nobody={nobody} />
-    </div>
-  )
 }
 
 /** A capital where a text starts with an ordinary word. A name (staging.orders, stg_orders, dbt) stays exactly as it is. */

@@ -1,46 +1,46 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useRead, type TablePage as Page } from './api'
-import { Decide, NOTHING_WRITTEN, useDecide, type Forms } from './Decide'
-import { COVERAGE, toMap } from './go'
+import { Decide } from './Decide'
+import { NOTHING_WRITTEN, useDeciding, type Forms, type Way } from './deciding'
+import { DecisionCard } from './DecisionCard'
+import { COVERAGE, takeWanted, toMap } from './go'
 import { ACCEPTED_ICON } from './generated/core'
 import { Unread } from './Map'
-import { DecisionCard, Failed, Icon, Status, Title, upper, Working } from './parts'
+import { Failed, Icon, Status, Title, upper, Working } from './parts'
 import { Picture } from './Picture'
+import { Result } from './Steps'
 
 export function TablePage({ id }: { id: string }) {
   const { answer: t, before, problem, readAgain } = useRead<Page>(`/api/lineage/tables/${encodeURIComponent(id)}`)
   const [forms, setForms] = useState<Forms>(NOTHING_WRITTEN) // kept here, so reading again never loses what someone wrote
-  const [signed, setSigned] = useState(false)
+  const [written, setWritten] = useState<Way>()
   const name = problem?.gone ? 'Table' : (t ?? before)?.table ?? (problem && 'Table')
   return (
     <>
       <p><a href={COVERAGE}>{problem?.gone ? 'Back to Coverage' : 'Coverage'}</a>{t && <> / <a href={toMap(t.model_id)}>{t.model}</a></>}</p>
-      {name && <Title page="Table" readAt={t?.read_at} readAgain={() => { setSigned(false); readAgain() }}>{name}</Title>}
-      {signed && <Result t={t} failed={!!problem} />}
+      {name && <Title page="Table" readAt={t?.read_at} readAgain={() => { setWritten(undefined); readAgain() }}>{name}</Title>}
+      {written && (
+        <Result title={`${upper(written.done)}.`}>
+          {t ? `${t.table} is now: ${[t.status, t.decision].filter(Boolean).join(', ')}.` : problem ? "Its new status couldn't be worked out." : 'Working out its new status…'}
+        </Result>
+      )}
       <Working on={!t && !problem} />
       {problem && <Failed title={problem.gone ? 'This table is gone' : "Lineage couldn't be worked out"} problem={problem} again={readAgain} />}
-      {t && <Shown t={t} forms={forms} setForms={setForms} started={() => setSigned(false)} signed={() => { setForms(NOTHING_WRITTEN); setSigned(true); readAgain() }} />}
+      {t && <Shown t={t} forms={forms} setForms={setForms} started={() => setWritten(undefined)} done={(way) => { setForms(NOTHING_WRITTEN); setWritten(way); readAgain() }} />}
     </>
   )
 }
 
-/** After Sign: the keyboard's place moves here, and the new status is read aloud once it is known. */
-function Result({ t, failed }: { t?: Page; failed: boolean }) {
-  const place = useRef<HTMLParagraphElement>(null)
-  useEffect(() => place.current?.focus(), [])
-  const now = t && [t.status, t.decision].filter(Boolean).join(', ')
-  return (
-    <p ref={place} tabIndex={-1} role="status" className="card signed">
-      <b>Signed.</b> {now ? `${t.table} is now: ${now}.` : failed ? "Its new status couldn't be worked out." : 'Working out its new status…'}
-    </p>
-  )
-}
+interface Showing { t: Page; forms: Forms; setForms: (f: Forms) => void; started: () => void; done: (way: Way) => void }
 
-interface Showing { t: Page; forms: Forms; setForms: (f: Forms) => void; started: () => void; signed: () => void }
-
-function Shown({ t, forms, setForms, started, signed }: Showing) {
+function Shown(showing: Showing) {
+  const { t } = showing
   const nobody = useId()
-  const decide = useDecide(t, forms, setForms, started, signed)
+  const decide = useDeciding(showing)
+  useEffect(() => {
+    const decision = takeWanted(t.id)
+    if (decision) void decide.again(decision)
+  }, []) // once, when the page opens: a press on Decisions asked for it
   return (
     <>
       <div className="facts">
@@ -77,7 +77,7 @@ function Shown({ t, forms, setForms, started, signed }: Showing) {
       {t.signed.length > 0 && (
         <section className="card">
           <h2>What an owner decided</h2>
-          {t.signed.map((d) => <DecisionCard key={d.id} d={d} here={t.id} nobody={nobody} />)}
+          {t.signed.map((d) => <DecisionCard key={d.id} d={d} on={decide} here={t.id} nobody={nobody} again={() => decide.again(d.id)} />)}
         </section>
       )}
       <div className="pair">

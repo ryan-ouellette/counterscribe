@@ -6,7 +6,7 @@ The address is fixed here, with no setting for it. A request must name exactly t
 at this computer is refused. One that says it comes from another site (Origin, Sec-Fetch-Site) is refused, and no site is ever given
 permission to read an answer.
 
-Anything but GET is refused, apart from the three addresses in POSTS, and those too unless signs() says that this process made the practice copy
+Anything but GET is refused, apart from the addresses in POSTS, and those too unless signs() says that this process made the practice copy
 it serves (docs/plans/web_app.md, section 5.1). Such a request must come from this app's own pages, say so (Origin), be JSON, and be small.
 """
 
@@ -17,8 +17,8 @@ from collections.abc import Callable
 
 HOST = "127.0.0.1"
 PORT = 8510                                              # Streamlit has 8501, OpenMetadata 8585
-SIGN = "/api/lineage/sign"                               # the only call that writes
-POSTS = ("/api/lineage/reviews", "/api/lineage/reviews/look", SIGN)
+SIGN, WITHDRAW = "/api/lineage/sign", "/api/lineage/withdraw"             # the only calls that write
+POSTS = ("/api/lineage/reviews", "/api/lineage/reviews/look", SIGN, WITHDRAW)
 MOST_BYTES = 20_000                                      # a filled-in form is far smaller
 HEADERS = {
     # the browser may load this app's own files and nothing else, and no page may hold it in a frame

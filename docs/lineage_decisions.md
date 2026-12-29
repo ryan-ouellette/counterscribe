@@ -25,8 +25,8 @@ project refuses them, and so does a copy that is left behind.
 
 ## Decide on a screen
 
-The [web app](web_app.md) has a form for each decision, then shows what would change, and signs after a tick and the table's typed name. It works in a practice
-copy only, with made-up data. On this project it shows the same tables and reasons, and you sign by command. Both use the same checks, so a screen can't sign what
+The [web app](web_app.md) has a form for each decision, then shows what would change, and signs after a tick and the table's typed name. It withdraws the same way, and
+**Sign again** opens the form with the old answers. It works in a practice copy only, with made-up data. On this project it shows the same tables and reasons, and you sign by command. Both use the same checks, so a screen can't sign what
 the command refuses.
 
 ## What a decision changes
@@ -132,7 +132,7 @@ If the ledger is broken, or decisions are switched off, none counts, and the lin
 python scripts\sign.py revoke "lineagegap:<the gap>" --signer <your signer ID> --reason "<why>"
 ```
 
-The person who signed may always withdraw it. So may anyone who may decide for that team today, so nothing is stuck when a signer leaves. The reason follows
+In a practice copy, **Withdraw** in the web app does the same. The person who signed may always withdraw it. So may anyone who may decide for that team today, so nothing is stuck when a signer leaves. The reason follows
 the same text rules.
 
 ## In the ledger

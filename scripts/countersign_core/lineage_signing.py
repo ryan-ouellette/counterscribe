@@ -9,6 +9,8 @@
     actions(...)           which decisions a table allows now, and why not: what a screen's buttons say. The same checks to_sign makes,
                            without the typed text, so a button and a signature can't disagree
     about_decision(...)    the same for a signed decision: withdrawing it, and signing it again
+    to_withdraw(...)       one signed decision about to be taken back, checked, and what the person reads before confirming; signing.revoke writes it
+    old_answers(...)       what was signed, as a form to fill in again, and which answer no longer fits
     withdrawn(...)         the decisions somebody took back
     tables_to_link(...), teams_to_name(...), days_to_accept(...)
                            what a form on a screen offers. to_sign judges what was filled in all the same
@@ -31,7 +33,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from . import ledger, lineage_decision as ld, lineage_rules, model_levels, pbi_links, practice, rules, scan_store, snapshots
 from .identity import IdentityError, Signer, acting, identity_source
@@ -91,6 +93,34 @@ class ToSign:
     def refuse(self, about: str, problems: list[str]) -> None:
         self.problems += problems
         self.beside |= dict.fromkeys(problems, about)
+
+
+@dataclass(frozen=True)
+class Withdrawal:
+    """What the person asked to take back, and why."""
+    item: str
+    words: str = ""                                  # the reason
+
+
+@dataclass
+class ToWithdraw:
+    """One withdrawal, checked. Two of these are equal when the person would see and withdraw the same thing."""
+    item: str
+    today: dt.date
+    kind: str = ""
+    fingerprint: str = ""
+    said: str = ""                                   # the words that were signed
+    signs: list[str] = field(default_factory=list)   # what is taken back, a line each
+    notes: list[str] = field(default_factory=list)
+    problems: list[tuple[str, str]] = field(default_factory=list)       # (the field of Withdrawal it is about or "", why not)
+
+
+@dataclass(frozen=True)
+class Old:
+    """A signed decision as a filled-in form."""
+    wish: Wish
+    sources: tuple[tuple[str, str], ...] = ()        # the node and name of each table a link names, also one that is gone
+    wrong: tuple[tuple[str, str], ...] = ()          # (the field of Wish, why its answer no longer fits)
 
 
 @dataclass
@@ -328,7 +358,7 @@ def _find_table(state: State, typed: str) -> tuple[Row | None, str | None]:
 
 def _find_source(state: State, wh: Warehouse, typed: str) -> tuple[str | None, str | None, bool]:
     """(the node of a table picked in a link, why not, whether that is only because the warehouse couldn't be read)."""
-    shown = state.safe(typed)
+    shown = state.places.label(typed) if typed.startswith(f"wh:{wh.name}:") else state.safe(typed)       # a node's key is never shown
     if wh.reader != "none" and wh.read is None:
         return None, f"{wh.label} couldn't be read: {wh.read_problem}", True
     parts = [p.strip().strip('"`[]').casefold() for p in typed.split(".")]
@@ -547,17 +577,20 @@ def _about_places(state: State, kind: str, row: Row, signer: Signer) -> Action:
     return Action(kind, tuple(Choice(state.places.label(p), _place_no(state, kind, p, signer), p) for p in dict.fromkeys(places) if p != row.key))
 
 
+def _withdraw_no(state: State, entry: dict | None, signer: Signer | None, nobody: str) -> str:
+    """Why this person can't withdraw what this entry signed. entry: the latest one for its item."""
+    if signer is None:
+        return nobody
+    if entry is None or entry["action"] != "sign":
+        return "it was withdrawn since this was read"
+    return "" if _may_withdraw(state, entry, signer.id) else "only the person who signed it, or a signer listed for its team, can (lineage.decisions.teams)"
+
+
 def about_decision(state: State, fact: ld.Fact) -> tuple[str, str | None]:
     """(why this person can't withdraw it, why they can't sign it again): empty when they can, and None when nothing asks for signing it
     again. Writes nothing."""
     signer, nobody = _signer_now(state)
-    entry = latest_entries(state.project).get(fact.item)
-    if signer is None:
-        withdraw = nobody
-    elif entry is None or entry["action"] != "sign":
-        withdraw = "it was withdrawn since this was read"
-    else:
-        withdraw = "" if _may_withdraw(state, entry, signer.id) else "only the person who signed it, or a signer listed for its team, can (lineage.decisions.teams)"
+    withdraw = _withdraw_no(state, latest_entries(state.project).get(fact.item), signer, nobody)
     if not (fact.state in (ld.NEEDS_REVIEW, ld.ENDED) or fact.confirm or fact.ends_soon):
         return withdraw, None
     key = ld.about(fact.item)
@@ -695,6 +728,58 @@ def _beside_the_last(state: State, result: ToSign) -> None:
         result.notes.append(f"the same words were signed on {last['signed_on']}: signing again says they are still true")
     else:
         result.notes.append(f"it replaces the {ld.WORDS[last['kind']]} signed on {last['signed_on']}")
+
+
+# ---------------------------------------------------------------- taking one back, and signing one again
+
+def to_withdraw(state: State, wish: Withdrawal, signer: Signer | None) -> ToWithdraw:
+    """One withdrawal, checked. Writes nothing. signing.revoke asks the same again before it writes."""
+    result = ToWithdraw(wish.item, state.today)
+    entry = latest_entries(state.project).get(wish.item)
+    fact = next((f for f in state.report.decisions.found if f.item == wish.item), None)
+    no = _withdraw_no(state, entry, signer, "who is signing isn't confirmed")
+    if not no and fact is None:                       # the ledger or the settings leave every decision out
+        no = f"it can't be shown now: {state.problem or state.report.decisions.problem or 'it was withdrawn since this was read'}"
+    if no:
+        result.problems.append(("", no))
+        return result
+    result.problems += [("words", p) for p in text_problems(state, "the reason", wish.words)]
+    result.kind, result.fingerprint, result.said = fact.kind, entry["fingerprint"], fact.words
+    result.signs.append({ld.LINK: f"{fact.label} is filled from {', '.join(fact.sources)}" if fact.sources else f"The link for {fact.label}",
+                         ld.LOAD: f"How {fact.label} is loaded: {fact.source_kind}; team: {fact.team}" if fact.source_kind else f"How {fact.label} is loaded",
+                         ld.EXCEPTION: f"{fact.label} is accepted until {fact.expires_on}" if fact.expires_on else f"The exception for {fact.label}"}[fact.kind])
+    if fact.words:
+        result.signs.append(f"\"{fact.words}\"")
+    result.signs += [f"signed by a {fact.signer_role or 'signer whose role was not recorded'} on {fact.signed_on}", f"reason for withdrawing it: \"{wish.words}\""]
+    if not fact.counts:
+        result.notes.append(f"it counts for nothing now ({fact.state}), so no status depends on it")
+    return result
+
+
+def signed_sources(state: State, place: str) -> list[tuple[str, str]]:
+    """The node and name of each table that the link signed for this place names, also one the warehouse doesn't have any more."""
+    return [(key, state.places.label(key)) for key in _links_signed(state.project, "").get(place, ())]
+
+
+def old_answers(state: State, item: str) -> Old | None:
+    """What was signed, as the form it came from, with every answer that to_sign wouldn't take today. None when it isn't signed now."""
+    entry = latest_entries(state.project).get(item)
+    if entry is None or entry["action"] != "sign":
+        return None
+    kind, key = entry["kind"], ld.about(item)
+    d, _ = _signed_text(state.project, entry)
+    if d is None:
+        return Old(Wish(kind, key))                   # nothing to fill in: its stored text can't be used
+    wish = Wish(kind, key, tuple(d.get("filled_from", ())), d.get("note") or d.get("loaded_by") or d.get("reason") or "", d.get("source_kind", ""),
+                d.get("team", ""), d.get("expires_on", ""))
+    found = to_sign(state, wish, _signer_now(state)[0])
+    wrong = [(found.beside[p], p) for p in found.problems if p in found.beside]
+    if kind == ld.LOAD and wish.team not in teams_to_name(state, key):
+        wrong.append(("team", f"{wish.team} isn't a team in the settings any more. Choose another"))
+        wish = replace(wish, team="")
+    if kind == ld.EXCEPTION and found.already:        # the same words until the same day change nothing
+        wrong.append(("until", "this is the day it ends now. Pick a later one"))
+    return Old(wish, tuple((k, state.places.label(k)) for k in wish.sources), tuple(wrong))
 
 
 # ---------------------------------------------------------------- what is signed, and whether it counts today

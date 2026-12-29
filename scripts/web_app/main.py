@@ -6,8 +6,8 @@
 run_web.ps1 builds the pages first and then starts this. It listens on 127.0.0.1:8510 only (guard.py), logs no request, keeps no page in the
 browser's cache and loads nothing from the internet. It never starts on pages that don't match their source (scripts/build_web.py).
 
-One call writes: POST /api/lineage/sign, which signs one decision, and only in a practice copy that this same process made. guard.py refuses it
-anywhere else before anything here sees it, and session.py asks again.
+Two calls write: POST /api/lineage/sign, which signs one decision, and POST /api/lineage/withdraw, which takes one back, and only in a practice copy
+that this same process made. guard.py refuses them anywhere else before anything here sees them, and session.py asks again.
 
 This folder is the only place that imports FastAPI, and it imports nothing from the AI side. scripts/check_ai_safety.py checks both.
 Exit code 1 when there are no matching pages, the practice copy can't be made, or the address is taken.
@@ -34,7 +34,7 @@ import build_web  # noqa: E402
 from countersign_core import lineage_screens, practice  # noqa: E402
 from countersign_core.product import NAME as PRODUCT  # noqa: E402
 from countersign_core.project import DEFAULT_ROOT, Project  # noqa: E402
-from guard import HOST, PORT, SIGN, Guard  # noqa: E402
+from guard import HOST, PORT, SIGN, WITHDRAW, Guard  # noqa: E402
 from session import CantRead, Form, OnlyRead, Reading, Session  # noqa: E402
 
 KINDS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
@@ -102,6 +102,10 @@ def make_app(session: Session, pages: dict[str, bytes], port: int = PORT) -> Gua
         now = session.reading()
         return {**about_reading(now), **session.sources(now, which, place, text)}
 
+    @app.get("/api/lineage/tables/{which}/again")
+    def again(which: str = PathValue(max_length=40), decision: str = Query(max_length=40)):
+        return session.again(which, decision)
+
     @app.get("/api/lineage/map")
     def a_map(which: str = Query("", max_length=40), again: bool = False):
         now = session.reading(again)
@@ -112,13 +116,13 @@ def make_app(session: Session, pages: dict[str, bytes], port: int = PORT) -> Gua
         now = session.reading(again)
         return {**about_reading(now), **session.decisions(now)}
 
-    # ---- signing. A form checked writes nothing; the last call is the only one that does
+    # ---- signing and withdrawing. A form checked writes nothing; only the last two calls do
 
     @app.post("/api/lineage/reviews")
     def review(table: str = Body(max_length=40), kind: str = Body(max_length=40), place: str = Body("", max_length=40),
                sources: list[str] = Body([], max_length=50), words: str = Body("", max_length=2000), source_kind: str = Body("", max_length=200),
-               team: str = Body("", max_length=200), until: str = Body("", max_length=40)):
-        return session.review(Form(table, kind, place, tuple(sources), words, source_kind, team, until))
+               team: str = Body("", max_length=200), until: str = Body("", max_length=40), decision: str = Body("", max_length=40)):
+        return session.review(Form(table, kind, place, tuple(sources), words, source_kind, team, until, decision))
 
     @app.post("/api/lineage/reviews/look")
     def look(token: str = Body(max_length=100, embed=True)):
@@ -127,6 +131,10 @@ def make_app(session: Session, pages: dict[str, bytes], port: int = PORT) -> Gua
     @app.post(SIGN)
     def sign(token: str = Body(max_length=100), checked: bool = Body(strict=True), name: str = Body(max_length=400)):
         return session.sign(token, checked, name)
+
+    @app.post(WITHDRAW)
+    def withdraw(token: str = Body(max_length=100), checked: bool = Body(strict=True), name: str = Body(max_length=400)):
+        return session.withdraw(token, checked, name)
 
     @app.get("/{path:path}")
     def page(path: str):

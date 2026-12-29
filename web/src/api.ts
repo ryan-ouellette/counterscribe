@@ -85,8 +85,9 @@ export interface Decision {
   times: number
   remarks: string[]
   tables: { id: string; name: string; model: string }[]
-  withdraw: string[] | null
+  withdraw: string[] | null    // why not; empty when nothing is against it, and null when there is nothing to withdraw
   again: string[] | null
+  here: boolean                // whether what has no reason against it can be done on this screen
 }
 
 export interface TablePage extends Table, Read {
@@ -105,7 +106,7 @@ export interface TablePage extends Table, Read {
   signed: Decision[]
   nobody: string
   cant_accept: string
-  actions: { kind: string; name: string; why_not: string[]; ready: boolean; places: Place[] }[]
+  actions: { kind: string; name: string; why_not: string[]; ready: boolean; old: string; places: Place[] }[]
   form: { source_kinds: string[]; teams: string[]; first_day: string; last_day: string } | null
 }
 
@@ -116,11 +117,15 @@ export type Places = List<Place> & { note: string }
 /** What a person filled in. Every ID is one the service gave. */
 export interface Draft { place: string; sources: Place[]; words: string; source_kind: string; team: string; until: string }
 
-/** A form after it was checked: what is wrong, or what is about to be signed and what it changes. */
+/** What was signed, as the form it came from. wrong: the answers that no longer fit. */
+export interface Again extends Draft { id: string; kind: string; signed_on: string; remarks: string[]; wrong: Review['problems'] }
+
+/** A form after it was checked: what is wrong, or what is about to be signed or withdrawn and what it changes. */
 export interface Review { problems: { field: string; words: string }[]; confirm: Confirm | null }
 export interface Confirm {
   token: string
   name: string
+  names: string                // what it is the name of: a table, or a place
   minutes: number
   kind: string
   signs: string[]
@@ -130,8 +135,8 @@ export interface Confirm {
 }
 export interface Said { status: string; mark: string }
 
-export type Signed = { result: 'signed' | 'old' | 'used' | 'not confirmed' | 'busy' | 'refused' } | { result: 'changed'; review: Review }
-export interface Looked { result: 'signed' | 'not signed' | 'unknown' }
+export type Written = { result: 'signed' | 'withdrawn' | 'old' | 'used' | 'not confirmed' | 'busy' | 'refused' } | { result: 'changed'; changed: string[]; review: Review }
+export interface Looked { result: 'signed' | 'not signed' | 'withdrawn' | 'not withdrawn' | 'unknown' }
 
 export interface DecisionsAnswer extends Read {
   groups: { name: string; means: string; items: Decision[] }[]

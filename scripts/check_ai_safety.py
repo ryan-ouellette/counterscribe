@@ -8789,45 +8789,62 @@ def _():
                     ours = f"{guard.HOST}:{guard.PORT}".encode()
                     headers = [(b"host", ours), (b"origin", b"http://" + ours), (b"content-type", b"application/json"), (b"content-length", b"2")]
                     assert all(gate.refusal("POST", path, headers)[0] == 403 for path in guard.POSTS), "the guard lets a call through where nothing can be signed"
-                    for call in (lambda: one.review(form), lambda: one.sign(token, True, "Staff Uploads"), lambda: one.look(token)):
+                    for call in (lambda: one.review(form), lambda: one.sign(token, True, "Staff Uploads"), lambda: one.withdraw(token, True, "Staff Uploads"),
+                                 lambda: one.look(token), lambda: one.again(form.table, "x")):
                         try:
                             call()
                         except OnlyRead:
                             refused += 1
-        assert refused == 9 and ledger_file.read_bytes() == before, "the service itself doesn't refuse, or something was written"
-        assert guard.Guard(None, signs=lambda: not session.only_read()).refusal("POST", guard.SIGN, headers) is None, "the practice copy is refused too, so this proves nothing"
-    return f"{len(guard.POSTS)} calls can be sent and one of them writes, through one place in the core; without this process's own practice copy the guard and the service each refuse all of them"
+        assert refused == 15 and ledger_file.read_bytes() == before, "the service itself doesn't refuse, or something was written"
+        assert all(guard.Guard(None, signs=lambda: not session.only_read()).refusal("POST", path, headers) is None for path in guard.POSTS), "the practice copy is refused too, so this proves nothing"
+    return f"{len(guard.POSTS)} calls can be sent and two of them write, each through one place in the core; without this process's own practice copy the guard and the service each refuse all of them"
+
+
+def _needs_all_four(project, session, confirm, press, done: str, name: str) -> str:
+    """Every way to press Sign or Withdraw without the tick, the typed name, an unused check and unchanged facts writes nothing."""
+    from unittest import mock
+    ledger_file = project.root / "governance" / "signoffs.jsonl"
+    before = ledger_file.read_bytes()
+
+    def result(token, checked=True, typed=name) -> str:
+        return press(token, checked, typed)["result"]
+
+    def token() -> str:
+        return confirm()["token"]
+    c = token()
+    tried = {"no tick": result(c, False), "used": result(c), "another name": result(token(), typed="Another Table"), "no name": result(token(), typed=""),
+             "a made-up check": result("x"), "a tick that isn't one": result(token(), "true")}
+    c, later = token(), session._reviews._clock() + 601
+    with mock.patch.object(session._reviews, "_clock", lambda: later):
+        tried["an old check"] = result(c)
+    c, settings = token(), project.settings.read_bytes()
+    settings_edit.set_value(project.settings, "lineage.decisions.enabled", False)
+    tried["facts that changed"] = result(c)
+    project.settings.write_bytes(settings)
+    assert done not in tried.values() and ledger_file.read_bytes() == before, f"something was written: {tried}"
+    assert (tried["an old check"], tried["facts that changed"], tried["used"]) == ("old", "changed", "used"), f"refused for another reason: {tried}"
+    c = token()
+    assert result(c) == done and result(c) == "used", "the right way doesn't write once, so this proves nothing"
+    added = ledger_file.read_bytes()[len(before):].splitlines()
+    assert len(added) == 1 and ledger_file.read_bytes().startswith(before), "not exactly one entry was added"
+    return f"{len(tried)} ways to press it without all four write nothing; with them, one entry is written, once"
 
 
 @check("web app", "Sign needs the tick, the typed name, an unused check and unchanged facts")
 def _():
-    from unittest import mock
     with _web_signing() as (project, session, form):
-        ledger_file = project.root / "governance" / "signoffs.jsonl"
-        before = ledger_file.read_bytes()
+        return _needs_all_four(project, session, lambda: session.review(form)["confirm"], session.sign, "signed", "Staff Uploads")
 
-        def confirm() -> dict:
-            return session.review(form)["confirm"]
 
-        def result(token, checked=True, name="Staff Uploads") -> str:
-            return session.sign(token, checked, name)["result"]
-        c = confirm()
-        tried = {"no tick": result(c["token"], False), "used": result(c["token"]), "another name": result(confirm()["token"], name="Customers"),
-                 "no name": result(confirm()["token"], name=""), "a made-up check": result("x"), "a tick that isn't one": result(confirm()["token"], "true")}
-        c, later = confirm(), session._reviews._clock() + 601
-        with mock.patch.object(session._reviews, "_clock", lambda: later):
-            tried["an old check"] = result(c["token"])
-        c, settings = confirm(), project.settings.read_bytes()
-        settings_edit.set_value(project.settings, "lineage.decisions.exception_max_days", 2)
-        tried["facts that changed"] = result(c["token"])
-        project.settings.write_bytes(settings)
-        assert "signed" not in tried.values() and ledger_file.read_bytes() == before, f"something was signed: {tried}"
-        assert (tried["an old check"], tried["facts that changed"], tried["used"]) == ("old", "changed", "used"), f"refused for another reason: {tried}"
-        c = confirm()
-        assert result(c["token"]) == "signed" and result(c["token"]) == "used", "the right way doesn't sign once, so this proves nothing"
-        added = ledger_file.read_bytes()[len(before):].splitlines()
-        assert len(added) == 1 and ledger_file.read_bytes().startswith(before), "not exactly one entry was added"
-    return f"{len(tried)} ways to press Sign without all four write nothing; with them, one entry is written, once"
+@check("web app", "Withdraw needs the tick, the typed name, an unused check and unchanged facts")
+def _():
+    from session import Form
+    with _web_signing() as (project, session, form):
+        signed = next(d for g in session.decisions(session.reading())["groups"] for d in g["items"] if d["counts"] and d["kind"] == "Link")
+        taking = Form("", "withdraw", words="Made up, for the safety checks", decision=signed["id"])
+        said = _needs_all_four(project, session, lambda: session.review(taking)["confirm"], session.withdraw, "withdrawn", signed["tables"][0]["name"])
+        assert session.withdraw(session.review(form)["confirm"]["token"], True, "Staff Uploads") == {"result": "used"}, "a check for signing withdraws"
+    return said
 
 
 @check("web app", "browser packages are pinned to exact versions and run no install scripts")

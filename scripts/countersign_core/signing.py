@@ -970,11 +970,14 @@ def sign_reviewed(project: Project | None, refs: list[str], expected: dict[str, 
 
 def revoke(project: Project | None, ref: str, signer: str, reason: str, *,
            identity: Identity | None = None, role: str | None = None,
-           source: IdentitySource | None = None) -> dict:
-    """Withdraw a signature without editing the item. Only the owner (or, for reviews, a listed signer)."""
+           source: IdentitySource | None = None, seen: str | None = None) -> dict:
+    """Withdraw a signature without editing the item. Only the owner (or, for reviews, a listed signer).
+    seen: the ledger's head when the person was shown what this changes. Another entry since then refuses it with LedgerConflict."""
     project = project or Project()
     store = ledger_store(project)
     head = store.head()                       # the ledger the status below is read from
+    if seen is not None and head != seen:
+        raise ledger.LedgerConflict("Not revoked: the ledger changed since this was shown. Look at it again. Nothing was written.")
     section, more = ledger.METADATA, {}
     if pbi_items.is_pbi(ref) or metric_link.is_link(ref):     # works for an item that is gone from the model too
         source_of = pbi_links if metric_link.is_link(ref) else pbi_items

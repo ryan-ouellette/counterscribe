@@ -1,8 +1,8 @@
 # The web app
 
 Counterscribe's own screens, on your computer only. They show where each Power BI table's data comes from, where the trail stops, and what owners decided
-about it. There are four: **Coverage**, **Map**, a page for each **table**, and **Decisions**. **You can sign a decision on a table's page, in a practice copy
-only.** This project itself is only read here: sign with `sign.py`. The plan for the rest is in `docs/plans/web_app.md`.
+about it. There are four: **Coverage**, **Map**, a page for each **table**, and **Decisions**. **You can sign a decision, withdraw it and sign it again, in a
+practice copy only.** This project itself is only read here: sign with `sign.py`. The plan is in `docs/plans/web_app.md`.
 
 ## Open it
 
@@ -53,7 +53,11 @@ missing link, explain how it's loaded, or accept it as an exception. In a practi
 When nobody can sign on this computer, one line says so in place of those reasons.
 
 For a table that couldn't be checked, **To do** gives the step for its reason, and only one Counterscribe acts on. When there is none, it says so.
-Where a decision would also do, To do has the buttons that open its form.
+Where an owner can decide on this page, To do starts with the buttons that open the forms. The lines for `organization.yml` are folded under
+**Settings that would also do it**: they are for whoever keeps that file.
+
+When a link or an explanation is already signed and in use, its button says **Change the link** or **Change the explanation**. The form opens with what was
+signed, and the confirm step says what the new one replaces.
 
 ## Sign a decision
 
@@ -69,11 +73,26 @@ The table's page then says the new status. Coverage, Map and Decisions show it t
 
 | What the page may say | What it means |
 | --- | --- |
-| The facts changed since you checked them | Nothing was signed. The new facts are shown: read them, then tick and type again |
+| Nothing was signed, because the facts changed | It says what changed, such as "Its status was Broken chain when you checked, and is now Couldn't check." If only the ledger moved, it says that someone signed or withdrew something else in the meantime. Read the new facts, then tick and type again |
 | This check is more than 10 minutes old | Nothing was signed. Check again |
 | This check was already used | A check works once. Nothing more was signed |
 | Another program was writing to the ledger | Nothing was signed. Try again in a moment |
 | We don't know if this was signed | The answer was lost. The app looks in the ledger by itself, and never sends it twice. If it can't look, press Look again |
+
+## Withdraw a decision
+
+In a practice copy only, on a table's page or on Decisions. Press **Withdraw** beside the decision, say why, and press **Continue**. The page shows what is taken back
+and each table it touches, now and after. Tick, type the table's name, and press **Withdraw**. It has the same protection as signing, and the same messages. A
+decision that no table's trail reaches any more asks for the place's name instead.
+
+Whoever signed it, or anyone who may decide for that team today, can withdraw it. Nothing is erased: the ledger gains an entry with the reason, and Decisions
+lists it under Withdrawn.
+
+## Sign again
+
+A decision that needs review, has ended, ends soon or was signed long ago has **Sign again**. It opens the form on the table's page with the old answers. An
+answer that no longer fits is marked, with why: a table that has left the warehouse, a team that is gone, or a last day that must be later. When nothing needs
+to change, press **Continue** and sign the same words again: that says they are still true.
 
 ## A five-minute demo
 
@@ -101,13 +120,27 @@ Part B accepts a gap for now. The table still fails, and that is the point.
 4. **Now and after:** Broken chain stays, with "accepted until" and the date. Tick, type **Staff Uploads**, and press **Sign**.
 5. **See it:** on **Coverage** it still needs attention, and is counted as accepted. On **Decisions** it is in use, with its last day.
 
+Part C takes a decision back. The gap opens again.
+
+1. **Decisions:** find the link for `MART.PRICE_LIST`, under In use. Press **Withdraw**.
+2. **Say why:** type "The pricing job now reads the supplier's file instead", and press **Continue**.
+3. **Now and after:** Price List goes from Declared source, by an owner, to Broken chain. Tick, type **Price List**, and press **Withdraw**.
+4. **See it:** the link is under Withdrawn, with its reason. On **Coverage**, Price List needs attention again.
+
+Part D signs again what no longer fits. **Start a new practice copy first:** Part A already replaced this link.
+
+1. **Decisions:** under Needs review, the link for `dbo.Customer` counts for nothing, because `staging.stg_customers` has left the warehouse. Press **Sign again**.
+2. **The old answers:** the form opens on Customers' page, filled in. "1 answer no longer fits" says which.
+3. **Correct it:** press **Remove** beside `staging.stg_customers`, find `landing.orders`, tick it, and press **Continue**.
+4. **Sign:** tick, type **Customers**, and press **Sign**. Customers and Sales Customers are both Declared source, by an owner.
+
 To start over, press Ctrl+C and start it again: every practice copy is new. For a link in place of Part A, press **Add the missing link** and find `landing.orders`.
 
 ## Decisions
 
 Everything owners signed about a gap, with the ones to look at first: needs review, ends soon, please confirm, in use, couldn't be checked, ended, no longer
-needed and withdrawn. A group with nothing in it isn't shown. Each says a role and a date, and never the signer's name. Withdraw and Sign again can't be used on
-a screen yet, and say so. Withdraw with `sign.py`.
+needed and withdrawn. A group with nothing in it isn't shown. Each says a role and a date, and never the signer's name. **Withdraw** and **Sign again** are beside
+each one that allows them, in a practice copy. On this project they say why they can't be used: withdraw with `sign.py`.
 
 ## When something is wrong
 
@@ -118,8 +151,8 @@ they could repeat something from the file.
 
 - It listens on 127.0.0.1 only. The address is fixed in the code, with no option for it.
 - It refuses a request that names another address or comes from another site.
-- One call writes, and only in a practice copy that this same start of the app made. Anywhere else the app refuses it before looking at it, whatever the browser sends.
-- Signing needs a check that works once, for 10 minutes, for that one decision. Everything is worked out again at Sign, and any difference stops it.
+- Two calls write, one for Sign and one for Withdraw, and only in a practice copy that this same start of the app made. Anywhere else the app refuses them before looking at them, whatever the browser sends.
+- Each needs a check that works once, for 10 minutes, for that one decision. A check made for signing can't withdraw. Everything is worked out again at the last press, and any difference stops it.
 - Its pages load nothing from the internet, and nothing is kept in the browser's cache.
 - It doesn't log what you ask for, and an error never repeats what you typed.
 - An address holds a short code for a table, never its name, so no name lands in the browser's history.
@@ -127,13 +160,13 @@ they could repeat something from the file.
 - It starts only on pages built from the source you have.
 - It loads nothing from the AI side.
 
-Seven safety checks prove these on every run.
+Eight safety checks prove these on every run.
 
-**It can't tell a person from a program.** Another program on this computer, or an AI that controls the browser, could tick, type and press Sign. That is why
+**It can't tell a person from a program.** Another program on this computer, or an AI that controls the browser, could tick, type and press Sign or Withdraw. That is why
 the real project is only read here until there is real sign-in.
 
 ## Colors and accessibility
 
 Every color is in `lineage_draw.PALETTE`, once. After a change there, run `python scripts/build_web.py --generate`. A status always has an icon and its words. Tests check
 every text color's contrast, the keyboard order, a narrow window, 400% zoom, and each state with axe-core. Nobody has done a full check by hand with a screen reader yet, so
-this makes no claim of WCAG AA.
+this makes no claim of WCAG AA. [The checklist for it](web_app_accessibility.md) uses Narrator, which is part of Windows.

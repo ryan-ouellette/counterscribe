@@ -31,8 +31,8 @@ gateway is offline, and it never downloads FEC data. Older runs on the same bran
 | Unit tests | `python -m unittest discover -s tests -t .` | Tests that need a dbt build use stand-in build results (below) |
 | Safety | `python scripts/check_ai_safety.py` | Uses a stand-in model; nothing leaves the runner |
 
-**Browser tests.** `tests/test_web_screens.py` opens the web app in the Chrome that GitHub's Ubuntu machines already have (Edge or Chrome on
-your computer), against a practice copy on the same machine. It downloads no browser. If none is found, the tests fail; they never skip.
+**Browser tests.** `tests/test_web_screens.py`, `test_web_sign_screens.py` and `test_web_withdraw_screens.py` open the web app in the Chrome that GitHub's Ubuntu machines already have (Edge or Chrome on
+your computer), against a practice copy on the same machine. They download no browser. If none is found, the tests fail; they never skip.
 
 **Ledger step.** `--strict-ledger` fails on a broken chain, an invalid entry, or an altered or missing
 snapshot. An item edited since signing, or signed under an older rubric, is only a warning: it shows as a

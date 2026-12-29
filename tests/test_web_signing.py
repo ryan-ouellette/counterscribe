@@ -29,8 +29,8 @@ WORDS = "The nightly job loads new customers here"
 OLD_LINK = "it replaces the link signed on"
 
 
-class Signing(unittest.TestCase):
-    """One practice copy with the examples. Every test starts from the same ledger."""
+class Service(unittest.TestCase):
+    """One practice copy with the examples. Every test starts from the same ledger. The tests of withdrawing use it too."""
 
     @classmethod
     def setUpClass(cls):
@@ -95,6 +95,8 @@ class Signing(unittest.TestCase):
     def table(self, model: str, name: str) -> dict:
         return self.app.json(f"/api/lineage/tables/{self.ids[model, name]}")
 
+
+class Signing(Service):
     # ---- each kind, from the form to every screen
 
     def test_an_explanation_is_checked_signed_and_seen_everywhere(self):
@@ -258,6 +260,7 @@ class Signing(unittest.TestCase):
         self.assertEqual(self.press(self.confirm(self.form())), {"result": "signed"})   # the ledger moved
         answer = self.press(c)
         self.assertEqual((answer["result"], answer["review"]["problems"], len(self.added())), ("changed", [], 1))
+        self.assertEqual(answer["changed"], ["Someone signed something else in the meantime."])
         again = answer["review"]["confirm"]
         self.assertNotEqual(again["token"], c["token"])
         self.assertEqual(self.press(again), {"result": "signed"})
@@ -268,6 +271,7 @@ class Signing(unittest.TestCase):
             put(self.project, "lineage.decisions.exception_max_days", 5)
             answer = self.press(c)
         self.assertEqual((answer["result"], answer["review"]["confirm"]), ("changed", None))
+        self.assertEqual(answer["changed"], ["It can't be signed as it is any more. The reason is below."])
         self.assertEqual([p["field"] for p in answer["review"]["problems"]], ["until"])
         self.nothing_was_written()
 

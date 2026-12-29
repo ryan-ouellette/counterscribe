@@ -2,7 +2,7 @@
 
     import_problems(scripts)         only scripts/web_app/ loads a web framework, and it loads nothing from the AI side
     listen_problems(scripts)         one fixed address, 127.0.0.1, with no option or setting for it
-    write_problems(scripts)          only the calls guard.py names may be sent, and one place in the service signs, through one place in the core
+    write_problems(scripts)          only the calls guard.py names may be sent; one place in the service signs and one withdraws, each through one place in the core
     page_problems(built files)       the built pages load nothing from another address, and run no text as code
     source_problems(web)             the pages' own source gives every name to the browser as text, and links only inside the app
     package_problems(root)           browser packages: exact versions, checksums, one registry, and no package runs code of its own
@@ -77,7 +77,7 @@ PERSONS = {"signing", "ledger", "ledger_store", "snapshots", "identity"}      # 
 
 
 def write_problems(scripts: Path) -> list[str]:
-    problems, routes, signs = [], [], []
+    problems, routes, asked = [], [], {"sign": [], "withdraw": []}
     guard = ast.parse((scripts / APP_DIR / "guard.py").read_text(encoding="utf-8"))
     fixed = {t.id: n.value for n in guard.body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)}
 
@@ -95,19 +95,19 @@ def write_problems(scripts: Path) -> list[str]:
                     routes.append(text(node.args[0]))
                 elif called.startswith("app.") and called not in ("app.get", "app.exception_handler"):
                     problems.append(f"{path.name}:{node.lineno} adds something to the service with {called}")
-                elif called == "lineage_review.sign":
-                    signs.append(path.name)
+                elif called.startswith("lineage_review.") and node.func.attr in asked:
+                    asked[node.func.attr].append(path.name)
             if isinstance(node, (ast.Import, ast.ImportFrom)):
                 named = [a.name for a in node.names] + ([node.module] if isinstance(node, ast.ImportFrom) and node.module else [])
                 problems += [f"{path.name}:{node.lineno} imports {n}" for n in named if n.split(".")[-1] in PERSONS]
     if sorted(routes) != sorted(allowed):
         problems.append(f"the service takes {sorted(routes)}, and guard.py lets {sorted(allowed)} through")
-    if signs != ["session.py"]:
-        problems.append(f"lineage_review.sign is called in {signs}, not once in session.py")
+    problems += [f"lineage_review.{does} is called in {places}, not once in session.py" for does, places in asked.items() if places != ["session.py"]]
     review = ast.parse((scripts / "countersign_core" / "lineage_review.py").read_text(encoding="utf-8"))
-    commits = [f.name for f in review.body if isinstance(f, ast.FunctionDef) for n in ast.walk(f) if isinstance(n, ast.Call) and "commit" in ast.unparse(n.func)]
-    if commits != ["sign"]:
-        problems.append(f"lineage_review.py writes in {commits}, not once in sign")
+    for writes, place in (("commit", "sign"), ("revoke", "withdraw")):
+        found = [f.name for f in review.body if isinstance(f, ast.FunctionDef) for n in ast.walk(f) if isinstance(n, ast.Call) and writes in ast.unparse(n.func)]
+        if found != [place]:
+            problems.append(f"lineage_review.py calls {writes} in {found}, not once in {place}")
     return problems
 
 

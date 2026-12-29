@@ -252,7 +252,7 @@ You said you will only demo what is on a screen, so signing from a screen is par
 The real project has no gap to decide, and made-up decisions must never enter the real ledger. So:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\run_app.ps1 -Practice
+powershell -ExecutionPolicy Bypass -File .\run_web.ps1 -Practice
 ```
 
 This makes a throwaway copy in a new temporary folder, with the Contoso data and an **empty ledger**, and opens the same app on it. Every
@@ -268,7 +268,7 @@ screen has a banner: "Practice copy. Made-up data. Nothing here reaches your rea
 
 ### 7.2 From a failed table to a signed decision
 
-A new **Lineage** screen in the review app uses the same data and drawings as the HTML view.
+New **Lineage** screens in the web app use the same data and drawings as the HTML view.
 
 **Step 1, Coverage:**
 
@@ -348,7 +348,7 @@ Withdrawing as Contoso Owner, Business Owner.
                               [Cancel]   [Withdraw]  (disabled until both are done)
 ```
 
-[Withdraw] is offered to the person who signed, and to anyone who may currently decide for that team.
+**Built in the web app** (`docs/plans/web_app.md`), in a practice copy only. [Withdraw] is offered to the person who signed, and to anyone who may currently decide for that team.
 
 **Step 5, done:** the table's page again, with its new status and mark, and a reminder to commit `governance/signoffs.jsonl` and `governance/signed/`. A
 practice copy leaves the reminder out.
@@ -361,7 +361,7 @@ practice copy leaves the reminder out.
 | Map and table picture | A dotted line labelled "declared by an owner" | The gap box stays, with an "accepted until" tag |
 | Table page | The words, the role and date, and [Withdraw] | The reason, the role, the end date, and [Withdraw] |
 | Status screen | A count | A count, and how many end soon |
-| HTML view | The same marks, no buttons: "To decide, open the review app" | The same |
+| HTML view | The same marks, no buttons: it names the command, because the web app only reads this project | The same |
 
 **Screens show the signer's role and date, not their name.** Lineage never names a person, and the HTML file can be passed around. `sign.py status` and the
 ledger say who. The exception is "Signing as", which shows you your own name.
@@ -470,7 +470,7 @@ Decisions: 3 in use, 1 needs review, 0 end in the next 14 days
 | `settings.py`, both organizations' settings, the template | The `decisions` block |
 | `lineage_graph.py`, `lineage_readers.py`, `lineage_rules.py`, `lineage_usage.py`, `lineage_outside.py` | Take the facts as plain data and use them |
 | `lineage_view.py`, `lineage_draw.py` | The marks |
-| `review_app/lineage.py` (new), `practice.py` (new), `run_app.ps1` | The screen and the practice copy |
+| `web_app/`, `web/`, `lineage_screens.py`, `lineage_review.py`, `practice.py` (new), `run_web.ps1` | The screens, from a form to a signature, and the practice copy (`web_app.md`) |
 
 The lineage code still never reads the ledger. The caller looks the decisions up and passes them in, as it does for signed metric links.
 
@@ -516,7 +516,7 @@ The lineage code still never reads the ledger. The caller looks the decisions up
 | 2 | An exception never changes a status or adds to passed, and ends the day after its last day |
 | 2 | A decision that needs review, or can't be checked, counts for nothing and is always listed |
 | 2 | An accepted risk is never counted as no known risk, and one unaccepted failure keeps an item at risk |
-| 3 | The Sign and Withdraw buttons each write through one function only, after the tick, the typed name and unchanged facts |
+| Web app 4 and 5 | The Sign and Withdraw buttons each write through one function only, after the tick, the typed name and unchanged facts (three checks there) |
 | 3 | A practice copy can't write to the real project, has no remote, is refused inside the repo, and signs only as the made-up signer, whom the real project refuses |
 | 3 | Screens, the HTML view and counts never name a signer, and a person's words can't run as code |
 
@@ -524,7 +524,7 @@ One existing check changes with your yes: it says today that only `metadata` can
 
 **Tests** cover each refusal, each state in section 4 with the fact that causes it, the last day and the day after around midnight, the yearly reminder and
 signing again, who may withdraw, each row of section 8, both
-organizations, and the screens end to end through Streamlit's own test tool. Dates are relative to now. Every ledger is temporary.
+organizations, and the screens end to end in a real browser. Dates are relative to now. Every ledger is temporary.
 
 **Docs:** a new `docs/lineage_decisions.md` for owners, short additions to `docs/lineage.md` and the review app's docs, and the new rule and files in CLAUDE.md.
 
@@ -534,7 +534,7 @@ organizations, and the screens end to end through Streamlit's own test tool. Dat
 | --- | --- | --- |
 | **1** | Ledger format, fingerprints, rules, settings, `sign.py`, tests | Sign and revoke by command, in tests only: no decision affects lineage yet |
 | **2** | Lineage results, coverage, downstream, counts, marks in the HTML view, and the two role checks below | See decisions in the results |
-| **3** | The Lineage screen, signing from it, the practice copy, the Decisions tab | **Demo it** |
+| **3** | Replaced by the five commits of `web_app.md`: the practice copy, the screens, signing, and withdrawing | **Demo it** |
 
 Each commit gets one full pipeline run, with your Snowflake trial block commented out and put back after. `governance/organization.yml` holds your local
 lines, so I stage only the new `decisions` block.

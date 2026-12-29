@@ -29,7 +29,6 @@ from countersign_core.project import Project
 
 PAGES = {"index.html": b"<p>page</p>", "assets/a.js": b"1"}
 CALLS = ("/api/session", "/api/lineage/models", "/api/lineage/map", "/api/lineage/decisions")
-NO_WITHDRAW, NO_SIGN_AGAIN = "Withdrawing on this screen is not built yet.", "Signing again on this screen is not built yet."
 
 
 class Service(unittest.TestCase):
@@ -148,7 +147,7 @@ class Service(unittest.TestCase):
                     self.assertEqual({k: page[k] for k in row}, row)
                     self.assertEqual(page["model"], model)
                     self.assertTrue(page["picture"] or page["unread"])
-                    self.assertEqual([a["name"] for a in page["actions"]], ["Add the missing link", "Explain how it's loaded", "Accept as an exception"])
+                    self.assertEqual([a["kind"] for a in page["actions"]], list(ld.KINDS))
 
     def ready(self, model: str, name: str) -> list[bool]:
         return [a["ready"] for a in self.table(model, name)["actions"]]
@@ -165,14 +164,39 @@ class Service(unittest.TestCase):
                 self.assertEqual((bool(a["places"]), not a["why_not"]), (a["ready"], a["ready"]))
 
     def test_a_table_that_couldn_t_be_checked_says_why_it_can_t_be_accepted_and_what_to_do(self):
-        for name in ("Old Promotions", "Postcodes"):
-            page = self.table("Contoso Stores", name)
+        for name, page in (("Old Promotions", self.table("Contoso Stores", "Old Promotions")), ("Postcodes", self.real("Contoso Stores", "Postcodes"))):
             self.assertIn("nobody can say what would be accepted", page["cant_accept"])
             self.assertIn("To do says how", page["cant_accept"])
             self.assertIn("lineage.declared_sources", page["todo"][0]["text"])
-        self.assertEqual(self.table("Contoso Stores", "Postcodes")["todo"][1], {"text": lineage_screens.OR_DECIDE, "open": [ld.LOAD]})   # the core lets it be explained
+            self.assertEqual(page["in_settings"], [])
+        page = self.table("Contoso Stores", "Postcodes")                                                     # and the core lets this one be explained
+        self.assertEqual((page["todo"][0], len(page["in_settings"])), ({"text": lineage_screens.DECIDE, "open": [ld.LOAD]}, 1))
         self.assertEqual(len(self.table("Contoso Stores", "Old Promotions")["todo"]), 1)                      # and not this one
         self.assertEqual(self.table("Contoso Stores", "Staff Uploads")["cant_accept"], "")
+
+    def real(self, model: str, name: str) -> dict:
+        """The same table when it is only read, where To do is as every other list of it."""
+        with serving(self.copy.project, pages=PAGES) as app:
+            return self.table(model, name, app)
+
+    def test_to_do_starts_with_what_can_be_done_here_and_folds_the_settings(self):
+        page, real = self.table("Contoso Sales", "Customers"), self.real("Contoso Sales", "Customers")
+        self.assertEqual(page["todo"][0], {"text": lineage_screens.DECIDE, "open": list(ld.KINDS)})
+        self.assertNotIn("organization.yml", json.dumps(page["todo"]))
+        self.assertTrue(page["in_settings"])
+        self.assertTrue(all("lineage." in c for c in page["in_settings"]))
+        here = {c["text"] for c in page["todo"][1:]} | set(page["in_settings"])                             # nothing is lost, and nothing is new
+        self.assertEqual(here, {c["text"] for c in real["todo"] if lineage_rules.SEE not in c["text"]})
+        self.assertEqual(real["in_settings"], [])
+
+    def test_a_link_or_an_explanation_in_use_is_changed_not_added(self):
+        names = lambda page: [a["name"] for a in page["actions"]]
+        plain, change = list(lineage_screens.ACTIONS.values()), lineage_screens.CHANGES
+        self.assertEqual(names(self.table("Contoso Stores", "Price List")), [change[ld.LINK], *plain[1:]])
+        self.assertEqual(names(self.table("Contoso Stores", "Footfall")), [plain[0], change[ld.LOAD], plain[2]])
+        self.assertEqual(names(self.table("Contoso Sales", "Customers")), plain)                             # its link counts for nothing
+        page = self.table("Contoso Stores", "Price List")
+        self.assertEqual([a["old"] for a in page["actions"]], [page["signed"][0]["id"], "", ""])
 
     def test_a_table_with_no_step_says_so_and_sends_nobody_to_to_do(self):
         page = self.table("Marketing Sandbox / Marketing Model", "(the whole model)")
@@ -259,7 +283,7 @@ class Service(unittest.TestCase):
         self.assertEqual([(g["name"], len(g["items"])) for g in answer["groups"]], [("Needs review", 1), ("In use", 3)])
         self.assertEqual(answer["decisions"], 4)
         stale, = answer["groups"][0]["items"]
-        self.assertEqual((stale["again"], stale["withdraw"]), ([NO_SIGN_AGAIN], [NO_WITHDRAW]))
+        self.assertEqual((stale["again"], stale["withdraw"], stale["here"]), ([], [], True))
         self.assertEqual([t["name"] for t in stale["tables"]], ["Customers", "Sales Customers"])
         for one in answer["groups"][1]["items"]:
             self.assertIsNone(one["again"])
@@ -557,11 +581,12 @@ class Rules(unittest.TestCase):
         self.finds(rule, main, '@app.post("/api/lineage/reviews")', '@app.post("/api/lineage/other")', "lets .* through")
         self.finds(rule, main, '@app.get("/api/session")', '@app.put("/api/session")', "app.put")
         self.finds(rule, main, '@app.get("/api/session")', '@app.api_route("/api/session", methods=["POST"])', "app.api_route")
-        self.finds(rule, "scripts/web_app/guard.py", 'reviews/look", SIGN)', 'reviews/look", SIGN, "/api/other")', "lets .* through")
+        self.finds(rule, "scripts/web_app/guard.py", 'reviews/look", SIGN, WITHDRAW)', 'reviews/look", SIGN, WITHDRAW, "/api/other")', "lets .* through")
         self.finds(rule, session, "import threading", "import threading\nfrom countersign_core import signing", "imports signing")
-        self.finds(rule, session, "        self._practice_only()\n", "        self._practice_only()\n        lineage_review.sign(self.project, None)\n", "not once in session.py")
-        self.finds(rule, "scripts/countersign_core/lineage_review.py", "def was_signed(project: Project, seen: Checked) -> bool:",
-                   "def was_signed(project: Project, seen: Checked) -> bool:\n    signing.commit(seen.plan)", "not once in sign")
+        for does, core, place in (("sign", "signing.commit(seen.plan)", "sign"), ("withdraw", "signing.revoke(project, '', '', '')", "withdraw")):
+            self.finds(rule, session, "        self._practice_only()\n", f"        self._practice_only()\n        lineage_review.{does}(self.project, None)\n", "not once in session.py")
+            self.finds(rule, "scripts/countersign_core/lineage_review.py", "def was_written(project: Project, seen: Checked) -> bool:",
+                       f"def was_written(project: Project, seen: Checked) -> bool:\n    {core}", f"not once in {place}")
 
     def test_a_web_framework_elsewhere_and_the_ai_side_here_are_found(self):
         (self.root / "scripts" / "other.py").write_text("from fastapi import FastAPI\nimport uvicorn\n", encoding="utf-8")

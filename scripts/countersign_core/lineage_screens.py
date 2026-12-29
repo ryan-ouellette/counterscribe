@@ -6,7 +6,8 @@
     a_table(view, id)            one table: its picture, why, what uses it, what to do and what was decided
     decisions(view, ...)         every signed decision, in groups, the ones to look at first
     sources(tables, note)        the tables to pick from for a link
-    confirm(checked, ...)        a filled-in form: its problems, each beside its field, or what is about to be signed, now and after
+    confirm(checked, ...)        a filled-in form: its problems, each beside its field, or what is about to be signed or withdrawn, now and after
+    again(signed, ...)           a signed decision as a filled-in form, with the answers that no longer fit
     who(project)                 who is signing on this computer (name and role), or why nobody can: the top of every screen
 
 Every answer is made from a lineage view (lineage_view.build), so a screen says what the lineage page and scan_lineage.py say. Lists have
@@ -26,10 +27,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from .identity import acting
-from .lineage_decision import (CANT_CHECK, ENDED, EXCEPTION, IN_USE, LINK, LOAD, NEEDS_REVIEW, NOT_NEEDED, WITHDRAWN, WORDS, Fact, Facts, day_words)
+from .lineage_decision import (CANT_CHECK, ENDED, EXCEPTION, IN_USE, LINK, LOAD, NEEDS_REVIEW, NOT_NEEDED, WITHDRAWN, WORDS, Fact, Facts, about, day_words)
 from .lineage_graph import NO_SOURCE, STATUSES
 from .lineage_scene import Group, Icon, Line, Rect, Scene, Words, clean, columns, picture_scene
-from .lineage_rules import SEE
+from .lineage_rules import SEE, in_settings
 from .lineage_steps import beside, steps
 from .lineage_view import Box, ModelView, Picture, TableView, View, plural, seen_words
 from .product import NAME as PRODUCT
@@ -42,9 +43,8 @@ ALL, ATTENTION, ACCEPTED = "all", "attention", "accepted"
 FILTERS = (ALL, ATTENTION, *STATUSES, ACCEPTED)
 MOST = 200                                               # tables in one answer; the rest is asked for with next
 ACTIONS = {LINK: "Add the missing link", LOAD: "Explain how it's loaded", EXCEPTION: "Accept as an exception"}
-NO_WITHDRAW = "Withdrawing on this screen is not built yet."
-NO_SIGN_AGAIN = "Signing again on this screen is not built yet."
-OR_DECIDE = "Or decide, on this page:"
+CHANGES = {LINK: "Change the link", LOAD: "Change the explanation"}      # the same action, where one is signed and in use already
+DECIDE = "Decide, on this page:"
 CANT_ACCEPT = "This can't be accepted, because nobody can say what would be accepted."
 FIRST_CHECK = " First make it possible to check: To do says how."
 NO_STEP = f"There is no step for this one: {PRODUCT} has no way to read further here. It stays \"Couldn't check\", which never counts as passed."
@@ -254,6 +254,7 @@ class Asked:
     withdraw: list[str]
     again: list[str] | None
     tables: list[str]                                    # the nodes of the tables it is about today
+    here: bool = False                                   # whether what has no reason against it can be done on this screen
 
 
 @dataclass(frozen=True)
@@ -265,10 +266,19 @@ class Offered:
     last_day: str                                        # to this one
 
 
-def _todo(cards: list[str], ready: list[str]) -> list[dict[str, Any]]:
-    """A card that says to look up how to decide opens the forms on this page instead, when there are any to open."""
-    out = [{"text": OR_DECIDE, "open": ready} if ready and SEE in c else {"text": c, "open": []} for c in cards]
-    return [c for i, c in enumerate(out) if c not in out[:i]]
+def _todo(cards: list[str], ready: list[str]) -> tuple[list[dict[str, Any]], list[str]]:
+    """(the cards, the ones only a change of settings does). When a decision can be made on this page it comes first, in the place of the card that
+    says to look up how, and an owner doesn't meet settings before it. Otherwise the cards stay as every other list of them is."""
+    if not ready or not any(SEE in c for c in cards):
+        return [{"text": c, "open": []} for c in cards], []
+    others = [c for c in cards if SEE not in c]
+    return [{"text": DECIDE, "open": ready}, *({"text": c, "open": []} for c in others if not in_settings(c))], [c for c in others if in_settings(c)]
+
+
+def _change(row: Any, kind: str, places: list[tuple[str, str]]) -> list[Fact]:
+    """The decisions this action would replace: when every place it could be about has one of this kind that counts."""
+    signed = {about(f.item): f for f in row.decisions if f.kind == kind and f.counts}
+    return [signed[key] for key, _ in places] if places and all(key in signed for key, _ in places) else []
 
 
 def a_table(view: View, which: str, nobody: str, actions: list[tuple[str, list[str], list[tuple[str, str]]]], asked: Callable[[Fact], Asked],
@@ -280,16 +290,20 @@ def a_table(view: View, which: str, nobody: str, actions: list[tuple[str, list[s
     unchecked = r.status == "not checked"
     first = steps(r, explain) if unchecked else []
     ready = [kind for kind, why, places in actions if offered is not None and places and not why]
+    todo, settings = _todo([*(first or [NO_STEP]), *beside(r)] if unchecked else r.todo, ready)
+    change = {kind: _change(r, kind, places) if kind in CHANGES else [] for kind, _, places in actions}
     return plain({
         **table(m, t), "model": m.name, "model_id": model_id(m), "scanned": m.scanned,
         "picture": _picture(t.picture, pages, which) if t.picture else None, "unread": "" if t.picture else t.detail,
         "why": [*r.reasons, *r.notes], "sources": r.sources, "remarks": r.remarks, "matters": t.why, "uses": _uses(m, t) if r.key else [],
-        "todo": _todo([*(first or [NO_STEP]), *beside(r)] if unchecked else r.todo, ready), "in_settings": r.in_settings,
+        "todo": todo, "in_settings": [*r.in_settings, *settings],
         "built": [{"name": name, "maybe": t.maybe.get(name, ""), "answers": [{"question": q, "answer": a, "why": w} for q, a, w in answers]} for name, answers in t.asked],
         "signed": [_decision(view, f, asked(f)) for f in r.decisions],
         "nobody": nobody, "cant_accept": CANT_ACCEPT + (FIRST_CHECK if first else "") if unchecked else "",
         "form": {**vars(offered), "first_day": Exact(offered.first_day), "last_day": Exact(offered.last_day)} if offered is not None else None,
-        "actions": [{"kind": kind, "name": ACTIONS[kind], "why_not": why, "ready": kind in ready,
+        # old: the decision whose answers the form starts with, when there is just one to change
+        "actions": [{"kind": kind, "name": CHANGES[kind] if change[kind] else ACTIONS[kind], "why_not": why, "ready": kind in ready,
+                     "old": decision_id(change[kind][0].item) if kind in ready and len(change[kind]) == 1 else "",
                      "places": [{"id": place_id(key), "name": name} for key, name in places] if kind in ready else []} for kind, why, places in actions]})
 
 
@@ -299,14 +313,33 @@ def sources(tables: list[tuple[str, str]], note: str) -> dict[str, Any]:
     return plain({**_listed([{"id": place_id(key), "name": name} for key, name in tables[:MOST]], 0, MOST), "total": len(tables), "note": note})
 
 
-def confirm(found: Checked, name: str, token: str, minutes: int) -> dict[str, Any]:
-    """name: the table's name as the page shows it, which the person types. token: empty when it can't be signed."""
+def decision_id(item: str) -> str:
+    return short_id("decision", item)
+
+
+def again(signed: Fact, place: str, answers: dict[str, str], sources: Iterable[tuple[str, str]], wrong: Iterable[tuple[str, str]]) -> dict[str, Any]:
+    """What was signed, as the form it came from. place: the node or table it is about. answers: words, source_kind, team and until. sources: the
+    node and name of each table a link names. wrong: beside which field, and why that answer no longer fits."""
+    return plain({"id": decision_id(signed.item), "kind": signed.kind, "place": place_id(place), "sources": [{"id": place_id(key), "name": name} for key, name in sources],
+                  **{field: Exact(answers[field]) for field in ("words", "source_kind", "team", "until")},
+                  "signed_on": day_words(signed.signed_on), "remarks": signed.remarks(), "wrong": [{"field": about_, "words": words} for about_, words in wrong]})
+
+
+def _around(line: str, said: list[str]) -> str:
+    """A line with its dates as people read them, except inside the words a person typed."""
+    parts = re.split("(" + "|".join(re.escape(s) for s in said) + ")", line) if said else [line]
+    return Exact("".join(p if p in said else with_days(p) for p in parts))
+
+
+def confirm(found: Checked, name: str, token: str, minutes: int, names: str = "table") -> dict[str, Any]:
+    """name: the name as the page shows it, which the person types. names: what it is the name of. token: empty when it can't be done."""
     if found.problems:
         return plain({"problems": [{"field": about, "words": words} for about, words in found.problems], "confirm": None})
-    ready, (_, who_name, role), words = found.plan.ready, found.signer, found.wish.words
-    signs = [Exact(words.join(with_days(part) for part in line.split(words))) for line in ready.signs]
+    ready, (_, who_name, role) = found.ready, found.signer
+    typed = sorted({w for w in (found.wish.words, ready.said if found.withdraws else "") if w}, key=len, reverse=True)
+    signs = [_around(line, typed) for line in ready.signs]
     return plain({"problems": [], "confirm": {
-        "token": token, "name": name, "minutes": minutes, "kind": WORDS[ready.item.kind], "signs": signs, "notes": ready.notes,
+        "token": token, "name": name, "names": names, "minutes": minutes, "kind": WORDS[found.kind], "signs": signs, "notes": ready.notes,
         "signer": {"name": who_name, "role": role},
         "changes": [{"table": c.table, **{when: dict(zip(("status", "mark"), said)) for when, said in (("now", c.now), ("after", c.after))}}
                     for c in found.changes]}})
@@ -318,11 +351,11 @@ def _decision(view: View, f: Fact, asked: Asked) -> dict[str, Any]:
     """One signed decision: what was said, by which role and when, whether it counts, and what may be done. Never who signed."""
     kind = WORDS[f.kind]
     rows = {t.row.key: (m, t) for m in view.models for t in m.tables if t.row.key}
-    return {"id": short_id("decision", f.item), "kind": kind[0].upper() + kind[1:], "about": f.label, "filled_from": list(f.sources), "words": Exact(f.words),
+    return {"id": decision_id(f.item), "kind": kind[0].upper() + kind[1:], "about": f.label, "filled_from": list(f.sources), "words": Exact(f.words),
             "source_kind": f.source_kind, "team": f.team, "state": f.state, "counts": f.counts, "role": f.signer_role, "signed_on": day_words(f.signed_on),
             "until": day_words(f.expires_on) if f.expires_on else "", "times": f.times, "remarks": f.remarks(),
             "tables": [{"id": table_id(m.scanned, t.row), "name": t.row.table, "model": m.name} for m, t in (rows[k] for k in asked.tables if k in rows)],
-            "withdraw": None if f.state == WITHDRAWN else asked.withdraw, "again": asked.again}
+            "withdraw": None if f.state == WITHDRAWN else asked.withdraw, "again": asked.again, "here": asked.here}
 
 
 # heading, what it means, and which decisions. One to confirm still counts, so it is also in use

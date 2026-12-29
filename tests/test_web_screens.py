@@ -474,7 +474,7 @@ class Screens(Browser):
                 self.open_table(page, model, name)
                 expect(page.locator("main")).to_contain_text(said)
                 self.accessible(page)
-                self.assertEqual(page.locator("button:not([aria-disabled])").filter(has_text=re.compile("Withdraw|Sign")).count(), 0)
+                expect(page.locator("button:not([aria-disabled])").filter(has_text=re.compile("Withdraw|Sign"))).to_have_count(1 if name == "Supplier Scorecard" else 0)
                 self.go(page, "Coverage")
                 page.get_by_role("table").wait_for()
 
@@ -535,9 +535,9 @@ class Screens(Browser):
         expect(page.get_by_role("heading", level=2)).to_have_text(["Needs review (1)", "In use (3)"])
         expect(page.locator("nav")).to_contain_text("Decisions (4)")
         expect(page.get_by_text("What owners signed about a gap. The ones that need a look come first. Signers' names are never shown.")).to_be_visible()
-        for button in page.get_by_role("button", name=re.compile("Withdraw|Sign again")).all():
-            expect(button).to_have_attribute("aria-disabled", "true")
-            expect(button).to_have_accessible_description(re.compile(r"^(Withdrawing|Signing again) on this screen is not built yet\.$"))
+        expect(page.get_by_role("button", name=re.compile("^Withdraw the (link|explanation|exception) for "))).to_have_count(4)
+        expect(page.get_by_role("button", name=re.compile("^Sign again the link for "))).to_have_count(1)
+        expect(page.locator("main [aria-disabled]")).to_have_count(0)
         self.assertNotIn("Contoso Owner", page.locator("main").inner_text())
         self.accessible(page)
         page.get_by_role("link", name="Open Price List").click()

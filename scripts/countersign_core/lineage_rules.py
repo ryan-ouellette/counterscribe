@@ -281,7 +281,12 @@ def _decision_cards(row: Row) -> list[str]:
 
 
 FOR_GOOD = "To close the gap for good: "
-_IN_SETTINGS = ("lineage.declared_sources", "lineage.warehouses", "model_source.folders")
+_IN_SETTINGS = ("lineage.declared_sources", "lineage.warehouses", "model_source.folders", "governance/organization.yml")
+
+
+def in_settings(card: str) -> bool:
+    """Whether a card asks for a change in the settings file, which is for whoever keeps it, not for an owner on a screen."""
+    return any(s in card for s in _IN_SETTINGS)
 
 
 def _accepted_cards(row: Row) -> None:
@@ -296,7 +301,7 @@ def _accepted_cards(row: Row) -> None:
                "model": f"let {PRODUCT} read the other model"}.get(r.end.gap, f"its owner signs how {name} is loaded")
         if r.end.state in (BROKEN_END, UNKNOWN_END):
             out.append(FOR_GOOD + how)
-    row.in_settings = [c for c in row.todo if any(s in c for s in _IN_SETTINGS)]
+    row.in_settings = [c for c in row.todo if in_settings(c)]
     row.todo = list(dict.fromkeys(out + [c for c in row.todo if c.startswith("Set an owner")]))
 
 
