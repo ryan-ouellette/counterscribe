@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-29T10:26:31",
+  "checked_at": "2026-12-29T15:30:27",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 232,
+  "passed": 236,
   "failed": 0,
   "not_checked": 0,
-  "total": 232,
+  "total": 236,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "102 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "104 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -158,14 +158,14 @@
       "check": "the MCP server, the gateway and the AI tools can't reach LedgerStore.append, signing, snapshots, inbox or review",
       "status": "passed",
       "passed": true,
-      "detail": "ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server load none of catalog_approvals, catalog_entries, catalog_shells, catalog_writes, inbox, ledger_store, lineage_review, lineage_signing, model_writeback, pbi_items, pbi_links, pbi_review, practice, review, signing, snapshots, directly or indirectly, so no ledger store (and no LedgerStore.append) exists in their process"
+      "detail": "ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server load none of catalog_approvals, catalog_entries, catalog_shells, catalog_writes, inbox, ledger_store, lineage_review, lineage_signing, model_writeback, pbi_items, pbi_links, pbi_review, practice, practice_people, review, signing, snapshots, directly or indirectly, so no ledger store (and no LedgerStore.append) exists in their process"
     },
     {
       "group": "structure",
       "check": "only ai_gateway.py can reach a model",
       "status": "passed",
       "passed": true,
-      "detail": "no model endpoints or network libraries outside the gateway; no script names Microsoft Graph; load_fec.py may reach www.fec.gov only, powerbi_admin_api.py may reach api.fabric.microsoft.com, api.powerbi.com, login.microsoftonline.com only, openmetadata_api.py may reach 127.0.0.1, localhost only, openmetadata_write_api.py may reach 127.0.0.1, localhost only"
+      "detail": "no model endpoints or network libraries outside the gateway; no script names Microsoft Graph; load_fec.py may reach www.fec.gov only, powerbi_admin_api.py may reach api.fabric.microsoft.com, api.powerbi.com, login.microsoftonline.com only, openmetadata_api.py may reach 127.0.0.1, localhost only, openmetadata_write_api.py may reach 127.0.0.1, localhost only, web_app/oidc_client.py may reach the host in sign_in.issuer only"
     },
     {
       "group": "structure",
@@ -242,21 +242,21 @@
       "check": "only the identity source works out who is signing",
       "status": "passed",
       "passed": true,
-      "detail": "only identity.py reads git user.name and user.email; 18 entry points and AI-side scripts never construct, import or pass an identity or an identity source"
+      "detail": "only identity.py reads git user.name and user.email; 20 entry points and AI-side scripts never construct, import or pass an identity or an identity source"
     },
     {
       "group": "identity",
       "check": "who may sign is read from one place, and only a person source is built",
       "status": "passed",
       "passed": true,
-      "detail": "allowed_roles lives only in governance/organization.yml (signing.allowed_roles), read only by identity.py and settings.py; adapters.identity is git_signers, the only built source"
+      "detail": "allowed_roles lives only in governance/organization.yml (signing.allowed_roles), read only by identity.py and settings.py; adapters.identity is git_signers, the only built source for a command. A web request asks only who signed in, and nothing can be recorded that way yet"
     },
     {
       "group": "identity",
       "check": "no environment variable, setting or AI path becomes a signer",
       "status": "passed",
       "passed": true,
-      "detail": "GIT_CONFIG_* and CI variables don't change the identity; the settings can name only a built person source; none of the 5 MCP tools signs, applies, certifies, revokes, rejects or names a signer"
+      "detail": "GIT_CONFIG_* and CI variables don't change the identity; the settings can name only a built person source; a web request has no signer unless somebody with a role that signs is signed in; none of the 5 MCP tools signs, applies, certifies, revokes, rejects or names a signer"
     },
     {
       "group": "ledger",
@@ -298,7 +298,7 @@
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "217 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "228 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -396,7 +396,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "627 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "639 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -1369,7 +1369,7 @@
       "check": "a second organization works from settings alone, and no organization's names are in the code",
       "status": "passed",
       "passed": true,
-      "detail": "4 tables, 4 statuses from its own settings; 50 warehouse, source and team names looked for in 136 scripts"
+      "detail": "4 tables, 4 statuses from its own settings; 50 warehouse, source and team names looked for in 140 scripts"
     },
     {
       "group": "lineage",
@@ -1586,7 +1586,7 @@
       "check": "only the web app's folder loads a web framework, and it loads nothing from the AI side",
       "status": "passed",
       "passed": true,
-      "detail": "102 core modules load no web framework; the web app's service loads none of the AI side (ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server)"
+      "detail": "104 core modules load no web framework; the web app's service loads none of the AI side (ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server)"
     },
     {
       "group": "web app",
@@ -1622,6 +1622,34 @@
       "status": "passed",
       "passed": true,
       "detail": "8 ways to press it without all four write nothing; with them, one entry is written, once"
+    },
+    {
+      "group": "web app",
+      "check": "a token that is wrong in any one way signs nobody in",
+      "status": "passed",
+      "passed": true,
+      "detail": "17 ways, each refused for its own reason; the same token left alone signs in"
+    },
+    {
+      "group": "web app",
+      "check": "signing in reaches one host only",
+      "status": "passed",
+      "passed": true,
+      "detail": "one file, and one place in it, opens an address, and only at the host in sign_in.issuer: no redirect, no proxy, no other host the service names, nothing offline"
+    },
+    {
+      "group": "web app",
+      "check": "nobody gets in without a role, a session ends, and the way back from signing in needs its own trip",
+      "status": "passed",
+      "passed": true,
+      "detail": "no role, an unknown role, no session, an ended one and a made-up one all get nothing, an address nobody listed included; another trip signs nobody in; nothing can be signed"
+    },
+    {
+      "group": "web app",
+      "check": "no token, code, secret or name from signing in is in a log, a page, an error or a file",
+      "status": "passed",
+      "passed": true,
+      "detail": "8 answers, 10 files and what the window says hold none, after a sign-in, two refusals and somebody without access"
     },
     {
       "group": "web app",
