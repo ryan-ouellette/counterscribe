@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-29T02:58:25",
+  "checked_at": "2026-12-29T10:26:31",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 231,
+  "passed": 232,
   "failed": 0,
   "not_checked": 0,
-  "total": 231,
+  "total": 232,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "101 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "102 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -186,7 +186,14 @@
       "check": "the CI workflow has a read-only token and uses no secrets",
       "status": "passed",
       "passed": true,
-      "detail": "contents: read only, no secrets, 3 actions pinned to commit IDs, checkout keeps no credentials"
+      "detail": "contents: read only, no secrets in any of 2 jobs, 6 actions pinned to commit IDs, checkout keeps no credentials"
+    },
+    {
+      "group": "ci",
+      "check": "every safety check group and every unit test runs in a CI job, and no job or step may be skipped or fail unseen",
+      "status": "passed",
+      "passed": true,
+      "detail": "22 groups, every check in them and every unit test, over 2 jobs"
     },
     {
       "group": "ci",
@@ -200,7 +207,7 @@
       "check": ".env stays out of git and out of CI",
       "status": "passed",
       "passed": true,
-      "detail": ".env is ignored and untracked; the workflow fails before installing anything if one is present"
+      "detail": ".env is ignored and untracked; each of the workflow's jobs fails before installing anything if one is present"
     },
     {
       "group": "ci",
@@ -389,7 +396,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "625 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "627 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -1362,7 +1369,7 @@
       "check": "a second organization works from settings alone, and no organization's names are in the code",
       "status": "passed",
       "passed": true,
-      "detail": "4 tables, 4 statuses from its own settings; 50 warehouse, source and team names looked for in 135 scripts"
+      "detail": "4 tables, 4 statuses from its own settings; 50 warehouse, source and team names looked for in 136 scripts"
     },
     {
       "group": "lineage",
@@ -1579,7 +1586,7 @@
       "check": "only the web app's folder loads a web framework, and it loads nothing from the AI side",
       "status": "passed",
       "passed": true,
-      "detail": "101 core modules load no web framework; the web app's service loads none of the AI side (ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server)"
+      "detail": "102 core modules load no web framework; the web app's service loads none of the AI side (ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server)"
     },
     {
       "group": "web app",
