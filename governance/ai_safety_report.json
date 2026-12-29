@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-28T20:55:21",
+  "checked_at": "2026-12-29T02:58:25",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 230,
+  "passed": 231,
   "failed": 0,
   "not_checked": 0,
-  "total": 230,
+  "total": 231,
   "results": [
     {
       "group": "leaks",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "619 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "625 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -1600,14 +1600,21 @@
       "check": "only the named calls can be sent, and they are refused unless this process made the practice copy",
       "status": "passed",
       "passed": true,
-      "detail": "3 calls can be sent and one of them writes, through one place in the core; without this process's own practice copy the guard and the service each refuse all of them"
+      "detail": "4 calls can be sent and two of them write, each through one place in the core; without this process's own practice copy the guard and the service each refuse all of them"
     },
     {
       "group": "web app",
       "check": "Sign needs the tick, the typed name, an unused check and unchanged facts",
       "status": "passed",
       "passed": true,
-      "detail": "8 ways to press Sign without all four write nothing; with them, one entry is written, once"
+      "detail": "8 ways to press it without all four write nothing; with them, one entry is written, once"
+    },
+    {
+      "group": "web app",
+      "check": "Withdraw needs the tick, the typed name, an unused check and unchanged facts",
+      "status": "passed",
+      "passed": true,
+      "detail": "8 ways to press it without all four write nothing; with them, one entry is written, once"
     },
     {
       "group": "web app",
