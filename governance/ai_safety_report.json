@@ -1,5 +1,5 @@
 {
-  "checked_at": "2026-12-27T22:42:35",
+  "checked_at": "2026-12-28T20:55:21",
   "policy_sha256": "6b3e75fe035a4aeb",
   "passed": 230,
   "failed": 0,
@@ -1411,7 +1411,7 @@
       "check": "a user's own stage or database, a user's name and a stage's path are never shown, saved or hashed",
       "status": "passed",
       "passed": true,
-      "detail": "3 forms of the writes SQL mask a user's stage as source and as target, and 3 of the loads SQL; a load from an unknown form is never Traced; 7 tables from users' stages, a user's database and folders named after a person: nothing shown or saved, and two accounts that differ only in the people give the same bytes"
+      "detail": "3 forms of the writes SQL mask a user's stage as source and as target, and 3 of the loads SQL; a load from an unknown form is never Traced; a storage address never leaves Snowflake and is never a good source by itself; 7 tables from users' stages, a user's database and folders named after a person: nothing shown or saved, and two accounts that differ only in the people give the same bytes"
     },
     {
       "group": "lineage",

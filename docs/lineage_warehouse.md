@@ -57,6 +57,7 @@ in full and still couldn't say what the view reads.
 | loaded from a named stage, and only its ID is recorded (Snowflake's history of loads never gives the name) | **traced**, as "a named stage (its name isn't recorded)". When the history of writes names the stage, that name is shown and the stage counts once |
 | loaded from a place written in a form Counterscribe doesn't know | couldn't check |
 | loaded from a user's own stage, or from a user's own database | **broken chain**: a personal location. The person is never named |
+| written from a storage address, by the history of writes | by the same rules as a load's path: a user's own stage is a **broken chain**, a named stage's ID is **traced**, and anything else is couldn't check. An address is never good because it is one |
 | loaded from the table's own stage | couldn't check, unless the stage is declared |
 | in a database shared from another account | a **declared source** when settings declare it, otherwise couldn't check. Never traced |
 | written, and nothing says from where | **broken chain**: "it was written 14 times, and nothing says from where" |
@@ -107,6 +108,8 @@ Stores cloud (Snowflake, made up, as of 2026-12-20 09:00 UTC, history from 2026-
   Not checked 1
 ```
 
+- **"Not checked" says why** when it is the history that can't answer, as in "Not checked 2 (2 held back by history lines that name no table)".
+
 - **Start with "Used by Power BI".** Those tables are named first. "At least" means that a model or the Service scan couldn't be read, so there may be more.
 - **For SQL Server** the block also says how many procedures were read, so a partial read is visible beside the possible builders.
 - **On SQL Server, expect a long "nothing recorded".** It never records what fills a table. Load records and declared sources shorten the list.
@@ -128,7 +131,9 @@ pass it on without naming a table, a database or a system.
 - a view reads something without its schema, or something the warehouse couldn't find
 - a view reads another database or a linked server that no warehouse in settings matches
 - a table is filled by a function, a procedure or a kind of object Counterscribe doesn't know
-- the history has lines that name no table, and nothing is recorded for this one
+- the history has a line that names no table and could be about this one, for which nothing is recorded. A line can't be about a table when
+  the kind or the part of a name it gives doesn't fit, or when its last write is more than 2 days before the table was made. A write to a
+  stage or a storage address fills no table, so it holds nothing back
 
 A table that dbt or a load record already explains doesn't need the read.
 
@@ -259,7 +264,8 @@ This too is for a login of Counterscribe's own. An export doesn't need it, and c
 
 **Why views and not Snowflake's own roles:** `GOVERNANCE_VIEWER` would be fewer steps, but it also opens every query's text and every user's
 name. With the views, that text is out of reach and not only unasked for. The views also hide the name in a user's own stage,
-whether data was read from it or written to it.
+whether data was read from it or written to it. When a write gives a storage address in place of a name, the address stays in Snowflake too: the
+kind is given as `Address`, and of a source only "a user's own stage" or a named stage's ID.
 `through: account_usage` asks the system views directly, with the same columns.
 
 This script comes from Snowflake's documentation and hasn't been tried on a real account yet.

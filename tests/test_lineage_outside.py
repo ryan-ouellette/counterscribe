@@ -70,6 +70,20 @@ class Lines(Base):
         self.assertIn("history from 2026-03-03 to 2026-05-31 21:00 UTC", one.title())
         self.assertEqual(one.procedures, "")
 
+    def test_not_checked_says_why_the_history_cant_answer(self):
+        answers = fw.account(["dbo.T", "dbo.U", "dbo.OLD"], writes=[("dbo.X", "dbo.S")], others=[("dbo.E", "EXTERNAL TABLE")],
+                             dates={"dbo.OLD": (fw.BEFORE, fw.BEFORE)})
+        for name, kind, line in (("dbo.T", "Table", "Not checked 3 (1 held back by history lines that name no table, 1 made or last changed before "
+                                                    "the history)"),
+                                 (None, "Address", "Not checked 2 (1 made or last changed before the history)")):
+            answers["writes"]["rows"][0][:2] = [name, kind]
+            one = self.snow(answers)
+            self.assertEqual(one.unchecked_line(), line)
+            code, said = command(self.project, "--counts")
+            self.assertEqual(code, 0)
+            self.assertIn(f"  {line}\n", said)
+            self.assertNotIn("dbo", said)
+
     def test_a_view_in_a_share_is_the_shares(self):
         self.assertEqual(self.kinds(self.snow(fw.account(views={"SHARED.dbo.V": ["SHARED.dbo.X"]}))), {lo.FROM_SHARE: 1})
 

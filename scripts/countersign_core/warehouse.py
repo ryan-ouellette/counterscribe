@@ -38,6 +38,8 @@ READER_NAMES = {"sqlserver": "SQL Server", "snowflake": "Snowflake"}
 PARTS = {"sqlserver": (OBJECTS, DEPENDENCIES, SYNONYMS, BUILDERS), "snowflake": (OBJECTS, DATABASES, DEPENDENCIES, WRITES, LOADS)}
 SHARE, OWN, PERSONAL_DATABASE = "share", "own", "personal"       # where a Snowflake database comes from
 HISTORY_LAG = dt.timedelta(hours=3)                  # how late Snowflake's history can be
+OLDER = "made or last changed before the history"
+LONG_QUERY = dt.timedelta(days=2)                    # a query starts before the table it makes, and may run this long
 LOAD_LAG = dt.timedelta(days=2)                      # and a load of a small table
 READ_AGAIN = "run python scripts/scan_warehouse.py --read"
 EXPORT_AGAIN = "ask its admin for an export (python scripts/scan_warehouse.py --export-sql prints what to run), then run it with --import"
@@ -132,6 +134,7 @@ class WarehouseRead:
     filled: dict[Name, list[Write]] = field(default_factory=dict)            # Snowflake: table -> what wrote or loaded it
     dates: dict[Name, tuple[str, str]] = field(default_factory=dict)         # Snowflake: table -> (created, last altered)
     unplaced: int = 0                                                        # writes whose table couldn't be told
+    held: dict[Name, int] = field(default_factory=dict)                      # table -> how many of those could be about it
     history_days: int | None = None                                          # Snowflake: how far back the history goes
     how: str = MADE_UP
     newest: str = ""                                                         # of an export: its newest file
@@ -230,24 +233,25 @@ class WarehouseRead:
         same = same_stages(lines)
         return [w for w in lines if w.stage not in same], problems
 
-    def unexplained(self, name: Name, written: bool) -> str | None:
-        """Why a table with no source in the history can't be called broken; None when it can. written: something did write it,
-        and named no source."""
+    def unexplained(self, name: Name, written: bool) -> tuple[str, str] | None:
+        """Why a table with no source in the history can't be called broken, in full and in fixed words for a count; None when it can.
+        written: something did write it, and named no source."""
         w, (created, altered) = self.window, map(moment, self.dates.get(name, ("", "")))
         if self.origin(name.database) != OWN:
             return self._unusable(name.database, DATABASES, "which databases are shares was") or \
-                "the warehouse doesn't say what kind of database it is in"
-        if self.unplaced:
-            return f"{self.unplaced} line{'' if self.unplaced == 1 else 's'} of the history name{'s' if self.unplaced == 1 else ''} no " \
-                   f"table {PRODUCT} can read, and one could be this table's"
+                "the warehouse doesn't say what kind of database it is in", "in a database whose kind isn't known"
+        lines = self.held.get(name, 0)
+        if lines:
+            return f"{lines} line{'' if lines == 1 else 's'} of the history name{'s' if lines == 1 else ''} no " \
+                   f"table {PRODUCT} can read, and one could be this table's", "held back by history lines that name no table"
         if w is None or created is None or altered is None:
-            return "the warehouse doesn't say when it was made or changed"
+            return "the warehouse doesn't say when it was made or changed", "with no date"
         if (created if written else altered) > w[1] + HISTORY_LAG - LOAD_LAG:
-            return "it changed in the 2 days before the read, and a load can take that long to show"
+            return "it changed in the 2 days before the read, and a load can take that long to show", "changed in the 2 days before the read"
         if not written and altered < w[0]:
-            return f"it was last changed before the history {PRODUCT} read ({self.window_line()})"
+            return f"it was last changed before the history {PRODUCT} read ({self.window_line()})", OLDER
         if not written and created < w[0]:
-            return f"it was made before the history {PRODUCT} read, which shows nothing that filled it ({self.window_line()})"
+            return f"it was made before the history {PRODUCT} read, which shows nothing that filled it ({self.window_line()})", OLDER
         return None
 
     # ---- possible builders
@@ -315,7 +319,7 @@ class WarehouseRead:
                                                         **({"source": given(w.source)} if w.source else {}),
                                                         **({"stage": given(w.stage)} if w.stage else {})} for w in found]}
                        for n, found in sorted(self.filled.items())],
-            "unplaced": self.unplaced, "history_days": self.history_days}
+            "unplaced": self.unplaced, "held": [[*triple(n), k] for n, k in sorted(self.held.items())], "history_days": self.history_days}
         return {"reader": self.reader, "databases": self.databases, "read_at": self.read_at, "how": self.how, "newest": self.newest, **history,
                 "parts": {d: {p: {"state": x.state, **({"why": x.why} if x.why else {})} for p, x in sorted(parts.items())}
                           for d, parts in sorted(self.parts.items())},
@@ -340,7 +344,8 @@ class WarehouseRead:
             "filled": {Name(*f["table"]): [Write(w["part"], int(w["times"]), w["last"], source(w["source"]) if "source" in w else None,
                                                  Stage(**w["stage"]) if "stage" in w else None) for w in f["writes"]]
                        for f in data["filled"]},
-            "unplaced": int(data["unplaced"]), "history_days": int(data["history_days"])}
+            "unplaced": int(data["unplaced"]), "held": {Name(d, s, n): int(k) for d, s, n, k in data["held"]},
+            "history_days": int(data["history_days"])}
         return cls(data["reader"], list(data["databases"]), str(data["read_at"]),
                    {d: {p: Part(x["state"], x.get("why")) for p, x in parts.items()} for d, parts in data["parts"].items()},
                    {Name(d, s, n): now(k) for d, s, n, k in data["objects"]},

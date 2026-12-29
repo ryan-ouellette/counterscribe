@@ -61,6 +61,7 @@ class Counted:
     problem: str | None = None                       # why its read can't be used
     kinds: Counter = field(default_factory=Counter)
     unexplained: list[Unexplained] = field(default_factory=list)
+    held: Counter = field(default_factory=Counter)   # why the history can't answer, in fixed words -> how many of the not checked
     has_dbt: bool = False
     dbt_problem: str | None = None
     load_problem: str | None = None
@@ -111,7 +112,8 @@ class Counted:
         n = self.kinds[UNCHECKED]
         if self.known_only:                          # there may be any number of tables that nothing here names
             return f"Not checked: {f'{n} of these, and ' if n else ''}whatever else is in it"
-        return f"Not checked {n}"
+        why = ", ".join(f"{count} {words}" for words, count in sorted(self.held.items()))
+        return f"Not checked {n}" + (f" ({why})" if why else "")
 
     def short(self) -> str:
         """The counts in one line, with no table's name."""
@@ -161,7 +163,7 @@ def _builds(wh: Warehouse, ids: list[str]) -> bool:
 
 
 def _one(b: _Builder, wh: Warehouse, at: Name) -> tuple[str, str]:
-    """(which line one listed table or view belongs to, what else to say when nothing is recorded)."""
+    """(which line one listed table or view belongs to, why in fixed words when nothing is recorded or its history can't answer)."""
     read, ids = wh.read, b.dbt_ids(wh, at)
     kind = read.find(at.database, at.schema, at.name).kind
     if kind is None:                                 # the list it is on wasn't read in full
@@ -184,8 +186,9 @@ def _one(b: _Builder, wh: Warehouse, at: Name) -> tuple[str, str]:
         return UNCHECKED, ""
     if read.reader != "snowflake":
         return NOTHING, ""
-    if read.unexplained(at, bool(lines)):
-        return UNCHECKED, ""
+    why = read.unexplained(at, bool(lines))
+    if why:
+        return UNCHECKED, why[1]
     return NOTHING, "written, and nothing says from where" if lines else "nothing wrote or loaded it"
 
 
@@ -194,6 +197,8 @@ def _listed(b: _Builder, wh: Warehouse, out: Counted, reached: set[str]) -> None
     for at in sorted(n for n, kind in read.objects.items() if kind in COUNTED and read.covers(n.database)):
         line, why = _one(b, wh, at)
         out.kinds[line] += 1
+        if line == UNCHECKED and why:
+            out.held[why] += 1
         if line == NOTHING:
             declared = b.declared_for(b.ref_in(wh, at.database), warehouse=wh.name, database=at.database, schema=at.schema, table=at.name)
             key = b.node_key(wh, at)

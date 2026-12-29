@@ -92,7 +92,7 @@ class Answers(unittest.TestCase):
         answers["writes"]["rows"][0][0] = None
         read = parsed(answers)
         self.assertEqual((read.unplaced, read.filled), (1, {}))
-        self.assertIn("1 line of the history names no table", read.unexplained(T, False))
+        self.assertIn("1 line of the history names no table", read.unexplained(T, False)[0])
 
     def test_files_written_out_and_other_databases_fill_no_table(self):
         answers = fw.account(["dbo.T"], writes=[("OTHER.dbo.T", "dbo.S"), ("dbo.X", "dbo.T")])
@@ -111,6 +111,54 @@ class Answers(unittest.TestCase):
             named = {"objectName": "DW.dbo.FILES", "stageKind": "Internal Named"}
             self.assertEqual(fw.names_written(sql, named, named), ("DW.dbo.FILES",) * 2, "any other stage keeps its name")
             self.assertEqual(fw.names_written(sql, table, {}), ("DW.dbo.T", None))
+
+    def writes_sql(self):
+        entry = fw.saved_by_admin({**fw.SNOW, "name": "test-dw"})
+        return (warehouse_sql.SNOWFLAKE_VIEWS["WRITES"], warehouse_sql.SNOWFLAKE_ACCOUNT["writes"].text, warehouse_sql.exports_for(entry)["writes"].text)
+
+    def test_a_target_that_is_an_address_becomes_one_word(self):
+        source = {"objectName": "DW.dbo.S", "objectDomain": "Table"}
+        for sql in self.writes_sql():
+            for at in ("s3://b.example/planted/x.csv", "file:///planted/x.csv", fw.USER_PATH + "planted.csv", fw.STAGE_ID):
+                for held in ({"location": at}, {"locations": [at]}, {"locations": at}, {"locations": [at, at]}):
+                    self.assertEqual(fw.line_written(sql, held, source), (None, warehouse_sql.ADDRESS, "DW.dbo.S", "Table"), held)
+            for held in ({}, {"locations": []}, {"location": ""}):
+                self.assertEqual(fw.line_written(sql, held, source)[:2], (None, None), "blank: it could be a table")
+            self.assertEqual(fw.line_written(sql, {"objectDomain": "Table", "locations": ["s3://b.example/x"]}, source)[1], "Table")
+            self.assertEqual(fw.line_written(sql, {**source, "locations": ["s3://b.example/x"]}, source)[:2], ("DW.dbo.S", "Table"))
+
+    def test_a_source_address_gives_only_what_a_stages_path_may(self):
+        target = {"objectName": "DW.dbo.T", "objectDomain": "Table"}
+        own, word, both = warehouse_sql.USER_STAGE, warehouse_sql.ADDRESS, fw.STAGE_ID + "planted/x.csv"
+        for sql in self.writes_sql():
+            for at, want in ((fw.USER_PATH + "planted.csv", own), (fw.USER_PATH.upper(), own), ("@~/planted.csv", own), (fw.USER, own),
+                             (both, fw.STAGE_ID), ("s3://b.example/planted/x.csv", None), ("file:///planted", None), ("planted", None),
+                             ("stages/planted/x", None)):
+                for held in ({"location": at}, {"locations": [at]}, {"locations": at}):
+                    self.assertEqual(fw.line_written(sql, target, held), ("DW.dbo.T", "Table", want, word), held)
+            for several, want in (([fw.STAGE_ID, fw.USER_PATH], own), ([fw.STAGE_ID, fw.OTHER_ID], None), (["s3://b.example/planted", fw.STAGE_ID], None)):
+                self.assertEqual(fw.line_written(sql, target, {"locations": several})[2:], (want, word), several)
+
+    def test_a_written_address_holds_nothing_back_and_a_blank_line_does(self):
+        def read(*rows, **options):
+            answers = fw.account(["dbo.T", "dbo.U"], {"dbo.V": ["dbo.T"]}, **options)
+            answers["writes"]["rows"] = [[name, kind, "DW.dbo.S", "Table", 12, last] for name, kind, last in rows]
+            return parsed(answers)
+        both = {T: 1, wh.Name("DW", "dbo", "U"): 1}
+        for kind, unplaced, held in ((warehouse_sql.ADDRESS, 0, {}), ("Stage", 0, {}), (None, 1, both), ("Table", 1, both), ("Something new", 1, both),
+                                     ("TRUNCATED", 1, both), ("View", 1, {}), ("Dynamic table", 1, {}), ("Procedure", 1, {})):
+            got = read((None, kind, fw.IN_WINDOW))
+            self.assertEqual((got.unplaced, got.held, got.filled), (unplaced, held, {}), kind)
+        for name, held in (("T", {T: 1}), ("dbo.t", {T: 1}), ("dbo.T__dbt_tmp", {T: 1}), ("dbo", both), ("DW.dbo", both), ("DW", both), ("else.T", {}),
+                           ("Q", {}), ("TRUNCATED", both), ("dbo.TRUNCATED", both), ("a.b.c.d", both), ("[x", both)):
+            self.assertEqual(read((name, "Table", fw.IN_WINDOW)).held, held, name)
+        for last, held in (("2026-03-29T23:59:59Z", {}), ("2026-03-30T00:00:00Z", {T: 1}), ("2026-05-31T00:00:00Z", {T: 1}), (None, {T: 1})):
+            self.assertEqual(read(("T", "Table", last)).held, held, f"{last}: T was made on 2026-04-01")
+        self.assertEqual(read(("T", "Table", fw.BEFORE), dates={"dbo.T": (None, fw.IN_WINDOW)}).held, {T: 1}, "no date of its own")
+        self.assertEqual(read(("T", "Table", fw.JUST_NOW), dates={"dbo.T": (fw.IN_WINDOW, fw.IN_WINDOW)}).held, {T: 1},
+                         "a write after its last change still holds it: Snowflake's views lag each other")
+        again = read(("T", "Table", fw.IN_WINDOW), (None, None, fw.IN_WINDOW))
+        self.assertEqual((again.held[T], wh.WarehouseRead.from_dict(json.loads(json.dumps(again.as_dict()))).held), (2, again.held))
 
     def test_a_masked_target_fills_no_table_whatever_its_kind(self):
         for domain in ("Stage", None, "Something new"):
@@ -137,7 +185,7 @@ class Answers(unittest.TestCase):
         read = parsed(fw.account(["dbo.T"], writes=both["writes"][:1], loads=[("dbo.T", fw.STAGE_ID), ("dbo.T", fw.OTHER_ID)]))
         self.assertEqual((read.counts()["stages"], len(read.filled_by(T)[0])), (3, 3), "two IDs and one name: nothing says which is which")
         read = parsed(fw.account(["dbo.T"], writes=[("dbo.T", "s3://b.example/in/", "Stage")], loads=[("dbo.T", fw.STAGE_ID)]))
-        self.assertEqual(read.counts()["stages"], 2, "an outside address isn't the stage inside")
+        self.assertEqual([w.stage is None for w in read.filled_by(T)[0]], [False, True], "an outside address isn't the stage inside")
         read = parsed({**fw.account(["dbo.T"], **both), "writes": {"error": 3001}})
         self.assertTrue(read.filled_by(T)[0][0].stage.nameless)
 
@@ -298,6 +346,29 @@ class History(Lineage):
                 self.assertEqual(row.lineage, status, stage)
                 self.assertIn(words, json.dumps(row.as_dict()))
                 self.assertEqual(row.personal, stage == fw.USER_PATH)
+
+    def test_an_address_as_a_source(self):
+        """It goes by the rules of a stage's path, and is never good because it is an address."""
+        for name, status, words in ((warehouse_sql.USER_STAGE, lg.BROKEN, "a personal location"), (fw.USER_PATH, lg.BROKEN, "a personal location"),
+                                    (fw.STAGE_ID, lg.TRACED, "a named stage"), (None, lg.COULDNT, "a storage address"),
+                                    ("something/new/", lg.COULDNT, "a storage address"), ("DW.dbo.FILES", lg.COULDNT, "a storage address"),
+                                    ("s3://planted.example/in/", lg.COULDNT, "a storage address")):
+            answers = fw.account(["dbo.T"], writes=[("dbo.T", "dbo.S")])
+            answers["writes"]["rows"][0][2:4] = [name, warehouse_sql.ADDRESS]
+            for given in (answers, {**answers, "loads": {"error": 3001}}):
+                row = self.snow(given)["T"]
+                self.assertEqual(row.lineage, status, name)
+                self.assertIn(words, json.dumps(row.as_dict()))
+                self.assertNotIn("planted", json.dumps(lr.run(self.project).as_dict()))
+        self.assertRow(self.one_of(["dbo.T"], writes=[("dbo.T", "s3://b.example/in/", "Stage")]), lg.COULDNT, rules.NOT_CHECKED, "a storage address")
+
+    def test_a_line_that_names_no_table_holds_back_only_what_it_could_be(self):
+        answers = fw.account(["dbo.T", "dbo.U"], writes=[("dbo.X", "dbo.S")])
+        for name, kind, want in ((None, warehouse_sql.ADDRESS, (lg.BROKEN, lg.BROKEN)), (None, None, (lg.COULDNT, lg.COULDNT)),
+                                 ("dbo.T", "Table", (lg.COULDNT, lg.BROKEN))):
+            answers["writes"]["rows"][0][:2] = [name, kind]
+            rows = self.snow(answers, {"T": fw.sf("T"), "U": fw.sf("U")})
+            self.assertEqual((rows["T"].lineage, rows["U"].lineage), want, (name, kind))
 
     def test_a_users_own_stage_or_database_is_a_personal_location(self):
         for answers in ({"loads": [("dbo.T", warehouse_sql.USER_STAGE)]}, {"loads": [("dbo.T", fw.USER_PATH)]}, {"writes": [("dbo.T", fw.USER, "Stage")]},

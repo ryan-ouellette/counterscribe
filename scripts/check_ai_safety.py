@@ -7606,7 +7606,7 @@ SNOWFLAKE_READS = {
                                              for what in ("database", "schema", "object_name", "object_domain")}),
     "WRITES": ("access_history", {"objects_modified", "base_objects_accessed", "query_start_time", "value"}),
     "LOADS": ("copy_history", {"table_catalog_name", "table_schema_name", "table_name", "stage_location", "last_load_time"})}
-SNOWFLAKE_FIELDS = {"objectName", "objectDomain", "stageKind", "location"}          # inside ACCESS_HISTORY's lists
+SNOWFLAKE_FIELDS = {"objectName", "objectDomain", "stageKind", "location", "locations"}          # inside ACCESS_HISTORY's lists
 SNOWFLAKE_NEVER = ("query_history", "query_text", "view_definition", "user_name", "file_name", "error_message", "invoker", "governance_viewer",
                    "additional_properties", "agents_info", "comment", "last_ddl_by", "_owner")
 
@@ -7701,6 +7701,18 @@ def _():
         account = {**fw.account(["dbo.A"], loads=[("dbo.A", form)]), "writes": {"error": 3001}}      # the load is all there is
         found = lr.run(_snow_project(f"snow_load_form_{i}", account, {"A": fw.sf("A")})).rows[0].lineage
         assert found == want, f"a load from a user's own stage, or from a form nobody knows, is {found}"
+    known = {"objectName": "DW.dbo.A", "objectDomain": "Table"}
+    for sql in printed:                                                  # a storage address, on either side, never leaves Snowflake
+        for at in ("s3://planted.example/jane/x.csv", "file:///jane/planted.csv", fw.USER_PATH + "jane.csv", fw.STAGE_ID + "jane.csv", "planted"):
+            for held in ({"location": at}, {"locations": [at]}, {"locations": [at, at]}):
+                lines = [*fw.line_written(sql, held, known), *fw.line_written(sql, known, held)]
+                assert not any(word in str(lines).lower() for word in ("planted", "jane", "123456789")), "an address leaves Snowflake"
+    for i, (form, want) in enumerate({(fw.USER_PATH, ws.ADDRESS): "Broken chain", (None, ws.ADDRESS): "Couldn't check",
+                                      ("s3://bucket.example/in/", ws.ADDRESS): "Couldn't check"}.items()):
+        account = fw.account(["dbo.A"], writes=[("dbo.A", "dbo.B")])
+        account["writes"]["rows"][0][2:4] = form
+        found = lr.run(_snow_project(f"snow_address_{i}", account, {"A": fw.sf("A")})).rows[0].lineage
+        assert found == want, f"a table filled from an address is {found}"
     seen = []
     for person in ("jane.planted", "omar.planted"):                      # the same account, but for the people in it
         stage, folder = f"{person} (User stage)", f"s3://bucket.example/{person}@contoso.example/in.csv"
@@ -7725,7 +7737,8 @@ def _():
         seen.append(shown)
     assert seen[0] == seen[1], "the saved read or the graph differs with the person, so a name is in it, hashed or not"
     return f"{len(printed)} forms of the writes SQL mask a user's stage as source and as target, and {len(loads)} of the " \
-           "loads SQL; a load from an unknown form is never Traced; 7 tables from users' stages, a user's database and folders named after a person: nothing shown or saved, and two accounts that " \
+           "loads SQL; a load from an unknown form is never Traced; a storage address " \
+           "never leaves Snowflake and is never a good source by itself; 7 tables from users' stages, a user's database and folders named after a person: nothing shown or saved, and two accounts that " \
            "differ only in the people give the same bytes"
 
 

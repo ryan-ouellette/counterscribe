@@ -22,10 +22,10 @@ from typing import Any, Callable, Mapping
 
 from .fingerprint import sha256_text
 from .product import NAME as PRODUCT
-from .warehouse import (DYNAMIC, EXTERNAL, MISSING, OTHER, OWN, PERSONAL_DATABASE, SHARE, TABLE, VIEW, Name, Part, Source, Stage,
+from .warehouse import (LONG_QUERY, DYNAMIC, EXTERNAL, MISSING, OTHER, OWN, PERSONAL_DATABASE, SHARE, TABLE, VIEW, Name, Part, Source, Stage,
                         WarehouseRead, Write, moment, split_name)
 from .warehouse_answers import Unreadable, maybe, text, whole
-from .warehouse_sql import DATABASES, DEPENDENCIES, LOADS, OBJECTS, SNOWFLAKE, USER_STAGE, WRITES
+from .warehouse_sql import ADDRESS, DATABASES, DEPENDENCIES, LOADS, OBJECTS, SNOWFLAKE, USER_STAGE, WRITES
 
 KINDS = {"BASE TABLE": TABLE, "TEMPORARY TABLE": TABLE, "VIEW": VIEW, "MATERIALIZED VIEW": VIEW, "EXTERNAL TABLE": EXTERNAL}
 ORIGINS = {"STANDARD": OWN, "IMPORTED DATABASE": SHARE, "PERSONAL DATABASE": PERSONAL_DATABASE}
@@ -33,6 +33,8 @@ FOLLOWED = ("TABLE", "VIEW", "MATERIALIZED VIEW", "DYNAMIC TABLE", "EXTERNAL TAB
 NAMED = {"FUNCTION": "a function", "EXTERNAL FUNCTION": "a function", "PROCEDURE": "a procedure", "SEQUENCE": "a sequence",
          "STREAM": "a stream"}
 NAMELESS_STAGE = "a named stage (its name isn't recorded)"
+NOT_A_TABLE = frozenset({*FOLLOWED, *NAMED} - {"TABLE"})                  # kinds a plain table's line never has
+CUT = "TRUNCATED"                                                        # what Snowflake writes in place of a text that is too long
 UNKNOWN_FORM = f"an answer in a form {PRODUCT} doesn't know"
 _DBT_TEMPORARY = re.compile(r"^(.+?)__dbt_(?:tmp|backup)\w*$", re.IGNORECASE)
 # How the history of loads writes a stage inside Snowflake: a path with an ID, never the stage's name (seen on a real account).
@@ -109,9 +111,13 @@ def _dependencies(rows: list[dict[str, Any]]) -> dict[Name, list[Source]]:
 
 def _read_from(name: str | None, domain: str, main: str, person: Callable[[str], Any]) -> tuple[Source | None, Stage | None]:
     """What one line of the history of writes names as its source: an object, a stage, or neither."""
+    if domain == ADDRESS.upper() or name is not None and "://" in name:      # an address is never good because it is one
+        stage = stage_of(name, main, person) if name is not None else None
+        return (None, stage) if stage and (stage.personal or stage.nameless) else (Source(
+            None, None, "(not kept)", problem="it was filled from a storage address, and only a stage's can be recognized"), None)
     if name is None:
         return None, None
-    if domain == "STAGE" or name == USER_STAGE or "://" in name:
+    if domain == "STAGE" or name == USER_STAGE:
         stage = stage_of(name, main, person)
         return (None, stage) if stage else (Source(None, None, "(not readable)", problem="it was loaded from a stage whose name "
                                                                                          f"{PRODUCT} can't read"), None)
@@ -120,16 +126,36 @@ def _read_from(name: str | None, domain: str, main: str, person: Callable[[str],
     return _object(database, schema, own, domain), None
 
 
+def _hold(out: WarehouseRead, raw: str | None, domain: str, last: str) -> None:
+    """A line whose table can't be told: which listed tables it could be about. Only those are held back, and the line's own text is
+    never kept. A table is let go only when the kind or the part of a name given doesn't fit it, or when the line's last write is
+    older than the table, with room for a long query. What can't be read fits every table."""
+    out.unplaced += 1
+    pieces = [_folded(p).lower() for p in (split_name(raw) if raw else None) or []]
+    readable = 0 < len(pieces) <= 3 and all(pieces) and CUT.lower() not in pieces
+    at = moment(last)
+    for name, kind in out.objects.items():
+        if kind != TABLE or domain in NOT_A_TABLE:
+            continue
+        parts = [p.lower() for p in (name.database, name.schema, name.name)]
+        if readable and not any(parts[i:i + len(pieces)] == pieces for i in range(4 - len(pieces))):
+            continue
+        created = moment(out.dates.get(name, ("", ""))[0])
+        if at is not None and created is not None and at < created - LONG_QUERY:
+            continue
+        out.held[name] = out.held.get(name, 0) + 1
+
+
 def _writes(out: WarehouseRead, rows: list[dict[str, Any]], person: Callable[[str], Any]) -> dict[Name, list[Write]]:
     found: dict[Name, list[Write]] = {}
     for r in rows:
         domain = (maybe(r["target_domain"]) or "").upper()
-        if domain == "STAGE" or maybe(r["target_name"]) == USER_STAGE:
+        if domain in ("STAGE", ADDRESS.upper()) or maybe(r["target_name"]) == USER_STAGE:
             continue                                                     # files written out: no table was filled
         pieces = split_name(maybe(r["target_name"]) or "") or []
         times, last = _count(r["writes"]), _time(r["last_written"])
         if len(pieces) != 3:
-            out.unplaced += 1
+            _hold(out, maybe(r["target_name"]), domain, last)
             continue
         target = Name(pieces[0], pieces[1], _folded(pieces[2]))
         if not out.covers(target.database):

@@ -79,9 +79,25 @@ def _own_stage(side: str) -> str:
     return f"{side}.value:stageKind::varchar ILIKE 'user%' OR {side}.value:objectName::varchar ILIKE '%(user stage)%'"
 
 
+ADDRESS = "Address"                                  # stands for a storage address, which itself never leaves Snowflake
+
+
+def _address(side: str) -> str:
+    """The storage address one side of a write gives in place of a name, as SQL: one text or a list, both seen on a real account.
+    Only for a condition, or to cut a stage's ID out of: never selected whole."""
+    return f"COALESCE({side}.value:location::varchar, {side}.value:locations::varchar)"
+
+
+def _own_address(side: str) -> str:
+    """Whether that address is, or a list of them holds, a user's own stage: users/<number>/, as in COPY_HISTORY."""
+    at = _address(side)
+    return f"\n              OR ".join(f"{at} ILIKE '{form}'" for form in ("users/%", '%"users/%', "%(user stage)%", "%~%"))
+
+
 # A user's stage is named after the person, so its name never leaves Snowflake. How COPY_HISTORY writes one isn't documented:
 # a real account gave users/<number>/ (seen on a trial, 2026-12-26). That and both other known forms are masked here, and the parser
-# refuses them again. An outside address loses its file name here too.
+# refuses them again. A write can give a storage address in place of a name. The address stays in Snowflake: the kind becomes the word
+# Address, and of a source only "a user's own stage" or a named stage's ID (stages/<ID>/) is given, by the rules COPY_HISTORY's paths have.
 SNOWFLAKE_VIEWS: dict[str, str] = {
     "OBJECTS": """\
 SELECT table_catalog, table_schema, table_name, table_type, is_dynamic, created, last_altered, deleted
@@ -95,10 +111,18 @@ SELECT referencing_database, referencing_schema, referencing_object_name, refere
 FROM SNOWFLAKE.ACCOUNT_USAGE.OBJECT_DEPENDENCIES""",
     "WRITES": f"""\
 SELECT IFF({_own_stage("m")}, '(a user''s own stage)',
-           m.value:objectName::varchar) AS target_name, m.value:objectDomain::varchar AS target_domain,
-       IFF({_own_stage("b")}, '(a user''s own stage)',
-           COALESCE(b.value:objectName::varchar, REGEXP_REPLACE(b.value:location::varchar, '([^/])/[^/]*$', '\\\\1/'))) AS source_name,
-       b.value:objectDomain::varchar AS source_domain, h.query_start_time AS written_at
+           m.value:objectName::varchar) AS target_name,
+       IFF(m.value:objectName::varchar IS NULL AND m.value:objectDomain::varchar IS NULL
+           AND {_address("m")} LIKE '%/%', '{ADDRESS}', m.value:objectDomain::varchar) AS target_domain,
+       CASE WHEN {_own_stage("b")} THEN '(a user''s own stage)'
+            WHEN b.value:objectName::varchar IS NOT NULL THEN b.value:objectName::varchar
+            WHEN {_own_address("b")} THEN '(a user''s own stage)'
+            WHEN ({_address("b")} LIKE 'stages/%'
+              OR {_address("b")} LIKE '["stages/%')
+             AND {_address("b")} NOT LIKE '%,%'
+            THEN REGEXP_SUBSTR({_address("b")}, 'stages/[0-9a-fA-F-]+/') END AS source_name,
+       IFF(b.value:objectName::varchar IS NULL AND {_address("b")} IS NOT NULL,
+           '{ADDRESS}', b.value:objectDomain::varchar) AS source_domain, h.query_start_time AS written_at
 FROM SNOWFLAKE.ACCOUNT_USAGE.ACCESS_HISTORY AS h,
      LATERAL FLATTEN(input => h.objects_modified) AS m,
      LATERAL FLATTEN(input => h.base_objects_accessed, outer => TRUE) AS b""",

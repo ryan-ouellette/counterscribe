@@ -108,20 +108,26 @@ def account(tables=(), views: dict[str, list[str]] | None = None, writes=(), loa
 
 
 def names_written(sql: str, target: dict, source: dict) -> tuple[str | None, str | None]:
-    """What a writes statement really gives as (target_name, source_name) for one line of ACCESS_HISTORY: its own two expressions, run
-    in DuckDB. target, source: objectName, stageKind and location, as Snowflake's lists hold them."""
+    return line_written(sql, target, source)[::2]
+
+
+def line_written(sql: str, target: dict, source: dict) -> tuple[str | None, ...]:
+    """What a writes statement really gives as (target_name, target_domain, source_name, source_domain) for one line of ACCESS_HISTORY:
+    its own expressions, run in DuckDB. target, source: the fields Snowflake's lists hold. A list becomes text as Snowflake writes it."""
     import re
     import duckdb
     import sqlglot
     from sqlglot import exp
+    asked = ("target_name", "target_domain", "source_name", "source_domain")
     flat = sqlglot.parse_one(re.sub(r"\b([mb])\.value:(\w+)::varchar", r"\1_\2", sql), read="snowflake")
     found = {a.alias: a.this.sql("duckdb") for a in flat.find_all(exp.Alias)
-             if a.alias in ("target_name", "source_name") and any(c.name.startswith(("m_", "b_")) for c in a.find_all(exp.Column))}
-    fields = ("objectName", "stageKind", "location")
+             if a.alias in asked and any(c.name.startswith(("m_", "b_")) for c in a.find_all(exp.Column))}
+    fields = ("objectName", "objectDomain", "stageKind", "location", "locations")
     row = ", ".join(f"?::varchar AS {side}_{f}" for side in "mb" for f in fields)
     with duckdb.connect() as db:
-        return db.execute(f"SELECT {found['target_name']}, {found['source_name']} FROM (SELECT {row})",
-                          [held.get(f) for held in (target, source) for f in fields]).fetchone()
+        return db.execute(f"SELECT {', '.join(found[a] for a in asked)} FROM (SELECT {row})",
+                          [json.dumps(v, separators=(",", ":")) if isinstance(v, list) else v
+                           for held in (target, source) for v in map(held.get, fields)]).fetchone()
 
 
 def stage_loaded(sql: str, location: str) -> str:

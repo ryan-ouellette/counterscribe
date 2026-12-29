@@ -21,7 +21,11 @@ differs from the plan:
 - **"Broken" needs more than section 3.5 said.** `LAST_ALTERED` also moves with Snowflake's own upkeep, so it doesn't prove that data changed. A table
   with no write on record is broken only when it was *made* inside the history. One made or changed in the 2 days before the read is couldn't
   check, because a load can take that long to appear.
-- **Lines of the history that name no table** also stop "broken" for a table with nothing recorded: one of them could be about it.
+- **Lines of the history that name no table** also stop "broken" for a table with nothing recorded: one of them could be about it. From 2026-12-28, after a
+  trial account's history, only the tables a line could be about are held back (by its kind, its name, and its last write against `CREATED`, with 2
+  days' room), and a write to a storage address (`location` or `locations`, with no name) holds nothing back. `LAST_ALTERED` isn't used for this:
+  Snowflake's views lag each other by hours, so it could release a table wrongly. A source given as an address goes by the rules of
+  `COPY_HISTORY`'s paths, and no address leaves Snowflake.
 - **`COPY_HISTORY` calls its stage column `STAGE_LOCATION`,** and how it writes a user's own stage isn't documented. A trial account showed it on
   2026-12-26: `users/<number>/` for a user's own stage and `stages/<ID>/` for a named one, never a name. The admin's views mask every known form
   of a user's own, and the parser refuses them again. A named stage's ID counts as the stage the history of writes names; with no such line it is

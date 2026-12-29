@@ -544,7 +544,7 @@ class _Builder:
             self.graph.end(key, End(UNKNOWN_END, f"reached {shown}; "
                                                  + "; ".join(p for p in (wh.dbt_problem, wh.load_problem) if p)))
         else:
-            why = read.unexplained(table, bool(lines))
+            why = (read.unexplained(table, bool(lines)) or (None,))[0]
             times = sum(w.times for w in lines)
             if why:
                 self.graph.end(key, End(UNKNOWN_END, f"reached {shown}; {why}", "read" if read.origin(table.database) is None else ""))
@@ -766,7 +766,7 @@ class _Builder:
         problems = {p: read.part(table.database, p) for p in (WRITES, LOADS)}
         missing = {p: f"the history of {'writes' if p == WRITES else 'loads'} wasn't read in full: {x.why}"
                    for p, x in problems.items() if x.state != warehouse.PRESENT}
-        unplaced = f"some lines of the history name no table {PRODUCT} can read" if read.unplaced else None
+        unplaced = f"some lines of the history name no table {PRODUCT} can read" if read.held.get(table) else None
         sources = [w for w in lines if w.source is not None and w.part != LOADS and not read.itself(w.source, table)]
         nameless = sum(w.times for w in lines if w.source is None and w.stage is None)
         why = missing.get(WRITES) or unplaced

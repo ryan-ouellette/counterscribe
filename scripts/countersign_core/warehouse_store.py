@@ -25,7 +25,7 @@ from .project import Project
 from .warehouse import EXPORT_AGAIN, WarehouseRead, moment
 
 WAREHOUSE_DIR = Path("scans") / "warehouse"
-READ_FORMAT = 3                                      # 2: a Snowflake read's history (L2, commit 2). 3: how it was made
+READ_FORMAT = 4                                      # 2: a Snowflake read's history (L2, commit 2). 3: how it was made. 4: `held`
 _TIME = "%Y-%m-%dT%H:%M:%SZ"
 
 
