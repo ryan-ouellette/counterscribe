@@ -10,12 +10,17 @@
       powershell -ExecutionPolicy Bypass -File .\run_pipeline.ps1               # 2024 cycle
       powershell -ExecutionPolicy Bypass -File .\run_pipeline.ps1 -Cycle 2026 -Force
       powershell -ExecutionPolicy Bypass -File .\run_pipeline.ps1 -SkipLoad -Strict
+      powershell -ExecutionPolicy Bypass -File .\run_pipeline.ps1 -SkipLoad -NoDatabase
+
+  The unit tests and safety checks start PostgreSQL in Docker and remove it again, so Docker has to be running. -NoDatabase
+  leaves those tests out and ends with "not checked" and exit code 1: it never counts as a full run.
 #>
 param(
     [int]$Cycle = 2024,
     [switch]$Force,        # download the FEC files again even if they are already in data\raw
     [switch]$SkipLoad,     # reuse what is already loaded in data\fec.duckdb
-    [switch]$Strict        # also fail on an item edited since signing (a broken chain always fails)
+    [switch]$Strict,       # also fail on an item edited since signing (a broken chain always fails)
+    [switch]$NoDatabase    # leave the database tests out. The run then ends with "not checked", never with a pass
 )
 
 $ErrorActionPreference = "Stop"
@@ -69,14 +74,19 @@ Invoke-Step "Commit identity (every commit carries a listed signer's email)" { &
 # The unit tests and safety checks run as CI runs them (GitHub sets CI=true; the workflow sets COUNTERSIGN_OFFLINE=1),
 # so a test that only passes on a laptop fails here first. Both variables are put back afterwards.
 Invoke-Step "Web app pages (installed and built only when their source changed)" { & $venvPython scripts\build_web.py }
-$savedCi, $savedOffline = $env:CI, $env:COUNTERSIGN_OFFLINE
+$savedCi, $savedOffline, $savedDatabase = $env:CI, $env:COUNTERSIGN_OFFLINE, $env:COUNTERSIGN_DATABASE_TESTS
 $env:CI = "true"; $env:COUNTERSIGN_OFFLINE = "1"
+$env:COUNTERSIGN_DATABASE_TESTS = if ($NoDatabase) { "off" } else { "must" }   # must: no Docker is a failure, never a skip
 try {
     Invoke-Step "Unit tests (ledger, fingerprints, signing; as in CI)" { & $venvPython -m unittest discover -s tests -t . }
     Invoke-Step "AI safety checks (planted sensitive data must never reach a model or agent; as in CI)" { & $venvPython scripts\check_ai_safety.py }
 }
-finally { $env:CI = $savedCi; $env:COUNTERSIGN_OFFLINE = $savedOffline }
+finally { $env:CI = $savedCi; $env:COUNTERSIGN_OFFLINE = $savedOffline; $env:COUNTERSIGN_DATABASE_TESTS = $savedDatabase }
 Invoke-Step "AI exposure report (what AI has been shown, from the audit log)" { & $venvPython scripts\ai_exposure_report.py }
 
+if ($NoDatabase) {
+    Write-Host "`nEverything else passed. not checked: the database tests (-NoDatabase). This is not a full run." -ForegroundColor Yellow
+    exit 1
+}
 Write-Host "`nPipeline finished. Try a query from the fec_semantic folder:" -ForegroundColor Green
 Write-Host "    mf query --metrics total_independent_expenditures --group-by metric_time__month"

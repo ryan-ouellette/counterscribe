@@ -6,8 +6,8 @@
 run_web.ps1 builds the pages first and then starts this. It listens on 127.0.0.1:8510 only (guard.py), logs no request, keeps no page in the
 browser's cache and loads nothing from the internet. It never starts on pages that don't match their source (scripts/build_web.py).
 
-With --people as well, made-up people sign in to the practice copy through Keycloak, which this starts in Docker and removes at the end
-(countersign_core/practice_people.py). Each signature then needs a new sign-in for that very decision (POST /api/lineage/prove, which writes nothing).
+With --people as well, made-up people sign in to the practice copy through Keycloak, and its ledger is in PostgreSQL. This starts both in Docker and removes
+both at the end (countersign_core/practice_people.py and practice_database.py). Each signature then needs a new sign-in for that very decision (POST /api/lineage/prove, which writes nothing).
 
 Two calls write: POST /api/lineage/sign, which signs one decision, and POST /api/lineage/withdraw, which takes one back, and only in a practice copy
 that this same process made. guard.py refuses them anywhere else before anything here sees them, and session.py asks again.
@@ -19,8 +19,11 @@ Exit code 1 when there are no matching pages, the practice copy can't be made, o
 from __future__ import annotations
 
 import argparse
+import contextlib
 import html
 import sys
+import threading
+import time
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -35,10 +38,11 @@ from fastapi.responses import JSONResponse, Response  # noqa: E402
 from starlette.exceptions import HTTPException  # noqa: E402
 
 import build_web  # noqa: E402
-from countersign_core import lineage_screens, practice  # noqa: E402
+from countersign_core import lineage_review, lineage_screens, practice  # noqa: E402
 from countersign_core.product import NAME as PRODUCT  # noqa: E402
 from countersign_core.project import DEFAULT_ROOT, Project  # noqa: E402
 from countersign_core.settings import MissingSettings, SettingsError, UnreadableSettings, load_setting, load_settings  # noqa: E402
+from countersign_core import practice_database  # noqa: E402
 from countersign_core.practice_people import NotStarted, PracticePeople  # noqa: E402
 from guard import BACK, HOST, PORT, PROVE, SIGN, SIGN_IN, SIGN_OUT, WITHDRAW, Guard  # noqa: E402
 from oidc_client import Client, NotReachable, Provider, port_taken  # noqa: E402
@@ -47,6 +51,10 @@ from sign_in import SESSION, TRIP, TRIP_MINUTES, UNREACHABLE, SignIn, cookie  # 
 
 KINDS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
 
+
+NO_LEDGER = ("The ledger's database doesn't answer, so nobody can say what is signed now. Try again in a moment. If it stays like this, stop the app in the window "
+             "it was started from, and start it again.")
+LEDGER_HELD = "Another program is writing to the ledger, so it can't be looked up yet. Try again in a moment."
 
 RETURN_SCRIPT = "/auth/back.js"
 RETURN_PAGE = f"""<!doctype html>
@@ -83,6 +91,14 @@ def make_app(session: Session, pages: dict[str, bytes], port: int = PORT) -> Gua
     @app.exception_handler(CantRead)
     async def cant_read(_: Request, e: CantRead):
         return JSONResponse({"problem": str(e), **({"details": e.details} if e.details else {})}, 503)
+
+    @app.exception_handler(lineage_review.LedgerDown)
+    async def no_ledger(_: Request, __: lineage_review.LedgerDown):
+        return JSONResponse({"problem": NO_LEDGER, "why": "no ledger"}, 503)
+
+    @app.exception_handler(lineage_review.LedgerBusy)
+    async def ledger_held(_: Request, __: lineage_review.LedgerBusy):
+        return JSONResponse({"problem": LEDGER_HELD, "why": "no ledger"}, 503)
 
     @app.exception_handler(Exception)
     async def broke(_: Request, e: Exception):
@@ -250,11 +266,47 @@ def serve(project: Project, pages: dict[str, bytes], banner: str = "", sign_in: 
         raise CantServe(f"{HOST}:{PORT} couldn't be opened. Is {PRODUCT} already running in another window?") from None
 
 
+@contextlib.contextmanager
+def checked_on_enter(project: Project, pressed=None):
+    """While the app runs, Enter in its window checks the ledger. Only looks whether a key was pressed, so nothing is left waiting at the end."""
+    pressed, over = pressed or _enter_pressed, threading.Event()
+
+    def watch() -> None:
+        while not over.wait(0.3):
+            if pressed():
+                try:
+                    said = lineage_review.verified(project)
+                except (lineage_review.LedgerDown, SettingsError) as e:
+                    said = [f"Not checked: {e}"]
+                print("\n".join([f"\n{time.strftime('%H:%M:%S')}", *said]), flush=True)
+    watching = threading.Thread(target=watch, daemon=True)
+    watching.start()
+    try:
+        yield
+    finally:
+        over.set()
+        watching.join(30)
+
+
+def _enter_pressed() -> bool:
+    if not sys.stdin or not sys.stdin.isatty():
+        return False
+    try:
+        import msvcrt
+    except ImportError:                                  # not Windows
+        import select
+        return bool(select.select([sys.stdin], [], [], 0)[0]) and bool(sys.stdin.readline())
+    found = False
+    while msvcrt.kbhit():
+        found = msvcrt.getwch() in "\r\n" or found
+    return found
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--practice", action="store_true", help="serve a throwaway copy with made-up data instead of this project")
     parser.add_argument("--with-examples", action="store_true", help="with --practice: start with four made-up decisions already signed")
-    parser.add_argument("--people", action="store_true", help="with --practice: made-up people sign in, through Keycloak in Docker, and sign in again for each signature")
+    parser.add_argument("--people", action="store_true", help="with --practice: made-up people sign in, through Keycloak in Docker, and again for each signature. The ledger is in PostgreSQL, also in Docker")
     args = parser.parse_args(argv)
     if args.with_examples and not args.practice:
         parser.error("--with-examples goes with --practice")
@@ -275,25 +327,29 @@ def main(argv: list[str] | None = None) -> int:
             serve(Project(DEFAULT_ROOT), pages)
             return 0
         people = PracticePeople(f"http://{HOST}:{PORT}", port_taken) if args.people else None
-        if people:
-            people.check()
-        print("Making the practice copy. This takes about ten seconds.", flush=True)
-        with practice.make(Project(DEFAULT_ROOT), examples=args.with_examples) as copy:
-            print(practice.BANNER)
-            if people is None:
+        if people is None:
+            print("Making the practice copy. This takes about ten seconds.", flush=True)
+            with practice.make(Project(DEFAULT_ROOT), examples=args.with_examples) as copy:
+                print(practice.BANNER)
                 serve(copy.project, pages, practice.BANNER)
-            else:
+        else:
+            people.check()
+            print("Starting PostgreSQL, for the ledger, and making the practice copy. This takes about 20 seconds.", flush=True)
+            with practice_database.running() as database, practice.make(Project(DEFAULT_ROOT), examples=args.with_examples, database=database) as copy:
+                print(practice.BANNER)
                 practice.people_sign_in(copy, people.issuer, people.client_id, people.roles, people.links)
                 sign_in = signing_in(copy.project, people.secret)
                 print("Starting Keycloak. This takes up to two minutes.", flush=True)
                 with people.running(sign_in.client.reachable):
                     print(people.said(), flush=True)
-                    print(f"To check this copy's ledger and its proofs, in a second window:\n  .\\.venv\\Scripts\\python.exe scripts\\sign.py verify --in \"{copy.project.root}\"", flush=True)
-                    serve(copy.project, pages, practice.BANNER, sign_in)
+                    print("Press Enter in this window at any time to check the ledger, its definitions and its proofs. No other window can: only this one has the database's password.",
+                          flush=True)
+                    with checked_on_enter(copy.project):
+                        serve(copy.project, pages, practice.BANNER, sign_in)
     except practice.PracticeError as e:
         print(f"No practice copy: {e}")
         return 1
-    except (CantServe, NotStarted) as e:
+    except (CantServe, NotStarted, lineage_review.LedgerDown) as e:
         print(f"{PRODUCT} didn't start: {e}")
         return 1
     except KeyboardInterrupt:                            # Ctrl+C: how a person stops it

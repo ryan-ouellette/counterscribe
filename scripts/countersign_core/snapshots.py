@@ -2,7 +2,7 @@
 
 The ledger holds only fingerprints. To show what changed since an item was signed, the signed
 definition itself is kept in governance/signed/<hex>.json, where <hex> is the fingerprint without
-its "sha256:" prefix (colons are not allowed in Windows file names).
+its "sha256:" prefix (colons are not allowed in Windows file names). kept.py is what reads and adds them.
 
 Each file holds exactly the canonical JSON the fingerprint hashes, with no trailing newline, so the
 SHA-256 of the file's bytes equals its name. Canonical JSON has no line breaks, so git's line-ending
@@ -20,13 +20,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import ledger
 from .fingerprint import canonical
 from .items import Item, load_items
+from .kept import DEFINITIONS, Kept, KeptError, kept
 from .ledger_store import ledger_store
 from .project import Project
 
@@ -44,7 +44,12 @@ def _hex(fp: str) -> str:
 
 
 def snapshot_path(project: Project, fp: str) -> Path:
+    """Where its file is, for the backfill, which is about files in git only."""
     return project.signed_dir / f"{_hex(fp)}.json"
+
+
+def _place(project: Project) -> Kept:
+    return kept(project, DEFINITIONS)
 
 
 def _bytes_hash(data: bytes) -> str:
@@ -56,43 +61,26 @@ def snapshot_bytes(item: Item) -> bytes:
     return canonical(item.definition).encode("utf-8")
 
 
-def write_through(path: Path, data: bytes) -> None:
-    """Write a file and wait until it is on disk, so what comes after it never gets there first."""
-    with path.open("wb") as f:
-        f.write(data)
-        f.flush()
-        os.fsync(f.fileno())
-
-
-def write_snapshot(project: Project, item: Item) -> Path:
-    """Store the item's definition under its fingerprint. Safe to call again: an existing file is checked."""
+def write_snapshot(project: Project, item: Item) -> None:
+    """Store the item's definition under its fingerprint. Safe to call again: an existing one is checked."""
     data = snapshot_bytes(item)
     fp = item.fingerprint
     if _bytes_hash(data) != fp:      # cannot happen unless fingerprinting changes; refuse rather than guess
         raise SnapshotError(f"{item.id}: its definition does not hash to its fingerprint")
-    path = snapshot_path(project, fp)
-    if path.exists():
-        if _bytes_hash(path.read_bytes()) != fp:
-            raise SnapshotError(f"{project.rel(path)} exists but does not match its name; it has been altered")
-        return path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    write_through(tmp, data)
-    tmp.replace(path)
-    if _bytes_hash(path.read_bytes()) != fp:
-        path.unlink()
-        raise SnapshotError(f"{project.rel(path)} did not read back correctly, so it was removed")
-    return path
+    try:
+        _place(project).add(_hex(fp), data)
+    except KeptError as e:
+        raise SnapshotError(str(e)) from None
 
 
 def read_snapshot(project: Project, fp: str) -> dict | None:
-    """The signed definition for a fingerprint, or None when there is no snapshot. Refuses an altered file."""
-    path = snapshot_path(project, fp)
-    if not path.exists():
+    """The signed definition for a fingerprint, or None when there is no snapshot. Refuses an altered one."""
+    place, name = _place(project), _hex(fp)
+    data = place.read(name)
+    if data is None:
         return None
-    data = path.read_bytes()
     if _bytes_hash(data) != fp:
-        raise SnapshotError(f"{project.rel(path)} does not match its name; it has been altered")
+        raise SnapshotError(f"{place.shown(name)} does not match its name; it has been altered")
     return json.loads(data.decode("utf-8"))
 
 
@@ -118,26 +106,22 @@ def _sign_entries(project: Project) -> list[dict]:
 def verify_snapshots(project: Project | None = None) -> SnapshotReport:
     project = project or Project()
     report = SnapshotReport()
-    files = sorted(project.signed_dir.glob("*.json")) if project.signed_dir.exists() else []
-    report.count = len(files)
-    on_disk = set()
-    for f in files:
-        name = PREFIX + f.stem
-        on_disk.add(name)
-        if _bytes_hash(f.read_bytes()) != name:
-            report.altered.append(project.rel(f))
+    place = _place(project)
+    names = place.names()
+    report.count = len(names)
+    there = {PREFIX + name for name in names}
+    report.altered = [place.shown(name) for name in names if _bytes_hash(place.read(name) or b"") != PREFIX + name]
     referenced = set()
     for e in _sign_entries(project):
         fp = e.get("fingerprint")
         referenced.add(fp)
-        if fp in on_disk:
+        if fp in there:
             continue
         if e.get("method") == "imported":
             report.imported_without.append(e.get("item", "?"))
         else:
             report.missing.append(f"{e.get('item', '?')} ({fp})")
-    report.unreferenced = sorted(project.rel(project.signed_dir / f"{n[len(PREFIX):]}.json")
-                                 for n in on_disk - referenced)
+    report.unreferenced = sorted(place.shown(n[len(PREFIX):]) for n in there - referenced)
     return report
 
 
@@ -189,7 +173,8 @@ def backfill(plan: BackfillPlan) -> list[Path]:
         if _bytes_hash(snapshot_bytes(item)) != fp:
             raise SnapshotError(f"{item.id} changed since the backfill was planned; plan again. "
                                 f"{len(written)} snapshot(s) were written before this.")
-        written.append(write_snapshot(project, item))
+        write_snapshot(project, item)
+        written.append(snapshot_path(project, fp))
     if ledger.digest(ledger_store(project)) != plan.ledger_hash:   # belt and braces: the backfill must never touch it
         raise SnapshotError("The ledger changed while the backfill ran. Check the sign-off ledger.")
     return written

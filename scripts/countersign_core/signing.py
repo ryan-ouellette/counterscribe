@@ -38,11 +38,12 @@ Many items at once (R-093): plan_batch and commit_batch, further down, with the 
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from . import (catalog_entries, catalog_entry, catalog_shells, ledger, lineage_decision, lineage_signing, metric_link, pbi_items, pbi_links,
                proofs, rules, snapshots)
-from .ledger_store import LedgerStore, ledger_store
+from .ledger_store import LedgerStore, ledger_store, problems_of_place
 from .dbt_state import DbtAccess, dbt_access, tests_result
 from .identity import Acting, GitIdentity, Identity, IdentityError, IdentitySource, Signer, acting, signer_for  # noqa: F401
 from .items import Item, load_items, resolve
@@ -431,35 +432,60 @@ def _now() -> str:
     return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
 
 
-def _record(project: Project, new: list[dict], head: str, items: list = (), proof: proofs.Proof | None = None) -> list[dict]:
+def _record(project: Project, new: list[dict], head: str, items: list = (), proof: proofs.Proof | None = None,
+            again: Callable[[], list[dict]] | None = None) -> list[dict]:
     """The one place that writes to the ledger. What an entry points at comes first, all while no other program can write, and each on disk before the
-    next: the proof, the signed definitions, the entries. So a stop at any point never leaves an entry without its proof or its definition."""
-    if proof is not None:
-        if len(new) != 1 or (why := proofs.problems(project, new[0], proof)):
-            raise ledger.LedgerError("Nothing was written: the proof isn't one for this decision" + (f" ({why[0]})" if len(new) == 1 else ""))
-        if new[0]["proved_at"] <= proofs.last(project, new[0]["signer"]):
-            raise ledger.LedgerError("Nothing was written: that sign-in isn't later than the one of the last signature")
+    next: the proof, the signed definitions, the entries. So a stop at any point never leaves an entry without its proof or its definition.
+    again: ledger.append says when it is asked. What it gives needs the same proof."""
+    _proof_holds(project, new, proof)
+
+    def once_more() -> list[dict]:
+        now = again()
+        _proof_holds(project, now, proof)
+        return now
 
     def first() -> None:
         if proof is not None:
+            _later_than_the_last(project, new[0], proof)               # asked again: only now can no other signature of theirs come in between
             proofs.save(project, proof)
         for item in items:
             snapshots.write_snapshot(project, item)
-    return ledger.append(ledger_store(project), new, head, first)
+    return ledger.append(ledger_store(project), new, head, first, once_more if again else None)
+
+
+def _proof_holds(project: Project, new: list[dict], proof: proofs.Proof | None) -> None:
+    if proof is None:
+        return
+    if len(new) != 1 or (why := proofs.problems(project, new[0], proof)):
+        raise ledger.LedgerError("Nothing was written: the proof isn't one for this decision" + (f" ({why[0]})" if len(new) == 1 else ""))
+    _later_than_the_last(project, new[0], proof)
+
+
+def _later_than_the_last(project: Project, entry: dict, proof: proofs.Proof) -> None:
+    if proof.fields()["proved_at"] <= proofs.last(project, entry["signer"]):
+        raise ledger.LedgerError("Nothing was written: that sign-in isn't later than the one of the last signature")
 
 
 def _schema(who: dict) -> int:
     return ledger.SCHEMA_WITH_IDENTITY if "identity" in who else ledger.SCHEMA
 
 
-def commit(plan: SignPlan, proof: proofs.Proof | None = None) -> list[dict]:
-    """Write one ledger entry per item in the plan. Refuses unless every check passed. proof: for somebody who signed in, that they did so again for this."""
+def commit(plan: SignPlan, proof: proofs.Proof | None = None, again: Callable[[], SignPlan] | None = None) -> list[dict]:
+    """Write one ledger entry per item in the plan. Refuses unless every check passed. proof: for somebody who signed in, that they did so again for this.
+    Without again, any other entry written since refuses it. again: for a screen. It plans the same decision once more when that happened, while no other
+    program can write, and raises when what the person was shown changed."""
+    new = _new_entries(plan, proof, again is not None)
+    return _record(plan.project, new, plan.ledger_head, [c.item for c in plan.checks], proof, (lambda: _new_entries(again(), proof, True)) if again else None)
+
+
+def _new_entries(plan: SignPlan, proof: proofs.Proof | None, by_decision: bool) -> list[dict]:
+    """Everything checked once more, and the entries that say it. by_decision: another entry since the plan is no reason to refuse here."""
     if not plan.ok or plan.acting is None or not plan.acting.ok or plan.acting.signer.id != plan.signer:
         raise ledger.LedgerError("Not signed: the plan has problems or checks that weren't run "
                                  "(not checked blocks signing like a failure). Fix them and plan again.")
     who = _fields(plan.acting, proof)                    # signer, signer_role and the source's fields
     store = ledger_store(plan.project)
-    if plan.ledger_head is None or store.head() != plan.ledger_head:
+    if plan.ledger_head is None or not by_decision and store.head() != plan.ledger_head:
         raise ledger.LedgerConflict("Not signed: the ledger changed since this sign-off was planned (another "
                                     "entry was written). Plan again. Nothing was written.")
     problems = _ledger_problems(store)
@@ -491,7 +517,7 @@ def commit(plan: SignPlan, proof: proofs.Proof | None = None) -> list[dict]:
             raise ledger.LedgerConflict("Not signed: an entry's file, its source, the model or the catalog's metric changed since it "
                                         "was shown. Look at it again. Nothing was written.")
     signed_at = _now()
-    return _record(plan.project, [_sign_entry(plan, check, who, signed_at) for check in plan.checks], plan.ledger_head, [c.item for c in plan.checks], proof)
+    return [_sign_entry(plan, check, who, signed_at) for check in plan.checks]
 
 
 def _fields(who: Acting, proof: proofs.Proof | None = None) -> dict:
@@ -992,17 +1018,27 @@ def sign_reviewed(project: Project | None, refs: list[str], expected: dict[str, 
 
 def revoke(project: Project | None, ref: str, signer: str, reason: str, *,
            identity: Identity | None = None, role: str | None = None,
-           source: IdentitySource | None = None, seen: str | None = None, proof: proofs.Proof | None = None) -> dict:
+           source: IdentitySource | None = None, seen: str | None = None, proof: proofs.Proof | None = None,
+           again: Callable[[], object] | None = None) -> dict:
     """Withdraw a signature without editing the item. Only the owner (or, for reviews, a listed signer).
-    seen: the ledger's head when the person was shown what this changes. Another entry since then refuses it with LedgerConflict.
-    proof: for somebody who signed in, that they did so again for this."""
+    seen: the ledger's head when the person was shown what this changes. Another entry since then refuses it with LedgerConflict, unless there is again.
+    proof: for somebody who signed in, that they did so again for this. again: for a screen, as in commit: it raises when what they were shown changed."""
     project = project or Project()
-    store = ledger_store(project)
-    head = store.head()                       # the ledger the status below is read from
-    if seen is not None and head != seen:
+    head = ledger_store(project).head()       # the ledger the status below is read from
+    if seen is not None and head != seen and again is None:
         raise ledger.LedgerConflict("Not revoked: the ledger changed since this was shown. Look at it again. Nothing was written.")
+
+    def entry() -> dict:
+        return _revoke_entry(project, ref, signer, reason, acting(project, signer, role, identity=identity, source=source), proof)
+
+    def once_more() -> list[dict]:
+        again()
+        return [entry()]
+    return _record(project, [entry()], seen or head, proof=proof, again=once_more if again else None)[0]
+
+
+def _revoke_entry(project: Project, ref: str, signer: str, reason: str, who: Acting, proof: proofs.Proof | None) -> dict:
     section, more = ledger.METADATA, {}
-    who = acting(project, signer, role, identity=identity, source=source)
     if pbi_items.is_pbi(ref) or metric_link.is_link(ref):     # works for an item that is gone from the model too
         source_of = pbi_links if metric_link.is_link(ref) else pbi_items
         item_id, latest = ref, source_of.latest_entries(project).get(ref)
@@ -1054,14 +1090,13 @@ def revoke(project: Project | None, ref: str, signer: str, reason: str, *,
     if problems:
         raise ledger.LedgerError("Not revoked: " + "; ".join(problems))
     rubric, fields = load_rubric(project), _fields(who, proof)
-    entry = {
+    return {
         "item": item_id, "kind": kind, "action": "revoke", "schema": _schema(fields), "section": section, "method": "revoke",
         "fingerprint": signed_fingerprint, **fields,
         "signed_on": dt.date.today().isoformat(), "signed_at": _now(),
         "rubric_version": rubric_version(rubric), "rubric_hash": rubric_hash(rubric),
         "reason": reason.strip(), **more,
     }
-    return _record(project, [entry], head, proof=proof)[0]
 
 
 # ---------------------------------------------------------------- verify
@@ -1099,4 +1134,5 @@ def verify(project: Project | None = None, proofs_elsewhere: bool = False) -> Ve
     store = ledger_store(project)
     return VerifyResult(ledger.verify_chain(store), item_statuses(project),
                         len(store.read_lines()), snapshots.verify_snapshots(project),
-                        ledger.verify_entries(store) + lineage_signing.entry_problems(project), kept)
+                        ledger.verify_entries(store) + lineage_signing.entry_problems(project)
+                        + [f"the database isn't as this version expects: {p}" for p in problems_of_place(project)], kept)

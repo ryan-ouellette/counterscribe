@@ -97,7 +97,7 @@ export function AfterForm({ on }: { on: Deciding }) {
       <p role="status">
         {step.looking ? 'Looking in the ledger…'
           : step.forgotten ? 'The app no longer knows this check, so it can’t tell.'
-            : "The app isn't answering. Check that it is still running, then look again. Nothing is sent a second time."}
+            : `${step.why} Then look again. Nothing is sent a second time.`}
       </p>
       {!step.looking && <p className="buttons"><button type="button" onClick={() => on.look(step.token)}>Look again</button> <a className="button" href={DECISIONS}>Open Decisions</a></p>}
     </Step>

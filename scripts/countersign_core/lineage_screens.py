@@ -49,6 +49,7 @@ AGAIN = "Sign this {} again"                                 # the form's title 
 DECIDE = "Choose what to do about this table, under Decide on this page."
 CANT_ACCEPT = "This can't be accepted, because nobody can say what would be accepted."
 FIRST_CHECK = " First make it possible to check: To do says how."
+CAN_DO = " What you can do here: {}."
 NO_STEP = f"There is no step for this one: {PRODUCT} has no way to read further here. It stays \"Couldn't check\", which never counts as passed."
 
 
@@ -283,6 +284,13 @@ def _todo(cards: list[str], look: list[str], ready: list[str]) -> tuple[list[str
     return [*first, DECIDE, *(c for c in others if not in_settings(c))], [c for c in others if in_settings(c)]
 
 
+def _cant_accept(names: list[str], step: bool) -> str:
+    """For a table that couldn't be checked. names: the buttons right below that can be used. To do is named only when there are none, because it
+    points back here when there are."""
+    can = " or ".join(n[:1].lower() + n[1:] for n in names)
+    return CANT_ACCEPT + (CAN_DO.format(can) if can else FIRST_CHECK if step else "")
+
+
 def _change(row: Any, kind: str, places: list[tuple[str, str]]) -> list[Fact]:
     """The decisions this action would replace: when every place it could be about has one of this kind that counts."""
     signed = {about(f.item): f for f in row.decisions if f.kind == kind and f.counts}
@@ -301,6 +309,7 @@ def a_table(view: View, which: str, nobody: str, actions: list[tuple[str, list[s
     ready = [kind for kind, why, places in actions if offered is not None and places and not why]
     todo, settings = _todo([*(first or [NO_STEP]), *beside(r)] if unchecked else r.todo, decision_cards(r), ready)
     change = {kind: _change(r, kind, places) if kind in CHANGES else [] for kind, _, places in actions}
+    names = {kind: CHANGES[kind] if change[kind] else ACTIONS[kind] for kind, _, _ in actions}
     return plain({
         **table(m, t), "model": m.name, "model_id": model_id(m), "scanned": m.scanned,
         "picture": _picture(t.picture, pages, which) if t.picture else None, "unread": "" if t.picture else t.detail,
@@ -308,10 +317,10 @@ def a_table(view: View, which: str, nobody: str, actions: list[tuple[str, list[s
         "todo": todo, "in_settings": [*r.in_settings, *settings],
         "built": [{"name": name, "maybe": t.maybe.get(name, ""), "answers": [{"question": q, "answer": a, "why": w} for q, a, w in answers]} for name, answers in t.asked],
         "signed": [_decision(view, f, asked(f)) for f in r.decisions],
-        "nobody": nobody, "cant_accept": CANT_ACCEPT + (FIRST_CHECK if first else "") if unchecked else "",
+        "nobody": nobody, "cant_accept": _cant_accept([names[k] for k in ready], bool(first)) if unchecked else "",
         "form": {**vars(offered), "first_day": Exact(offered.first_day), "last_day": Exact(offered.last_day)} if offered is not None else None,
         # old: the decision whose answers the form starts with, when there is just one to change
-        "actions": [{"kind": kind, "name": CHANGES[kind] if change[kind] else ACTIONS[kind], "why_not": why, "ready": kind in ready,
+        "actions": [{"kind": kind, "name": names[kind], "why_not": why, "ready": kind in ready,
                      "old": decision_id(change[kind][0].item) if kind in ready and len(change[kind]) == 1 else "",
                      "places": [{"id": place_id(key), "name": name} for key, name in places] if kind in ready else [],
                      "roles": _to_choose((roles or {}).get(kind, ()))} for kind, why, places in actions]})

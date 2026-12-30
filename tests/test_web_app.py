@@ -171,6 +171,8 @@ class Service(unittest.TestCase):
             self.assertEqual(page["in_settings"], [])
         page = self.table("Contoso Stores", "Postcodes")                                                     # and the core lets this one be explained
         self.assertEqual((page["todo"], len(page["in_settings"])), ([lineage_screens.DECIDE], 1))
+        self.assertEqual(page["cant_accept"], "This can't be accepted, because nobody can say what would be accepted. What you can do here: explain how it's loaded.")
+        self.assertEqual([a["name"] for a in page["actions"] if a["ready"]], ["Explain how it's loaded"])     # the button right below it
         self.assertEqual(len(self.table("Contoso Stores", "Old Promotions")["todo"]), 1)                      # and not this one
         self.assertEqual(self.table("Contoso Stores", "Staff Uploads")["cant_accept"], "")
 

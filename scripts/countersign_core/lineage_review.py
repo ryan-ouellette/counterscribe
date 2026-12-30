@@ -12,6 +12,10 @@
     was_written(project, seen)
                               look in the ledger, for whoever never heard the answer
 
+What is compared is this decision, not the whole ledger: its own newest entry, its facts, who signs, and what it would change. Somebody else's signature on
+another table doesn't cancel this one, unless it changes what the person was shown. When one was written since, all of it is worked out again while no
+other program can write (signing.commit and revoke, again), and the new entry follows the newest.
+
 Signing goes through signing.plan_decision and signing.commit, and withdrawing through signing.revoke, as sign.py does, so a screen can't do what a
 command refuses. The signer is whoever the identity source says is asking: there is no name to pass in. Whether a screen may write at all
 in this project is lineage_signing.signs_on_a_screen, which both ask too.
@@ -26,7 +30,7 @@ from dataclasses import dataclass, field
 
 from . import ledger, lineage_decision as ld, lineage_rules, lineage_signing as ls, proofs, signing, web_identity
 from .identity import CHOOSE_ROLE, acting
-from .ledger_store import LedgerBusy, ledger_store
+from .ledger_store import LedgerBusy, LedgerDown, LedgerUnsure, in_database, ledger_store, problems_of_place, settled
 from .lineage_rules import Row
 from .project import Project
 
@@ -48,6 +52,7 @@ class Checked:
     wish: ls.Wish | ls.Withdrawal
     ready: ls.ToSign | ls.ToWithdraw
     ledger_head: str
+    newest: str = ""                                 # the hash of the newest entry about this item, or nothing
     problems: list[tuple[str, str]] = field(default_factory=list)       # (the field of the wish it is about or "", why it can't be done)
     changes: list[Change] = field(default_factory=list)
     signer: tuple[str, str, str] = ("", "", "")      # ID, name and role
@@ -79,9 +84,9 @@ class Checked:
                             "signer_role": self.signer[2], "expires_on": definition.get("expires_on")})
 
     def same_as(self, other: "Checked") -> bool:
-        """Whether a person who read the one has read the other: the decision, who signs, the ledger and what it changes."""
-        return (self.wish, self.ready, self.ledger_head, self.signer, self.changes, self.problems) == \
-            (other.wish, other.ready, other.ledger_head, other.signer, other.changes, other.problems)
+        """Whether a person who read the one has read the other: the decision, its newest entry, who signs and what it changes."""
+        return (self.wish, self.ready, self.newest, self.signer, self.changes, self.problems) == \
+            (other.wish, other.ready, other.newest, other.signer, other.changes, other.problems)
 
 
 class Changed(RuntimeError):
@@ -97,11 +102,16 @@ class NotHere(RuntimeError):
 
 
 class NotWritten(RuntimeError):
-    """The ledger refused, and nothing was written. busy: another program was writing, so trying again may work."""
+    """The ledger refused, and nothing was written. busy: another program was writing, so trying again may work. down: its database didn't answer."""
 
-    def __init__(self, busy: bool):
+    def __init__(self, busy: bool, down: bool = False):
         super().__init__("the ledger refused it")        # its own words can name an item, so they stay out
-        self.busy = busy
+        self.busy, self.down = busy, down
+
+
+def moves(project: Project) -> str:
+    """What to compare to see whether somebody signed since, where several programs may. Nothing for a file: it is read again when a person asks. Raises LedgerDown."""
+    return ledger_store(project).head() if in_database(project) else ""
 
 
 # ---------------------------------------------------------------- what it would do
@@ -123,6 +133,24 @@ def check(project: Project, wish: ls.Wish | ls.Withdrawal, role: str = "") -> Ch
     return found
 
 
+def verified(project: Project) -> list[str]:
+    """What sign.py verify checks of the ledger, in a few lines and with no name, for the window that made a practice copy: no other program has the password
+    of its database. Everything is read from the ledger again. Raises LedgerDown."""
+    found = signing.verify(project)
+    wrong = [*found.chain_problems, *found.entry_problems, *(f"definition altered: {x}" for x in found.snapshots.altered),
+             *(f"definition missing: {x}" for x in found.snapshots.missing), *(f"proof missing: {x}" for x in found.proofs.missing), *(f"proof wrong: {x}" for x in found.proofs.wrong)]
+    lines = [f"Ledger: {ledger_store(project).location()}, {found.entry_count} entries"]
+    if wrong:
+        return [*lines, "  SOMETHING IS WRONG:", *(f"    - {w}" for w in wrong)]
+    return [*lines, "  Chain: intact", f"  Definitions: {found.snapshots.count}, and each matches its name", f"  Proofs: {found.proofs.checked}, each checked against the key that was saved with it",
+            *(f"    {n} from {service}, key {key}" for (service, key), n in sorted(found.proofs.keys.items())),
+            *(["    not checked: whether this key really belongs to the sign-in service. Compare with what it publishes"] if found.proofs.keys else [])]
+
+
+def _as_expected(project: Project) -> list[tuple[str, str]]:
+    return [("", f"Nothing can be signed in this database: {p}") for p in problems_of_place(project)]
+
+
 def roles(project: Project, wish: ls.Wish | ls.Withdrawal) -> list[str]:
     """The roles of whoever is asking that may do this."""
     state = ls.load(project)
@@ -135,9 +163,12 @@ def _signer(who) -> tuple[str, str, str]:
 
 def _check_signing(project: Project, wish: ls.Wish) -> Checked:
     plan = signing.plan_decision(project, wish, None)
-    found = Checked(wish, plan.ready, plan.ledger_head, signer=_signer(plan.acting.signer), plan=plan)
+    found = Checked(wish, plan.ready, plan.ledger_head, _newest(project, plan.ready.key), signer=_signer(plan.acting.signer), plan=plan)
     if not plan.ok:
-        found.problems = _problems(plan)
+        found.problems = _problems(plan) + _as_expected(project)
+        return found
+    if wrong := _as_expected(project):
+        found.problems = wrong
         return found
     state, item, signed = ls.load(project), plan.ready.item, ls.signatures(project)
     before = next((s.times for s in signed.found if s.item == item.id), 0)
@@ -150,10 +181,14 @@ def _check_withdrawal(project: Project, wish: ls.Withdrawal) -> Checked:
     head = ledger_store(project).head()
     who, state = acting(project), ls.load(project)
     ready = ls.to_withdraw(state, wish, who.signer if who.ok else None)
-    found = Checked(wish, ready, head, list(ready.problems), signer=_signer(who.signer))
+    found = Checked(wish, ready, head, _newest(project, wish.item), list(ready.problems) + _as_expected(project), signer=_signer(who.signer))
     if not found.problems:
         found.changes = _changes(project, state, ls.signatures(project), wish.item)
     return found
+
+
+def _newest(project: Project, item: str) -> str:
+    return next((ledger.line_hash(line.raw) for line in reversed(ledger_store(project).read_lines()) if line.entry and line.entry.get("item") == item), "")
 
 
 def _problems(plan: signing.SignPlan) -> list[tuple[str, str]]:
@@ -190,9 +225,11 @@ def _since(project: Project, head: str) -> list[dict]:
 
 
 def _what_changed(project: Project, seen: Checked, now: Checked) -> list[str]:
-    """In plain words, for the person who read seen. Never who signed, or an item's ID. Never empty."""
+    """In plain words, for the person who read seen: that nothing was written for them, and why. When somebody was first at this very decision,
+    that is said before anything else. Never who signed, or an item's ID."""
     state = ls.load(project)
-    one, out = len(seen.changes) == 1, []
+    one, out, first = len(seen.changes) == 1, [], []
+    done = "withdrawn" if seen.withdraws else "signed"
 
     def words(said: tuple[str, str]) -> str:
         return f"{said[0]} ({said[1]})" if said[1] else said[0]
@@ -207,22 +244,23 @@ def _what_changed(project: Project, seen: Checked, now: Checked) -> list[str]:
             out.append(f"{its} status would have become {words(c.after)}, and would now become {words(after[c.key])}.")
     known = {c.key for c in seen.changes}
     out += [f"It would now change {c.table} too." for c in now.changes if c.key not in known]
-    item = seen.writes[1]
+    item, moved = seen.writes[1], bool(out)
     for e in _since(project, seen.ledger_head):
         withdrew = e.get("action") == "revoke"
         if e.get("item") == item:
-            out.append("Someone withdrew this decision in the meantime." if withdrew else "Someone signed this decision in the meantime.")
-        else:
+            first.append(f"Someone {'withdrew' if withdrew else 'signed'} this decision in the meantime.")
+        elif moved:                                   # it may be why. On its own it is no reason to stop anybody
             out.append(f"Someone {'withdrew' if withdrew else 'signed'} something else in the meantime.")
     if now.signer != seen.signer:
         out.append(f"The person or the role that signs{'' if web_identity.asked() else ' on this computer'} is another one now.")
     if now.ready.today != seen.ready.today:
         out.append(f"The date changed: it is now {ld.day_words(now.ready.today.isoformat())}.")
-    if not out and now.problems:
-        out.append(f"It can't be {'withdrawn' if seen.withdraws else 'signed'} as it is any more. The reason is below.")
-    if not out:
+    if not (first or out) and now.problems:
+        out.append(f"It can't be {done} as it is any more. The reason is below.")
+    if not (first or out):
         out.append("What it rests on changed. Read again what is below.")
-    return list(dict.fromkeys(out))
+    lead = [*first, f"Nothing was {done} for you."] if first else [f"Nothing was {done}, because the facts changed."]
+    return list(dict.fromkeys([*lead, *out]))
 
 
 # ---------------------------------------------------------------- the two that write
@@ -235,29 +273,40 @@ def still(project: Project, seen: Checked) -> Checked:
     return now
 
 
-def _write(project: Project, seen: Checked, how: Callable[[Checked], dict]) -> dict:
-    """The new ledger entry. Raises Changed when anything isn't as it was shown, and NotWritten when the ledger refuses: nothing is written then."""
+def _write(project: Project, seen: Checked, how: Callable[[Checked, Callable[[], Checked]], dict]) -> dict:
+    """The new ledger entry. Raises Changed when anything isn't as it was shown, and NotWritten when the ledger refuses: nothing is written then.
+    how: gets the decision as it is now, and what works it out once more if somebody writes before this does."""
     if not ls.signs_on_a_screen(project):
         raise NotHere("signing on a screen works in a practice copy only")
-    now = still(project, seen)
     try:
+        now = still(project, seen)
         with web_identity.using(seen.role):          # the role that was picked, for the last look at who is signing
-            return how(now)
-    except ledger.LedgerConflict:
+            return how(now, lambda: still(project, seen))
+    except LedgerBusy:
+        raise NotWritten(True) from None
+    except LedgerUnsure:                             # not NotWritten: it may be. Whoever asked has to look
+        raise
+    except LedgerDown:
+        raise NotWritten(False, down=True) from None
+    except ledger.LedgerError as e:                  # refused because of what somebody else just did, or for a reason of its own
         now = check(project, seen.wish, seen.role)
-        raise Changed(now, _what_changed(project, seen, now)) from None
-    except ledger.LedgerError as e:
-        raise NotWritten(isinstance(e, LedgerBusy)) from None
+        if isinstance(e, ledger.LedgerConflict) or not now.same_as(seen):
+            raise Changed(now, _what_changed(project, seen, now)) from None
+        raise NotWritten(False) from None
 
 
 def sign(project: Project, seen: Checked, proof: proofs.Proof | None = None) -> dict:
-    return _write(project, seen, lambda now: signing.commit(now.plan, proof)[0])           # which looks at the ledger and the facts once more
+    return _write(project, seen, lambda now, again: signing.commit(now.plan, proof, lambda: again().plan)[0])     # which looks at the facts once more
 
 
 def withdraw(project: Project, seen: Checked, proof: proofs.Proof | None = None) -> dict:
-    return _write(project, seen, lambda now: signing.revoke(project, now.wish.item, now.signer[0], now.wish.words, seen=now.ledger_head, proof=proof))
+    return _write(project, seen, lambda now, again: signing.revoke(project, now.wish.item, now.signer[0], now.wish.words, seen=now.ledger_head, proof=proof,
+                                                                   again=again))
 
 
 def was_written(project: Project, seen: Checked) -> bool:
-    """Whether this very decision was signed or withdrawn after it was shown."""
-    return any((e.get("action"), e.get("item"), e.get("fingerprint")) == seen.writes for e in _since(project, seen.ledger_head))
+    """Whether this very decision was signed or withdrawn after it was shown, by the same person: somebody else may have signed the same words.
+    One that is still being saved is waited for. Raises LedgerDown or LedgerBusy when that can't be known now."""
+    settled(project)
+    return any((e.get("action"), e.get("item"), e.get("fingerprint"), e.get("signer")) == (*seen.writes, seen.signer[0])
+               for e in _since(project, seen.ledger_head))

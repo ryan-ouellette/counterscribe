@@ -29,7 +29,7 @@ import sign_in  # noqa: E402
 import sign  # noqa: E402  (scripts)
 from session import CANT_SIGN  # noqa: E402
 
-from countersign_core import identity, ledger, ledger_store, lineage_decision as ld, lineage_review, lineage_signing as ls, practice, proofs, signing, snapshots, web_identity
+from countersign_core import identity, kept, ledger, ledger_store, lineage_decision as ld, lineage_review, lineage_signing as ls, practice, proofs, signing, snapshots, web_identity
 from countersign_core.project import Project
 
 SAID = {"action": "sign", "item": "lineagegap:made-up", "fingerprint": "sha256:" + "a" * 64, "reason": "", "signer": "contoso-owner",
@@ -191,8 +191,7 @@ class Proving(ts.People):
         for name, value in PERSONAL.items():
             with self.subTest(name):
                 self.claims(lambda c, name=name, value=value: {**c, name: value})
-                with mock.patch.object(snapshots, "write_through", side_effect=AssertionError("written")), \
-                        mock.patch.object(proofs, "write_through", side_effect=AssertionError("written")):
+                with mock.patch.object(kept, "write_through", side_effect=AssertionError("written")):
                     self.refused("personal")
         said = " ".join(self.said)
         self.assertIn("preferred_username", said)
@@ -342,6 +341,9 @@ class Saving(unittest.TestCase):
     def nothing_was_written(self) -> None:
         self.assertEqual(self.ledger.read_bytes(), self.before)
 
+    def file_of(self, entry: dict) -> Path:
+        return self.project.root / proofs.FOLDER / f"{entry['proof'].removeprefix('sha256:')}.json"
+
     def verify(self, *more: str) -> tuple[int, str]:
         out = io.StringIO()
         with contextlib.redirect_stdout(out), mock.patch("sys.argv", ["sign.py", "verify", "--in", str(self.project.root), *more]), \
@@ -357,11 +359,11 @@ class Saving(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual((entry["schema"], entry["identity"], entry["signer"], entry["signer_role"]), (4, "sso", "contoso-owner", "Business Owner"))
                 self.assertRegex(entry["proved_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00$")
-                kept = json.loads((self.project.root / proofs.FOLDER / f"{entry['proof'].removeprefix('sha256:')}.json").read_text())
-                self.assertEqual(set(kept), {"token", "key", "part", "subject_claim"})
-                self.assertEqual(set(kept["key"]), {"kty", "n", "e"})
-                self.assertEqual(proofs.personal(kept["token"]), [])
-                self.assertEqual("sha256:" + hashlib.sha256(proofs._path(self.project, entry["proof"]).read_bytes()).hexdigest(), entry["proof"])
+                stored = json.loads(self.file_of(entry).read_text())
+                self.assertEqual(set(stored), {"token", "key", "part", "subject_claim"})
+                self.assertEqual(set(stored["key"]), {"kty", "n", "e"})
+                self.assertEqual(proofs.personal(stored["token"]), [])
+                self.assertEqual("sha256:" + hashlib.sha256(self.file_of(entry).read_bytes()).hexdigest(), entry["proof"])
                 self.assertEqual(proofs.why_not(self.project, entry), "")
         self.assertNotRegex(self.ledger.read_text(encoding="utf-8"), r"Contoso Owner|@")
         with mock.patch("socket.socket", side_effect=AssertionError("a network")):
@@ -375,7 +377,7 @@ class Saving(unittest.TestCase):
             seen = lineage_review.check(self.project, ls.Withdrawal(first["item"], "The team counts them by itself now"))
         self.assertEqual(seen.problems, [])
         with self.assertRaises(lineage_review.NotWritten):                 # the one it was signed with never does
-            self.write(seen, proofs._read(proofs._path(self.project, first["proof"])))
+            self.write(seen, proofs._read(self.file_of(first).read_bytes()))
         entry = self.write(seen, self.proof(seen))
         self.assertEqual((entry["action"], entry["schema"]), ("revoke", 4))
         self.assertNotEqual(entry["proof"], first["proof"])
@@ -415,7 +417,7 @@ class Saving(unittest.TestCase):
     def test_a_proof_with_a_name_in_it_is_never_on_disk(self):
         seen = self.check()
         for name, value in PERSONAL.items():
-            with self.subTest(name), mock.patch.object(proofs, "write_through", side_effect=AssertionError("written")):
+            with self.subTest(name), mock.patch.object(kept, "write_through", side_effect=AssertionError("written")):
                 self.refuses(seen, self.proof(seen, claims={name: value}))
 
     def test_a_proof_signed_by_another_key(self):
@@ -469,7 +471,7 @@ class Saving(unittest.TestCase):
 
         def before(where, name):
             return mock.patch.object(where, name, side_effect=Stopped)
-        steps = {"before the proof": (before(proofs, "write_through"), 0, 0), "in the middle of the proof": (after(proofs, "write_through"), 0, 0),
+        steps = {"before the proof": (before(kept, "write_through"), 0, 0), "in the middle of the proof": (after(kept, "write_through"), 0, 0),
                  "after the proof": (after(proofs, "save"), 0, 1), "after the definition": (after(snapshots, "write_snapshot"), 0, 1),
                  "before the entry": (before(type(ledger_store.ledger_store(self.project)), "_check"), 0, 1)}
         for step, (stop, entries, saved) in steps.items():
@@ -515,12 +517,12 @@ class Saving(unittest.TestCase):
 
     def test_a_proof_that_was_changed(self):
         entry = self.sign()
-        path = proofs._path(self.project, entry["proof"])
-        kept = json.loads(path.read_text())
-        other = self.there.signed(json.loads(proofs._text(kept["token"])), OTHER_KEY)
-        for change in ({"part": "another"}, {"token": other}, {"key": {**kept["key"], "e": "AQAC"}}, {"key": {}}, {"subject_claim": "aud"}, {"more": "x"}):
+        path = self.file_of(entry)
+        stored = json.loads(path.read_text())
+        other = self.there.signed(json.loads(proofs._text(stored["token"])), OTHER_KEY)
+        for change in ({"part": "another"}, {"token": other}, {"key": {**stored["key"], "e": "AQAC"}}, {"key": {}}, {"subject_claim": "aud"}, {"more": "x"}):
             with self.subTest(list(change)):
-                path.write_text(json.dumps({**kept, **change}))
+                path.write_text(json.dumps({**stored, **change}))
                 self.assertFalse(next(f for f in ls.facts(self.project).found if f.item == entry["item"]).counts)
                 for more in ((), ("--proofs-elsewhere",)):                 # that option never excuses a wrong one
                     code, said = self.verify(*more)
@@ -530,8 +532,8 @@ class Saving(unittest.TestCase):
     def test_the_entry_fixes_every_part_of_the_proof(self):
         """Each change alone, in the fixed form and in the right place: only the hash can tell."""
         entry = self.sign()
-        path = proofs._path(self.project, entry["proof"])
-        before = proofs._read(path)
+        path = self.file_of(entry)
+        before = proofs._read(path.read_bytes())
         # The same token written another way (its last character has bits that nobody reads), and the same key with a member that isn't kept
         token = before.token[:-1] + chr(ord(before.token[-1]) + 1)
         n = before.key["n"]
@@ -554,7 +556,7 @@ class Saving(unittest.TestCase):
     def test_a_sign_in_behind_two_entries(self):
         """The same key written with a zero in front makes another file with another hash, so the ledger's own rule doesn't see it."""
         entry = self.sign()
-        before = proofs._read(proofs._path(self.project, entry["proof"]))
+        before = proofs._read(self.file_of(entry).read_bytes())
         n = b"\0" + base64.urlsafe_b64decode(before.key["n"] + "==")
         twin = dataclasses.replace(before, key={**before.key, "n": base64.urlsafe_b64encode(n).rstrip(b"=").decode()})
         proofs.save(self.project, twin)
@@ -720,12 +722,14 @@ class OverTheService(ts.Asks):
                 if when == "after":
                     self.go(cookie, confirm)
                 at = self.ledger.read_bytes()
+                place = self.app.session._reviews._kept[confirm["token"]].seen.wish.place
+                same = ls.Wish(ld.LOAD, place, words=f"Uploaded by hand from the counters, {when}", source_kind="file upload", team="Stores team")
                 with mock.patch.object(practice, "has_people", return_value=False):
-                    signing.commit(signing.plan_decision(self.project, fd.wish("door-counts", words=f"Uploaded by hand from the counters, {when}"), "contoso-owner"))
+                    signing.commit(signing.plan_decision(self.project, same, "contoso-owner"))
                 asked = len(self.there.asked)
                 found = self.send(cookie, guard.SIGN if when == "after" else guard.PROVE, body)[1]
                 self.assertEqual((found["result"], self.trip), ("changed", ""))
-                self.assertTrue(found["changed"])
+                self.assertIn("Someone signed this decision in the meantime.", found["changed"])
                 self.assertEqual(len(self.there.asked), asked)             # nobody was sent to type a password for it
                 self.assertEqual(len(self.ledger.read_bytes().splitlines()), len(at.splitlines()) + 1)
                 self.assertFalse(list((self.project.root / proofs.FOLDER).glob("*")))

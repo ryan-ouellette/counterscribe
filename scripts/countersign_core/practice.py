@@ -2,6 +2,7 @@
 
     with make(Project(...), examples=True) as copy:     a new folder outside the repo, deleted again at the end
         copy.project                                    the project in it
+        make(..., database=access)                      its ledger, definitions and proofs in a database (postgres_store.py), from the first example on
     people_sign_in(copy, issuer, ...)                   from now on people sign in to use it on a screen, at the service this process started. Each signature
                                                         on a screen then needs a new sign-in for that very decision (proofs.py)
     made_here(project)                                  whether this process made that folder: the only thing that lets made-up data be
@@ -93,8 +94,10 @@ def _sign_in_off() -> dict:
 
 
 @contextlib.contextmanager
-def make(repo: Project, examples: bool = False) -> Iterator[Copy]:
-    """A new copy, ready to use. At the end its permission is gone and its folder is deleted."""
+def make(repo: Project, examples: bool = False, database: "Access | None" = None) -> Iterator[Copy]:  # noqa: F821
+    """A new copy, ready to use. At the end its permission is gone and its folder is deleted. database: where its ledger is kept, instead of in a file."""
+    if database is not None:
+        from . import postgres_store                     # only here: a copy with a file needs no database driver
     root = Path(tempfile.mkdtemp(prefix="counterscribe-practice-")).resolve()
     copy = Copy(Project(root), "")
     try:
@@ -107,11 +110,16 @@ def make(repo: Project, examples: bool = False) -> Iterator[Copy]:
         _scan(copy.project)
         _nobody_real(repo, root)
         _MADE.add(root)
+        if database is not None:
+            postgres_store.hold(copy.project, database)
+            settings_edit.set_value(copy.project.settings, "adapters.ledger_store", "postgres")
         if examples:
             copy.signed = _examples(copy.project, planned)
             _nobody_real(repo, root)
         yield copy
     finally:
+        if database is not None:
+            postgres_store.let_go(copy.project)
         _MADE.discard(root)
         _PEOPLE.discard(root)
         copy.left_behind = not _delete(root)

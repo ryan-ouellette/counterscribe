@@ -129,6 +129,20 @@ jobs:
     name: Unit tests, n to z (Ubuntu, Python 3.11)
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    services:
+      postgres:                             # thrown away with the runner. Made-up data only, so its password is no secret
+        image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+        env:
+          POSTGRES_PASSWORD: made-up-for-this-runner-only
+          POSTGRES_DB: counterscribe
+        ports:
+          - 127.0.0.1:5433:5432
+        options: >-
+          --health-cmd "pg_isready --username postgres --dbname counterscribe" --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      COUNTERSIGN_DATABASE_TESTS: must      # without the database these fail, and are never skipped
+      COUNTERSIGN_TEST_DATABASE_PORT: "5433"
+      COUNTERSIGN_TEST_DATABASE_PASSWORD: made-up-for-this-runner-only
     steps:
       - name: Check out the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1        # v7.0.1
@@ -170,13 +184,29 @@ jobs:
       - name: Build the web app's pages
         run: python scripts/build_web.py --skip-install
 
-      - name: Unit tests, test_n to test_z (stand-in build results)
+      - name: Unit tests, test_n to test_z (stand-in build results; the large database test runs here and nowhere else)
+        env:
+          COUNTERSIGN_LARGE_DATABASE_TEST: "1"
         run: python -m unittest discover -s tests -t . -p "test_[n-z]*.py"
 
   safety:
     name: AI safety checks (Ubuntu, Python 3.11)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:                             # thrown away with the runner. Made-up data only, so its password is no secret
+        image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+        env:
+          POSTGRES_PASSWORD: made-up-for-this-runner-only
+          POSTGRES_DB: counterscribe
+        ports:
+          - 127.0.0.1:5433:5432
+        options: >-
+          --health-cmd "pg_isready --username postgres --dbname counterscribe" --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      COUNTERSIGN_DATABASE_TESTS: must      # without the database these fail, and are never skipped
+      COUNTERSIGN_TEST_DATABASE_PORT: "5433"
+      COUNTERSIGN_TEST_DATABASE_PASSWORD: made-up-for-this-runner-only
     steps:
       - name: Check out the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1        # v7.0.1

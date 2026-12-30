@@ -13,7 +13,6 @@ from unittest import mock
 
 from playwright.sync_api import expect
 
-from tests import fake_decisions as fd
 from tests.fake_oidc import PEOPLE
 from tests.test_sign_in_screens import SignInBrowser
 from tests.test_web_screens import LAPTOP, NARROW
@@ -256,10 +255,12 @@ class ProofScreens(SignInBrowser):
     def test_the_facts_changed_on_the_way(self):
         page = self.ready()
         self.leave(page)
+        kept = list(self.app.session._reviews._kept.values())[-1]                                       # the check this page is about
+        same = dataclasses.replace(kept.seen.wish, words="Uploaded by hand from the counters every day")       # the same table, in other words
         with mock.patch.object(practice, "has_people", return_value=False):
-            signing.commit(signing.plan_decision(self.copy.project, fd.wish("door-counts", words="Uploaded by hand from the counters every day"), "contoso-owner"))
+            signing.commit(signing.plan_decision(self.copy.project, same, "contoso-owner"))
         page.get_by_role("link", name="Contoso Owner", exact=True).click()
-        expect(self.decide(page).get_by_role("alert")).to_contain_text("Nothing was signed, because the facts changed.")
+        expect(self.decide(page).get_by_role("alert")).to_have_text(re.compile("^Someone signed this decision in the meantime. Nothing was signed for you."))
         expect(page.get_by_role("button", name=PROVE)).to_have_attribute("aria-disabled", "true")          # to be read, ticked and proved again
         self.accessible(page)
         self.shot(page, "7-the-facts-changed-in-the-meantime")

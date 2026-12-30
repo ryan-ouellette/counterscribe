@@ -33,4 +33,9 @@ greenlet==3.5.6
 PyJWT==2.15.1
 cryptography==50.0.2
 
+# The ledger in PostgreSQL (scripts/countersign_core/postgres_store.py): the database driver, with its own copy of PostgreSQL's client library.
+# LGPL-3.0, used unchanged.
+psycopg==3.3.10
+psycopg-binary==3.3.10
+
 # AI models are called with the Python standard library, through scripts/ai_gateway.py only.

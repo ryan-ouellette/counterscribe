@@ -6,7 +6,7 @@
     Proof                      the ID token, the service's public key and the random part. fields(): what the ledger entry records of it
     problems(project, entry, proof)
                                why this proof isn't one for this entry. Empty: it is
-    save(project, proof)       keep it beside the ledger. Refused before anything is written when personal() finds something
+    save(project, proof)       keep it (kept.py) beside the ledger. Refused before anything is written when personal() finds something
     why_not(project, entry)    the same check from what was kept: MISSING, or why it doesn't match, or nothing
     verify(project)            the same for every entry, how many saved proofs no entry uses, and which services and keys the proofs are from
     last(project, signer)      when this signer last proved who they are
@@ -31,15 +31,14 @@ import json
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from . import ledger, web_identity
 from .fingerprint import canonical, sha256_text
+from .kept import FOLDERS, PROOFS, KeptError, kept
 from .ledger_store import ledger_store
 from .project import Project
-from .snapshots import write_through
 
-FOLDER = "governance/private/proofs"
+FOLDER = FOLDERS[PROOFS]                             # where the files are, when it is files
 ALGORITHMS = {"RS256": "RSA", "PS256": "RSA", "ES256": "EC"}         # each with the kind of key it needs. Never "none", and never a shared secret
 PUBLIC = {"RSA": ("kty", "n", "e"), "EC": ("kty", "crv", "x", "y")}   # all that is kept of a key: a certificate could hold a name
 SAID = ("action", "item", "fingerprint", "reason", "signer", "signer_role", "expires_on")
@@ -202,41 +201,40 @@ def problems(project: Project, entry: dict, proof: Proof) -> list[str]:
     return [] if signer == entry.get("signer") else ["it is somebody else's"]
 
 
-def _path(project: Project, proof: str) -> Path:
-    return project.root / FOLDER / f"{proof.removeprefix('sha256:')}.json"
-
-
 def save(project: Project, proof: Proof) -> None:
-    if personal(proof.token):                            # asked before a file is opened: not even a temporary one ever holds a name
+    if personal(proof.token):                            # asked before anything is opened: not even a temporary file ever holds a name
         raise ProofError("the proof holds a name or an address, so it isn't kept")
-    path, data = _path(project, proof.hash), proof.stored()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    write_through(tmp, data)
-    tmp.replace(path)
-    if path.read_bytes() != data:
-        raise ProofError("the proof didn't read back correctly")
+    try:
+        kept(project, PROOFS).add(proof.hash.removeprefix("sha256:"), proof.stored())
+    except KeptError:
+        raise ProofError("the proof couldn't be kept") from None
 
 
-def _read(path: Path) -> Proof:
-    kept = json.loads(path.read_bytes())
-    if not isinstance(kept, dict) or set(kept) != KEPT or not isinstance(kept["key"], dict) or not all(isinstance(kept[k], str) for k in KEPT - {"key"}):
+def _read(data: bytes) -> Proof:
+    said = json.loads(data)
+    if not isinstance(said, dict) or set(said) != KEPT or not isinstance(said["key"], dict) or not all(isinstance(said[k], str) for k in KEPT - {"key"}):
         raise ValueError("not a proof")
-    return Proof(kept["token"], kept["key"], kept["part"], kept["subject_claim"])
+    return Proof(said["token"], said["key"], said["part"], said["subject_claim"])
 
 
 def why_not(project: Project, entry: dict) -> str:
     """Why this entry's proof doesn't stand behind it, or nothing. An entry signed with git has none, and needs none."""
     if entry.get("identity") != ledger.SIGN_IN:
         return ""
-    path = _path(project, str(entry.get("proof"))) if ledger.PROOF.fullmatch(str(entry.get("proof"))) else None
-    if path is None or not path.exists():
+    if not ledger.PROOF.fullmatch(str(entry.get("proof"))):
         return MISSING
     try:
-        found = problems(project, entry, _read(path)) if _hash(path.read_bytes()) == entry["proof"] else ["the file was changed"]
+        data = _kept(project, entry)
+        if data is None:
+            return MISSING
+        found = problems(project, entry, _read(data)) if _hash(data) == entry["proof"] else ["the file was changed"]
     except (OSError, ValueError, TypeError):
         found = ["the file can't be read"]
     return f"{WRONG}: {found[0]}" if found else ""
+
+
+def _kept(project: Project, entry: dict) -> bytes | None:
+    return kept(project, PROOFS).read(entry["proof"].removeprefix("sha256:"))
 
 
 def last(project: Project, signer: str) -> str:
@@ -272,7 +270,7 @@ def verify(project: Project) -> ProofReport:
         used.add(str(line.entry.get("proof")).removeprefix("sha256:"))
         why, where = why_not(project, line.entry), f"line {line.number}, {line.entry.get('item')}"
         if not why:
-            proof = _read(_path(project, line.entry["proof"]))
+            proof = _read(_kept(project, line.entry))
             claims = json.loads(_text(proof.token))
             # One key can be written in more than one way, so the ledger's own rule (no proof twice) isn't enough
             first, one = sign_ins.setdefault((claims["iss"], claims["nonce"]), (line.number, proof.hash))
@@ -286,6 +284,5 @@ def verify(project: Project) -> ProofReport:
             report.missing.append(where)
         else:
             report.wrong.append(f"{where}: {why.removeprefix(WRONG + ': ')}")
-    folder = project.root / FOLDER
-    report.unused = sum(1 for p in folder.glob("*.json") if p.stem not in used) if folder.is_dir() else 0
+    report.unused = sum(1 for name in kept(project, PROOFS).names() if name not in used)
     return report

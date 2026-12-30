@@ -26,7 +26,7 @@ export type Step =
   | { is: 'confirm'; confirm: Confirm; said: string }
   | { is: 'writing' }                            // proved, and on its way to the ledger
   | { is: 'stopped'; said: string }              // nothing was written, and it can be checked again
-  | { is: 'unknown'; token: string; looking: boolean; forgotten: boolean }
+  | { is: 'unknown'; token: string; looking: boolean; forgotten: boolean; why: string } // why: what stopped it from being looked up
 
 const FORM: Step = { is: 'form', problems: [], said: '' }
 
@@ -37,7 +37,8 @@ export const WITHDRAWING: Way = { path: '/api/lineage/withdraw', done: 'withdraw
 const stopped = (way: Way): Record<string, string> => ({
   used: `This check was already used. Nothing more was ${way.done}.`,
   'not confirmed': `Nothing was ${way.done}. The box wasn't ticked, or the name wasn't the right one.`,
-  busy: `Nothing was ${way.done}. Another program was writing to the ledger.`,
+  busy: `Couldn't save. Nothing was ${way.done}. Another program was writing to the ledger. Try again in a moment.`,
+  down: `Couldn't save. Nothing was ${way.done}. The ledger's database doesn't answer. Try again in a moment.`,
   refused: `Nothing was ${way.done}. The ledger refused it.`,
   'not proved': `Nothing was ${way.done}. You didn't prove that it's you for this decision.`,
   'proof too old': `${whatCameOfIt('late', [], way)}`,
@@ -106,18 +107,19 @@ export function useDeciding({ t, forms, setForms, started, done, cards = [] }: A
   })
 
   const look = async (token: string, way: Way, taking: string) => {
-    go({ is: 'unknown', token, looking: true, forgotten: false })
-    const found = await send<Looked>(`${REVIEWS}/look`, { token }).catch(() => null)
+    go({ is: 'unknown', token, looking: true, forgotten: false, why: '' })
+    let why = ''
+    const found = await send<Looked>(`${REVIEWS}/look`, { token }).catch((e) => { why = asProblem(e).message; return null })
     if (!here.current) return
     if (found?.result === way.done) done(way, taking)
     else if (found?.result === `not ${way.done}`) go({ is: 'stopped', said: `It wasn't ${way.done}. Nothing was written.` })
-    else go({ is: 'unknown', token, looking: false, forgotten: found?.result === 'unknown' })
+    else go({ is: 'unknown', token, looking: false, forgotten: found?.result === 'unknown', why })
   }
 
   /** What came of a request that wrote nothing, or wrote it. */
   const ended = async (found: Written | null, c: Confirm, way: Way, taking: string) => {
     if (found && (found.result === 'signed' || found.result === 'withdrawn')) done(way, taking || found.decision || '')
-    else if (found?.result === 'changed') shown(found.review, `Nothing was ${way.done}, because the facts changed. ${found.changed.join(' ')}`)
+    else if (found?.result === 'changed') shown(found.review, found.changed.join(' '))
     else if (found?.result === 'old') go({ is: 'stopped', said: `This check is more than ${c.minutes} minutes old. Nothing was ${way.done}.` })
     else if (found && stopped(way)[found.result]) go({ is: 'stopped', said: stopped(way)[found.result]! })
     else await look(c.token, way, taking)

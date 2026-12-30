@@ -209,7 +209,7 @@ class WithdrawScreens(Signer):
         self.button(other).click()
         self.result(other, "Withdrawn. Price List is now: Broken chain.")
         self.button(page).click()
-        expect(page.get_by_role("alert")).to_contain_text("Someone withdrew this decision in the meantime.")
+        expect(page.get_by_role("alert")).to_have_text(re.compile("^Someone withdrew this decision in the meantime. Nothing was withdrawn for you."))
         card = self.card(page, "PRICE_LIST")
         expect(card).to_contain_text("Withdrawn by a Business Owner on ")
         expect(card).not_to_contain_text("In use")

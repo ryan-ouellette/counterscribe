@@ -43,7 +43,7 @@ class Service(unittest.TestCase):
         cls.ids = {(m["name"], r["table"]): r["id"] for m in cls.app.json("/api/lineage/models")["items"]
                    for r in cls.app.json("/api/lineage/tables", model=m["id"])["items"]}
         cls.places = {k: {a["kind"]: a["places"][0]["id"] for a in cls.app.json(f"/api/lineage/tables/{i}")["actions"] if a["ready"]}
-                      for k, i in cls.ids.items() if k in (("Contoso Sales", "Customers"), ("Contoso Stores", "Staff Uploads"))}
+                      for k, i in cls.ids.items() if k in (("Contoso Sales", "Customers"), ("Contoso Stores", "Staff Uploads"), ("Contoso Stores", "Postcodes"))}
 
     def setUp(self):
         self.addCleanup(self.app.session._forget)
@@ -255,15 +255,50 @@ class Signing(Service):
         self.assertEqual(sorted(said), ["signed", "used", "used", "used"])
         self.assertEqual(len(self.added()), 1)
 
-    def test_changed_facts_stop_it_and_are_shown_again(self):
+    def test_a_signature_on_another_table_doesn_t_cancel_this_one(self):
         c = self.confirm(self.staff())
         self.assertEqual(self.press(self.confirm(self.form())), {"result": "signed"})   # the ledger moved
+        self.assertEqual(self.press(c), {"result": "signed"})
+        self.assertEqual([e["kind"] for e in self.added()], [ld.LOAD, ld.EXCEPTION])
+        self.assertEqual(ledger.lines_problems(ledger_store(self.project).read_lines()), [])
+
+    def test_the_same_decision_signed_meanwhile_stops_it_and_is_shown_again(self):
+        c, other = self.confirm(self.staff()), self.confirm(self.staff(words="Another reason, for now at least"))
+        self.assertEqual(self.press(other), {"result": "signed"})
         answer = self.press(c)
         self.assertEqual((answer["result"], answer["review"]["problems"], len(self.added())), ("changed", [], 1))
-        self.assertEqual(answer["changed"], ["Someone signed something else in the meantime."])
+        self.assertEqual(answer["changed"][:2], ["Someone signed this decision in the meantime.", "Nothing was signed for you."])
         again = answer["review"]["confirm"]
         self.assertNotEqual(again["token"], c["token"])
         self.assertEqual(self.press(again), {"result": "signed"})
+
+    def test_a_signature_that_changes_this_table_s_result_stops_it(self):
+        c = self.confirm(self.form(ld.LINK))                                             # Customers, whose chain an explanation would end as well
+        kept = self.confirm(self.form(ld.EXCEPTION, place=""))
+        self.assertEqual(self.press(self.confirm(self.form())), {"result": "signed"})
+        answer = self.press(kept)                                                        # another decision, about the same table
+        self.assertEqual((answer["result"], answer["review"]["confirm"]), ("changed", None))
+        self.assertEqual((answer["changed"][0], answer["changed"][-1]), ("Nothing was signed, because the facts changed.", "Someone signed something else in the meantime."))
+        self.assertIn("Someone signed this decision in the meantime.", self.press(c)["changed"])
+        self.assertEqual(len(self.added()), 1)
+
+    def test_one_written_between_the_last_check_and_the_lock(self):
+        """The new entry follows it when it is about something else, and isn't written when it is about the same."""
+        real, until = signing.commit, (dt.date.today() + dt.timedelta(20)).isoformat()
+        same = lineage_signing.Wish(ld.EXCEPTION, "Contoso Stores / Staff Uploads", words="Another person signed this just before", until=until)
+        for other, want in ((fd.wish("door-counts", words="Another person signed this just before"), "signed"), (same, "changed")):
+            with self.subTest(other.kind):
+                self.ledger.write_bytes(self.before)
+                self.app.session._forget()
+                c = self.confirm(self.staff())
+
+                def later(plan, *args):
+                    fd.sign(self.project, other)
+                    return real(plan, *args)
+                with mock.patch.object(signing, "commit", side_effect=later):
+                    self.assertEqual(self.press(c)["result"], want)
+                self.assertEqual(len(self.added()), 2 if want == "signed" else 1)
+                self.assertEqual(ledger.lines_problems(ledger_store(self.project).read_lines()), [])
 
     def test_facts_that_no_longer_allow_it_are_said(self):
         c = self.confirm(self.staff())
@@ -271,7 +306,7 @@ class Signing(Service):
             put(self.project, "lineage.decisions.exception_max_days", 5)
             answer = self.press(c)
         self.assertEqual((answer["result"], answer["review"]["confirm"]), ("changed", None))
-        self.assertEqual(answer["changed"], ["It can't be signed as it is any more. The reason is below."])
+        self.assertEqual(answer["changed"], ["Nothing was signed, because the facts changed.", "It can't be signed as it is any more. The reason is below."])
         self.assertEqual([p["field"] for p in answer["review"]["problems"]], ["until"])
         self.nothing_was_written()
 
@@ -310,6 +345,13 @@ class Signing(Service):
         self.press(self.confirm(self.staff(words="Another reason, for now at least")))
         c = self.confirm(self.staff())                                                   # the first words again
         self.assertEqual(self.app.post(LOOK, {"token": c["token"]})[1], {"result": "not signed"})
+
+    def test_the_same_words_signed_by_somebody_else_aren_t_this_one(self):
+        c = self.confirm(self.form(ld.LOAD, "Contoso Stores", "Postcodes", team="Stores team"))
+        seen = self.app.session._reviews._kept[c["token"]].seen
+        entry = fd.sign(self.project, seen.wish, fd.ANALYST)
+        self.assertEqual((entry["item"], entry["fingerprint"]), seen.writes[1:])
+        self.assertEqual(self.app.post(LOOK, {"token": c["token"]}), (200, {"result": "not signed"}))
 
     # ---- who may ask
 

@@ -82,6 +82,7 @@ class Reading:
     at: str
     view: lineage_view.View
     state: lineage_signing.State                         # what the core needs to say which decisions are allowed
+    moves: str = ""                                     # what the ledger was at, where others can sign as well (lineage_review.moves)
 
 
 class Session:
@@ -130,8 +131,11 @@ class Session:
         return {**said, "sign_in": {"state": state, "name": person.name if person else "", "roles": list(person.roles) if person else [], "off": self.off() if person else ""}}
 
     def reading(self, again: bool = False) -> Reading:
-        """The newest reading. again: work it out now. When that fails there is none, so an old one is never shown as if it were current."""
+        """The newest reading. again: work it out now. When that fails there is none, so an old one is never shown as if it were current. With a database, it is
+        asked each time whether somebody signed since, and when it doesn't answer, nothing is shown."""
         with self._lock:
+            if self._newest and self._newest.moves:
+                again = again or lineage_review.moves(self.project) != self._newest.moves
             if again or self._newest is None:
                 self._newest = None
                 self._newest = self._read()
@@ -319,7 +323,7 @@ class Session:
             except lineage_review.Changed as e:
                 return self._changed(e, review)
             except lineage_review.NotWritten as e:
-                return {"result": "busy" if e.busy else "refused"}
+                return {"result": "busy" if e.busy else "down" if e.down else "refused"}
             finally:
                 self._forget()
         return {"result": DONE[withdraws], **({"decision": lineage_screens.decision_id(review.seen.writes[1])} if self.sign_in else {})}
@@ -351,6 +355,7 @@ class Session:
         if found:
             raise CantRead("a Power BI data file is tracked or staged in git. Run python scripts/scan_lineage.py: it says which, and what to do")
         try:
+            moves = lineage_review.moves(self.project)   # first: what is signed after this only makes the next one read again
             state = lineage_signing.load(self.project)
         except UnreadableSettings as e:
             raise CantRead(e.words, e.details) from None
@@ -362,4 +367,4 @@ class Session:
             raise CantRead(report.problem)
         view = lineage_view.build(report, most=sys.maxsize)
         view = replace(view, notes=[*view.notes, report.problem]) if report.problem else view
-        return Reading(secrets.token_hex(6), dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), view, state)
+        return Reading(secrets.token_hex(6), dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), view, state, moves)

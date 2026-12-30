@@ -5,8 +5,8 @@
       powershell -ExecutionPolicy Bypass -File .\run_web.ps1                            # this project, read only
       powershell -ExecutionPolicy Bypass -File .\run_web.ps1 -Practice -WithExamples -People    # made-up people sign in (needs Docker)
 
-  -People starts Keycloak on this computer and removes it at the end. It downloads nothing: docs\web_app.md has the command for the image. Its
-  passwords are new each time and shown in this window only.
+  -People starts Keycloak and PostgreSQL (for the ledger) on this computer and removes both at the end. It downloads nothing: docs\web_app.md has
+  the commands for the images. The people's passwords are new each time and shown in this window only. Press Enter here to check the ledger.
 
   Then open http://127.0.0.1:8510. Press Ctrl+C here to stop it; that also deletes a practice copy.
 
@@ -16,7 +16,7 @@
 param(
     [switch]$Practice,       # serve a practice copy instead of this project
     [switch]$WithExamples,   # with -Practice: four made-up decisions are already signed
-    [switch]$People          # with -Practice: made-up people sign in, through Keycloak in Docker, and again for each signature
+    [switch]$People          # with -Practice: made-up people sign in, through Keycloak in Docker, and again for each signature. The ledger is in PostgreSQL
 )
 
 $ErrorActionPreference = "Stop"

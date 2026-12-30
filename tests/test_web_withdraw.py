@@ -141,16 +141,27 @@ class Withdrawing(Decided):
                 self.assertEqual(self.take(self.confirm(self.taking())), {"result": want})
         self.nothing_was_written()
 
-    def test_an_entry_written_at_the_last_moment_stops_it(self):
+    def test_an_entry_written_at_the_last_moment(self):
+        """About something else, it stops nothing. About the same decision, it does."""
         real, c = signing.revoke, self.confirm(self.taking())
 
-        def later(*args, **more):
-            fd.sign(self.project, "door-counts", words="Another person signed this just before")
-            return real(*args, **more)
-        with mock.patch.object(signing, "revoke", side_effect=later):
+        def later(first):
+            def go(*args, **more):
+                first()
+                return real(*args, **more)
+            return mock.patch.object(signing, "revoke", side_effect=go)
+        with later(lambda: fd.sign(self.project, "door-counts", words="Another person signed this just before")):
+            self.assertEqual(self.take(c), {"result": "withdrawn"})
+        self.assertEqual([e["action"] for e in self.added()], ["sign", "revoke"])
+        self.ledger.write_bytes(self.before)
+        self.app.session._forget()
+        c = self.confirm(self.taking())
+        item = next(f.item for f in self.app.session.reading().state.report.decisions.found if "price_list" in f.item.casefold())
+        with later(lambda: real(self.project, item, fd.OWNER, "Another person withdrew it just before")):
             answer = self.take(c)
-        self.assertEqual((answer["result"], answer["changed"]), ("changed", ["Someone signed something else in the meantime."]))
-        self.assertEqual([e["action"] for e in self.added()], ["sign"])
+        self.assertEqual(answer["result"], "changed")
+        self.assertIn("Someone withdrew this decision in the meantime.", answer["changed"])
+        self.assertEqual([e["action"] for e in self.added()], ["revoke"])
 
     def test_looking_says_whether_it_was_withdrawn(self):
         c = self.confirm(self.taking())
@@ -187,8 +198,8 @@ class Changed(Decided):
 
     def said(self, confirm: dict, how=None) -> list[str]:
         answer = (how or self.press)(confirm)
-        self.assertEqual(answer["result"], "changed")
-        return answer["changed"]
+        self.assertEqual((answer["result"], answer["changed"][0]), ("changed", f"Nothing was {'withdrawn' if how else 'signed'}, because the facts changed."))
+        return answer["changed"][1:]
 
     def test_a_status_that_changed_is_named_before_and_after(self):
         c = self.confirm(self.staff())
@@ -227,14 +238,15 @@ class Changed(Decided):
     def test_what_someone_else_did_to_the_same_decision(self):
         c = self.confirm(self.taking())
         self.assertEqual(self.take(self.confirm(self.taking())), {"result": "withdrawn"})
-        said = self.said(c, self.take)
-        self.assertEqual(said, ["Its status was Declared source (by an owner) when you checked, and is now Broken chain.", "Someone withdrew this decision in the meantime."])
+        self.assertEqual(self.take(c)["changed"], ["Someone withdrew this decision in the meantime.", "Nothing was withdrawn for you.",
+                                                   "Its status was Declared source (by an owner) when you checked, and is now Broken chain."])
 
     def test_only_the_ledger_moved(self):
         c = self.confirm(self.staff())
         self.take(self.confirm(self.taking()))
         self.press(self.confirm(self.form(ld.LOAD)))
-        self.assertEqual(self.said(c), ["Someone withdrew something else in the meantime.", "Someone signed something else in the meantime."])
+        self.assertEqual(self.press(c), {"result": "signed"})
+        self.assertEqual([e["action"] for e in self.added()], ["revoke", "sign", "sign"])
 
     def test_the_date_and_the_signer(self):
         c, tomorrow = self.confirm(self.staff()), dt.date.today() + dt.timedelta(1)

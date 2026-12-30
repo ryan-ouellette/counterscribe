@@ -57,6 +57,7 @@ import dataclasses
 import datetime as dt
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -537,9 +538,9 @@ def _():
 
 
 # signing, signed definitions, the person's screens, and the ledger store (the only thing that can append)
-PERSON_MODULES = {"signing", "lineage_signing", "snapshots", "inbox", "review", "ledger_store", "pbi_items", "pbi_links",
+PERSON_MODULES = {"signing", "lineage_signing", "snapshots", "kept", "inbox", "review", "ledger_store", "pbi_items", "pbi_links",
                   "pbi_review", "model_writeback", "catalog_entries", "catalog_writes", "catalog_shells",
-                  "catalog_approvals", "practice", "practice_people", "lineage_review"}
+                  "catalog_approvals", "practice", "practice_people", "lineage_review", "postgres_store", "postgres_tables", "practice_database"}
 AI_SCRIPTS = ("ai_gateway", "draft_catalog", "draft_metric", "draft_model", "mcp_server")
 
 
@@ -577,7 +578,7 @@ def _():
 MODEL_ENDPOINTS = re.compile(r"generativelanguage\.googleapis|api\.anthropic\.com|api\.openai\.com|"
                              r"openai\.azure\.com|/api/generate|11434|bedrock|vertexai", re.IGNORECASE)
 NETWORK_IMPORTS = {"urllib.request", "requests", "httpx", "http.client", "aiohttp", "socket",
-                   "anthropic", "openai", "google.generativeai", "google.genai"}
+                   "anthropic", "openai", "google.generativeai", "google.genai", "psycopg", "psycopg_pool", "psycopg2", "asyncpg"}
 # Scripts allowed to use the network for something other than AI, and the only hosts each may name.
 NON_AI_NETWORK = {
     "load_fec.py": {"www.fec.gov"},                                          # the public FEC bulk files
@@ -589,6 +590,9 @@ NON_AI_NETWORK = {
     "openmetadata_write_api.py": {"localhost", "127.0.0.1"},
     # Signing in to the web app: names no host. It reaches the one in sign_in.issuer, which "sign-in reaches one host only" proves.
     "web_app/oidc_client.py": set(),
+    # The practice copy's own PostgreSQL (platform plan, commit 3): this computer only, and no setting or variable names another.
+    "countersign_core/postgres_store.py": {"127.0.0.1"},
+    "countersign_core/postgres_tables.py": set(),                             # its tables and rights, on a connection it is handed
 }
 # Named but never connected to: the token's scope identifier, sent as a form value to login.microsoftonline.com.
 # powerbi_admin_api.check_request() refuses any host outside its ALLOWED_HOSTS before a request is sent. (The Fabric
@@ -635,9 +639,17 @@ def _():
     if set(openmetadata_write_api.ALLOWED_HOSTS) != NON_AI_NETWORK["openmetadata_write_api.py"] \
             or (openmetadata_write_api.ALLOWED_PORT, openmetadata_write_api.SCHEME) != (8585, "http"):
         offenders.append("openmetadata_write_api's hosts, port or scheme differ from what this check allows")
+    from unittest import mock
+    from countersign_core import postgres_store
+    given = {}
+    with mock.patch.object(postgres_store._Connection, "connect", side_effect=lambda *a, **k: given.update(k) or (_ for _ in ()).throw(postgres_store.psycopg.OperationalError())), \
+            contextlib.suppress(postgres_store.LedgerDown):
+        postgres_store.connect(postgres_store.Access(1, "made_up", "made-up"))
+    if (given.get("host"), given.get("hostaddr")) != ("127.0.0.1", "127.0.0.1") or {postgres_store.HOST} != NON_AI_NETWORK["countersign_core/postgres_store.py"]:
+        offenders.append(f"postgres_store connects to {given.get('host')}, not to this computer")
     assert not offenders, "; ".join(offenders)
     return ("no model endpoints or network libraries outside the gateway; no script names Microsoft Graph; "
-            + ", ".join(f"{k} may reach {', '.join(sorted(v)) or 'the host in sign_in.issuer'} only" for k, v in NON_AI_NETWORK.items()))
+            + ", ".join(f"{k} may reach {', '.join(sorted(v)) or 'the host in sign_in.issuer'} only" for k, v in NON_AI_NETWORK.items() if k != "countersign_core/postgres_tables.py"))
 
 
 @check("structure", "the gateway sends nothing except through send()")
@@ -1278,8 +1290,15 @@ def _():
         if isinstance(node.func, ast.Attribute) and node.func.attr in (
                 "write_text", "write_bytes", "unlink", "rename", "replace", "truncate", "rmdir", "open"):
             problems.append(f"line {node.lineno}: .{node.func.attr}(...) in the ledger store")
+    from countersign_core import postgres_store
+    in_database = ast.parse((SCRIPTS / "countersign_core" / "postgres_store.py").read_text(encoding="utf-8"))
+    public = {f.name for c in in_database.body if isinstance(c, ast.ClassDef) and c.name == "PostgresLedgerStore" for f in c.body if isinstance(f, ast.FunctionDef) and f.name[0] != "_"}
+    if public != STORE_METHODS:
+        problems.append(f"PostgresLedgerStore has methods {sorted(public)}")
+    problems += [f"postgres_store.py has a command that isn't SELECT or INSERT: {text[:60]!r}" for text in (n.value for n in _code_strings(in_database))
+                 if re.search(r"\b(UPDATE|DELETE|TRUNCATE|ALTER|DROP|MERGE|GRANT|COPY|CREATE)\b", text)]
     for name, make in module.STORES.items():
-        cls = type(make(Project(PROJECT_ROOT)))
+        cls = postgres_store.PostgresLedgerStore if name == "postgres" else type(make(Project(PROJECT_ROOT)))
         extra = {a for a in dir(cls) if not a.startswith("_") and callable(getattr(cls, a))} - STORE_METHODS
         if extra:
             problems.append(f"the {name} store also offers {sorted(extra)}")
@@ -1291,7 +1310,7 @@ def _():
 @check("ledger", "only the ledger store touches signoffs.jsonl")
 def _():
     from countersign_core.project import Project
-    allowed = {"scripts/countersign_core/ledger_store.py", "scripts/check_ai_safety.py"}
+    allowed = {"scripts/countersign_core/ledger_store.py", "scripts/countersign_core/postgres_store.py", "scripts/check_ai_safety.py"}
     named, constructs = [], []
     for path in sorted(SCRIPTS.rglob("*.py")):
         rel = path.relative_to(PROJECT_ROOT).as_posix()
@@ -1300,7 +1319,7 @@ def _():
             named.append(rel)
         if rel not in allowed and any(
                 isinstance(n, ast.Call) and isinstance(n.func, (ast.Name, ast.Attribute))
-                and getattr(n.func, "id", getattr(n.func, "attr", "")) == "JsonlLedgerStore"
+                and getattr(n.func, "id", getattr(n.func, "attr", "")) in ("JsonlLedgerStore", "PostgresLedgerStore")
                 for n in ast.walk(tree)):
             constructs.append(rel)
     assert not named, f"code outside the ledger store names the ledger file: {named}"
@@ -1310,14 +1329,17 @@ def _():
             "read it as stored and append only to a temporary store); Project has no ledger path")
 
 
-@check("ledger", "the ledger store comes from the settings, and only jsonl is built")
+@check("ledger", "the ledger store comes from the settings, and a real project can only use the file")
 def _():
     import shutil
     from countersign_core import settings as org
     from countersign_core.ledger_store import STORES, JsonlLedgerStore, LedgerStoreError, ledger_store
     from countersign_core.project import Project
-    assert set(STORES) == set(org.BUILT["ledger_store"]) == {"jsonl"}, \
-        f"built ledger stores {sorted(STORES)} must equal the settings' {org.BUILT['ledger_store']} (jsonl only)"
+    assert set(STORES) == set(org.BUILT["ledger_store"]) == {"jsonl", "postgres"}, \
+        f"built ledger stores {sorted(STORES)} must equal the settings' {org.BUILT['ledger_store']}"
+    held = [p.relative_to(SCRIPTS).as_posix() for p in sorted(SCRIPTS.rglob("*.py")) if p.name != Path(__file__).name
+            and any(isinstance(n, ast.Call) and ast.unparse(n.func).endswith("postgres_store.hold") for n in ast.walk(ast.parse(p.read_text(encoding="utf-8"))))]
+    assert held == ["countersign_core/practice.py"], f"a ledger in a database is given to a project by {held}, not only by practice.py"
     assert isinstance(ledger_store(Project()), JsonlLedgerStore), "the demo settings must pick the jsonl store"
     refused = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -1345,7 +1367,121 @@ def _():
             refused.append("missing file")
         else:
             raise AssertionError("missing organization.yml: ledger_store() did not stop")
-    return f"jsonl is the only store; {', '.join(refused)} each stop with the reason, nothing falls back"
+    return f"a real project's only store is the file, and a database is for a practice copy; {', '.join(refused)} each stop with the reason, nothing falls back"
+
+
+@contextlib.contextmanager
+def _made_up_database():
+    """(the tests' PostgreSQL, a new database in it, a store on that database). Not checked without Docker, unless this run must have it."""
+    import unittest
+    if str(PROJECT_ROOT) not in sys.path:
+        sys.path.insert(0, str(PROJECT_ROOT))
+    from tests import database, database_writers
+    try:
+        server = database.database()
+    except unittest.SkipTest as e:
+        raise NotChecked(str(e).removeprefix("not checked: ")) from None
+    access = server.fresh()
+    store, end = database_writers.store_in(access)
+    try:
+        yield server, access, store
+    finally:
+        end()
+
+
+def _writers():
+    if str(PROJECT_ROOT) not in sys.path:
+        sys.path.insert(0, str(PROJECT_ROOT))
+    from tests import database_writers
+    return database_writers
+
+
+@check("ledger", "the database itself refuses to change or remove what was signed")
+def _():
+    from countersign_core import ledger, postgres_tables
+    from countersign_core.postgres_store import psycopg
+    entry = _writers().entry
+    tables = ("ledger", "signed_definitions", "proofs")
+    with _made_up_database() as (server, access, store):
+        ledger.append(store, [entry("metric:a")], ledger.GENESIS)
+        before, got_through = store.read_lines(), []
+
+        def send(role: str, command: str, state: str) -> None:
+            with contextlib.closing(server.sign_in(access.database, role)) as conn:
+                try:
+                    conn.execute(command)
+                except psycopg.Error as e:
+                    if e.sqlstate == state:
+                        return
+                got_through.append(f"{role}: {command}")
+        for t in tables:
+            for command in (f"UPDATE counterscribe.{t} SET written_at = now()", f"DELETE FROM counterscribe.{t}", f"TRUNCATE counterscribe.{t}"):
+                send("cs_app", command, "42501")                             # it has no such right
+                send("cs_owner", command, "P0001")                           # it has, and the trigger stops it
+            for command in (f"DROP TABLE counterscribe.{t}", f"ALTER TABLE counterscribe.{t} DISABLE TRIGGER ALL"):
+                send("cs_app", command, "42501")
+        for command in ("SET ROLE cs_owner", "SET session_replication_role = replica", "CREATE TABLE counterscribe.more (x int)"):
+            send("cs_app", command, "42501")
+        assert not got_through, "; ".join(got_through)
+        assert store.read_lines() == before, "the ledger changed"
+        with contextlib.closing(server.admin(access.database)) as admin:
+            assert postgres_tables.differences(admin) == [], "the tables, triggers or rights aren't the ones this version expects"
+            admin.execute("GRANT UPDATE ON counterscribe.ledger TO cs_app")
+        try:
+            ledger.append(store, [entry("metric:b")], store.head())
+        except ledger.LedgerError as e:
+            assert "rights of cs_app on table ledger" in str(e), "it doesn't say what is different"
+        else:
+            raise AssertionError("signing went on with a right that cs_app must not have")
+    return (f"sent straight to PostgreSQL as cs_app, every UPDATE, DELETE, TRUNCATE, DROP and ALTER on {', '.join(tables)} is refused; the owner's are stopped by the trigger; "
+            "one right too many stops signing and is named")
+
+
+@check("ledger", "two writers at once never lose, double or misplace an entry")
+def _():
+    from countersign_core import ledger
+    from countersign_core.postgres_store import psycopg
+    writers = _writers()
+    with _made_up_database() as (server, access, store):
+        wrong = writers.many(access, processes=2, writers=3, each=2) + writers.problems(access, 12)
+        assert not wrong, "; ".join(wrong)
+        prev, raws = store.head(), []
+        for item in ("metric:one", "metric:two"):
+            raws.append(ledger.serialize({**writers.entry(item), "prev": prev}))
+        with contextlib.closing(server.sign_in(access.database)) as conn:   # two that never take the lock, after the same line
+            said = []
+            for seq, raw in ((13, raws[0]), (13, raws[1]), (14, raws[1])):
+                try:
+                    conn.execute("INSERT INTO counterscribe.ledger (seq, raw, hash, prev) VALUES (%s, %s, %s, %s)", (seq, raw, ledger.line_hash(raw), prev))
+                    said.append("written")
+                except psycopg.Error:
+                    said.append("refused")
+        assert said == ["written", "refused", "refused"], f"two entries after the same line: {said}"
+        assert not writers.problems(access, 13), "the chain is broken"
+    return "12 entries by 6 writers in 2 processes: each is there once, in one chain; a second entry after the same line is refused by the database, with or without our lock"
+
+
+@check("ledger", "both stores write the same bytes, and the large test runs in CI only")
+def _():
+    from countersign_core import ledger
+    from countersign_core.ledger_store import JsonlLedgerStore
+    entry = _writers().entry
+    option = "COUNTERSIGN_LARGE_DATABASE_TEST"
+    used = {p for p in ("run_pipeline.ps1", "run_web.ps1", "setup.ps1", ".githooks/pre-push", ".githooks/pre-commit") if option in (PROJECT_ROOT / p).read_text(encoding="utf-8")}
+    used |= {p.relative_to(PROJECT_ROOT).as_posix() for p in SCRIPTS.rglob("*.py") if p.name != Path(__file__).name and option in p.read_text(encoding="utf-8")}
+    assert not used, f"{sorted(used)} can start the large database test on this computer"
+    steps = [s for job in yaml.safe_load((PROJECT_ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8"))["jobs"].values() for s in job["steps"] if option in str(s)]
+    assert len(steps) == 1 and str(steps[0]["env"][option]) == "1", "the workflow must switch the large test on in exactly one step"
+    odd = ["It's \"done\"'); DROP TABLE counterscribe.ledger; -- %s", "\u00dcberpr\u00fcft, \u58f2\u4e0a\u9ad8\r\nsecond line\u2028third", "long, " * 5000]
+    with _made_up_database() as (server, access, store), tempfile.TemporaryDirectory() as tmp:
+        file = JsonlLedgerStore(Path(tmp) / "signoffs.jsonl")
+        for one in (file, store):
+            for text in odd:
+                ledger.append(one, [entry("metric:x", action="revoke", method="revoke", reason=text)], one.head())
+        with contextlib.closing(server.sign_in(access.database, "cs_read")) as conn:
+            inside = b"".join(raw.encode("utf-8") + b"\n" for raw, in conn.execute("SELECT raw FROM counterscribe.ledger ORDER BY seq"))
+        assert inside == file.path.read_bytes(), "the same decisions are other bytes in the database"
+    return f"{len(odd)} decisions with quotes, SQL, other languages, line breaks and long text: the same bytes in the file and in the database; the large test is switched on in one CI step only"
 
 
 RESULT_WORDS = {"status", "passed", "failed", "not_checked", "result", "results", "finding", "findings", "scan",
@@ -8608,8 +8744,9 @@ def _():
     elsewhere = [p.name for p in SCRIPTS.rglob("*.py") if p.name not in ("practice.py", "check_ai_safety.py") and "_MADE" in p.read_text(encoding="utf-8")]
     assert not elsewhere and not any(ast.unparse(n) in ("os.environ", "os.getenv") for n in ast.walk(tree) if isinstance(n, ast.Attribute)), \
         f"the permission can be reached from {elsewhere or 'the environment'}"
-    asks = [p.name for p in SCRIPTS.rglob("*.py") if p.name not in ("practice.py", "check_ai_safety.py") and "made_here" in p.read_text(encoding="utf-8")]
-    assert asks == ["lineage_signing.py"], f"the permission is asked by {asks}"
+    asks = sorted(p.name for p in SCRIPTS.rglob("*.py") if p.name not in ("practice.py", "check_ai_safety.py") and "made_here" in p.read_text(encoding="utf-8"))
+    # lineage_signing: who may sign. The other two only refuse with it: a ledger in a database, to any project that isn't a practice copy (platform plan, commit 3)
+    assert asks == ["lineage_signing.py", "postgres_store.py", "settings.py"], f"the permission is asked by {asks}"
     listed = (yaml.safe_load((PROJECT_ROOT / "governance" / "signers.yml").read_text(encoding="utf-8")) or {})["signers"]
     with _test_run(False), practice.make(real) as copy:              # as a person runs it: this isn't a test run
         root = copy.project.root
@@ -8654,6 +8791,10 @@ def main() -> None:
     print(f"\n{passed} of {len(RESULTS)} AI safety checks pass ({failed} failed, {not_checked} not checked).")
     if not_checked:
         print("Not checked never counts as passing: do what each NOT CHECKED line says, then run this again.")
+    if os.environ.get("COUNTERSIGN_DATABASE_TESTS") == "off" and not OPTIONS.only:
+        print(f"The database checks were switched off, so {REPORT.relative_to(PROJECT_ROOT).as_posix()} was not rewritten. This is not a full run.")
+        others = [r for r in RESULTS if r["status"] != PASSED and "-NoDatabase" not in r["detail"]]
+        sys.exit(1 if others else 0)
     if OPTIONS.only:
         print(f"Partial run ({len(RESULTS)} of {len(CHECKS)} checks): {REPORT.relative_to(PROJECT_ROOT).as_posix()} "
               "was not rewritten.")

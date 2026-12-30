@@ -22,7 +22,7 @@ only signed metadata counts. This repo is the reference implementation on public
   C8b) may reach only `localhost` and `127.0.0.1` on port 8585, over http, GET only, and never in CI or offline.
   `scripts/openmetadata_write_api.py` (C8d) may reach the same two hosts and port, only through its seven `ALLOWED_CALLS` (GET,
   one POST and one PATCH on metrics), with its own bot's token. `scripts/web_app/oidc_client.py` (sign-in) may reach only the host in `sign_in.issuer` and
-  the addresses that host publishes for itself. It sends nothing to AI.
+  the addresses that host publishes for itself, and `scripts/countersign_core/postgres_store.py` only PostgreSQL on 127.0.0.1, for a practice copy's ledger. Neither sends anything to AI.
 - **Only allowed AI providers are called.** The gateway calls only providers listed in `adapters.ai_providers`
   in `organization.yml`, read from this repo's file on every call; anything else is refused and logged as
   `blocked_provider`. An empty list means Counterscribe calls no model (agents over MCP aren't covered by the
@@ -56,7 +56,7 @@ only signed metadata counts. This repo is the reference implementation on public
   (decision N12 in `docs/plans/enterprise.md`). Only an admin can switch it (organization default and per-model overrides), and each change is a signed
   ledger entry. Planned; it needs the Collibra connector, so don't build it yet.
 - **Ledger format changes need the owner's OK first**, and the existing entries must stay valid.
-- **CI uses no secrets and never calls a model.** The workflow has a read-only token, runs the gateway offline
+- **CI uses no secrets and never calls a model.** CI's throwaway PostgreSQL runs on the job's own machine, holds made-up data and needs no secret. The workflow has a read-only token, runs the gateway offline
   (`COUNTERSIGN_OFFLINE=1`; `CI` or `TF_BUILD` also turn it on) and never reads `.env`. Stand-in dbt build
   results exist only in CI tests, in temporary projects; `sign.py`, the rubric and the review app refuse them
   everywhere else. Safety checks enforce all of this (`docs/ci.md`).
@@ -144,7 +144,7 @@ only signed metadata counts. This repo is the reference implementation on public
 - Run `dbt` and `mf` from inside `fec_semantic\`. Partial parsing is off on purpose.
 - Pinned toolkit: dbt-core 1.12.7, dbt-duckdb 1.11.1, dbt-metricflow 0.16.0, duckdb 2.0.1, mcp 2.3.0,
   streamlit 1.67.0, pyyaml 6.0.4, sqlglot 30.34.0 (parses native SQL in Power BI queries, C5), fastapi 0.168.3, uvicorn 0.54.0, playwright 1.66.1 (tests only),
-  PyJWT 2.15.1 and cryptography 50.0.2 (checking a sign-in).
+  PyJWT 2.15.1 and cryptography 50.0.2 (checking a sign-in), psycopg 3.3.10 with its binary (the ledger in PostgreSQL 18.7).
 - The web app's pages need Node.js 24.24.0 or newer. `web/package-lock.json` pins every browser package.
 - `$env:COUNTERSIGN_OFFLINE = "1"` turns on the gateway's offline mode locally (no real model calls, `.env`
   not read). Leave it unset to draft with a real model.
@@ -170,6 +170,8 @@ The same checks (without the data steps) run in GitHub Actions on every push; se
   process (`python -m unittest discover -s tests -t .`), and only that run counts as a full run. A result is read from the exit
   code, never from the printed text. Every test writes only to its own temporary folder; keep it that way.
 - **Never keep the computer busy on purpose.** At most two test processes at once. Repeat a new browser test 5 times at most. Stop every process and container you started.
+- **The database tests need Docker running.** The full pipeline starts one PostgreSQL per test process (256 MB) and removes it. `run_pipeline.ps1 -NoDatabase` leaves them out and ends with
+  "not checked" and exit code 1, so it never counts as a full run. The large database test (`COUNTERSIGN_LARGE_DATABASE_TEST`) runs in GitHub Actions only, never on this computer.
 - **When the full pipeline runs** depends on what changed. A mixed change, or one you're not sure about, takes the stricter group.
   - **Docs or text only** (`docs/`, `README.md`, `CLAUDE.md`): only the checks that read those files. That is always the safety check
     "email addresses in the repo", and `scan_lineage.py --svg FEC --check` if the lineage picture changed. `reference/`, and descriptions in
@@ -260,6 +262,10 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `run_web.ps1` + `scripts/web_app/` + `docs/web_app.md` | The web app (R-046, R-099): `run_web.ps1 [-Practice] [-WithExamples]` builds the pages if they changed and serves http://127.0.0.1:8510. `main.py` (start, routes), `guard.py` (the one address, refusals, headers), `session.py` (which project, the newest reading, why an action can't be used, and from a form to a signature), `reviews.py` (the one-time checks). Coverage, Map, Table and Decisions; signing and withdrawing in a practice copy only |
 | `scripts/web_app/oidc_client.py`, `sign_in.py` + `scripts/countersign_core/web_identity.py` | Signing in to the web app (platform plan, commit 1), in a practice copy only: the OpenID Connect client (one host, every check of a token, fixed words for a refusal), sessions and the way there and back (memory only, two cookies), and whose request it is (`during`, called only by `session.py`). People are known by issuer and subject in the git-ignored `governance/private/people.jsonl`, never by name. `identity.SsoSource` answers for a web request. `sign_in.py` also holds what waits for a proof (what was typed, how the proof went): memory only, one per session. Tested through `tests/fake_oidc.py` |
 | `scripts/countersign_core/proofs.py` | The proof behind a signed-in signature (platform plan, commit 2): the nonce (a hash of exactly what is signed), `personal` (a token with a name or an email is never saved), what is kept in the git-ignored `governance/private/proofs/` (the entry's `proof` is the hash of all of it), and the check of it later, with no network. That check can't know whether a saved key is really the service's, so `verify` lists the keys and says so. `signing._record` is the one place that writes: the proof, the definition, then the entry. `sign.py verify --in FOLDER` checks another project's ledger; `--proofs-elsewhere` is for the workflow only |
+| `scripts/countersign_core/postgres_store.py`, `postgres_tables.py` | The ledger, definitions and proofs in PostgreSQL (platform plan, commit 3), for a practice copy only: `adapters.ledger_store: postgres` is refused on a real project. One transaction and one lock per signature, 5 seconds at most. `postgres_tables.py` holds the tables, triggers and rights, and `EXPECTED`, what PostgreSQL must say of them before anybody signs: change both together, and read the new values from PostgreSQL. `LedgerDown` never means an empty ledger; after `LedgerUnsure`, look (`was_written`), never send again |
+| `scripts/countersign_core/kept.py` | Where definitions and proofs are kept: files or database tables, picked by the same setting as the ledger |
+| `scripts/practice_database.py` + `countersign_core/practice_database.py` | Starts PostgreSQL in Docker (127.0.0.1:5433, never pulls) as a program of its own, makes the tables as their owner and removes the container when the app ends, however it ends. The app gets the password of `cs_app` only, through a pipe. Claude never starts the app with it; the tests start their own (`--tests`, a port Docker picks) |
+| `tests/database.py`, `database_writers.py`, `test_postgres_store.py`, `test_practice_database.py`, `test_two_people_screens.py` | One container per test process and a new database per test. Without Docker: "not checked", and a failure where `COUNTERSIGN_DATABASE_TESTS` is `must` (the pipeline and CI) |
 | `scripts/countersign_core/practice_people.py` + `fixtures/sign_in/` | Keycloak for `run_web.ps1 -Practice -People`: checks first, starts one container (never pulls, 127.0.0.1:8180, 1 GB, new passwords each start), and removes only that one. Claude never starts it |
 | `web/` + `scripts/build_web.py` | The pages (React, TypeScript, Vite). `build_web.py` installs the pinned packages, builds into the git-ignored `web/dist/` only when the source changed, and records the source's hash, which the service checks. `--generate` writes `web/src/generated/` from Python: run it after a change to `lineage_draw.PALETTE`, an icon, `product.py` or the filters |
 | `scripts/countersign_core/lineage_screens.py`, `web_rules.py` | What each screen shows, as plain data made from `lineage_view`; and what the web app must keep to, which the safety checks and tests ask |
@@ -291,7 +297,11 @@ works as before.
 sign-in page signs nothing: it marks a proof as good for that session and decision, once, for 60 seconds, and the page then sends the ordinary Sign call. The first sign-in
 is never a proof. What was typed stays on the server and comes back after a cancel or a refusal. Such an entry is schema 4 (`identity`, `proved_at`, `proof`, no git
 fields); a git signature stays schema 3 until the ledger has a signed-in one. An entry without its proof fails `verify` and counts for nothing. Somebody with several roles that may
-sign chooses one. Five calls can be sent (`guard.POSTS`), and still only two write. 239 safety checks. Next: commit 3, the database.
+sign chooses one. Five calls can be sent (`guard.POSTS`), and still only two write. 239 safety checks.
+
+**Commit 3 is built, and finished once CI's large database test is green:** with `-People`, the ledger, definitions and proofs are in PostgreSQL. PostgreSQL itself refuses to change or remove them. A signature is now
+compared by decision, in both stores: somebody else's signature on another table no longer stops yours, and one on your decision says "Someone signed this decision in the meantime". A database that is down shows no page that
+looks signed or empty. This repo's ledger stays the file. 242 safety checks. Next: commit 4, who sees what.
 
 ## Before it: the web app, first slice (R-099, R-046)
 

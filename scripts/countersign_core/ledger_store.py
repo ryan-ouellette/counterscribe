@@ -1,8 +1,8 @@
 """Where the sign-off ledger is kept: one interface, LedgerStore, and its one implementation today.
 
 Every read and append of the ledger goes through a store. The rules (the chain, entry formats, statuses)
-live in ledger.py as plain functions every store shares, so a Postgres store with an outside anchor (N-004)
-can plug in later without changing signing, verify, the review app or the Status screen.
+live in ledger.py as plain functions every store shares, so signing, verify, the review app and the Status
+screen are the same for both.
 
 A store can read and append. It has no way to update, delete, rewrite, truncate or replace a line, not even
 a private one (a safety check enforces this). Only people's decisions go in the ledger; rule results, scans
@@ -15,19 +15,23 @@ and findings never do (decision N11).
     store.head()                      # hash of the newest line, or GENESIS: what an outside anchor records
     store.append(raws, expected_head) # finished lines from ledger.append, or what makes them from the ledger as it is once no other
                                       # program can write; refuses unless the head is still expected_head, and re-checks the chain
-                                      # and entry rules first
+                                      # and entry rules first. expected_head None: what makes them looks at the head itself
 
-jsonl (governance/signoffs.jsonl, committed to git) is the only store. Git history is its anchor:
+jsonl: governance/signoffs.jsonl, committed to git, and the only one a real project can use. Git history is its anchor:
 append_only_problems() checks that every committed version, and the working file, only added lines.
 
 Two programs can write at the same moment: sign.py in a terminal and the web app. So append holds a lock (_only_writer) from its last look
 at the head until the new lines are on disk, and the second program then finds a newer head and is refused. The system gives the lock back
 when a program stops, however it stops, so none is ever left behind.
+
+postgres: a database (postgres_store.py), for a practice copy that people sign in to. Two more things can be asked of it, and a file has nothing to say about them:
+settled(project), and problems_of_place(project).
 """
 
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import subprocess
 import time
@@ -57,6 +61,20 @@ class LedgerStoreError(ledger.LedgerError):
 
 class LedgerBusy(ledger.LedgerError):
     """Another program holds the ledger. Nothing was written."""
+
+
+class LedgerDown(ledger.LedgerError):
+    """The ledger's database doesn't answer. Nothing was written, and nothing is known about what is signed."""
+
+    def __init__(self, words: str = "The ledger's database doesn't answer, so nobody can say what is signed now. Nothing was written."):
+        super().__init__(words)
+
+
+class LedgerUnsure(LedgerDown):
+    """It stopped answering at the last step of a signature: it is written or it isn't. Look again, and never send it again."""
+
+    def __init__(self):
+        super().__init__("The ledger's database stopped answering while it was saving, so nobody can say whether this was signed. Look again before you do anything else.")
 
 
 @contextlib.contextmanager
@@ -93,6 +111,37 @@ def _only_writer(handle):
 Lines = list[str] | Callable[[list[Line]], list[str]]
 
 
+def _texts(raw: str) -> list[str]:
+    """Every text in one line, or none when it isn't JSON, which is refused in words of its own."""
+    def inside(value) -> list[str]:
+        if isinstance(value, dict):
+            value = [*value, *value.values()]
+        return [value] if isinstance(value, str) else [t for v in value for t in inside(v)] if isinstance(value, list) else []
+    try:
+        return inside(json.loads(raw))
+    except ValueError:
+        return []
+
+
+def check_new(lines: list[Line], raws: list[str], expected_head: str | None) -> None:
+    """What every store asks of new lines, right before it adds them. Raises, or they may be added after these lines."""
+    for i, raw in enumerate(raws, start=1):
+        if not isinstance(raw, str) or "\n" in raw or "\r" in raw:
+            raise ledger.LedgerError(f"New line {i} is not a single line of text. Nothing was written.")
+    if expected_head is not None and ledger.head_of(lines) != expected_head:
+        raise ledger.LedgerConflict("The ledger changed since this was planned (another entry was written). "
+                                    "Plan again. Nothing was written.")
+    if any("\0" in text for raw in raws for text in _texts(raw)):
+        raise ledger.LedgerError("A new line has a zero character in it, which a database can't keep and nobody can read. Nothing was written.")
+    last = lines[-1].number if lines else 0
+    new = [ledger.parse_line(last + i, raw) for i, raw in enumerate(raws, start=1)]
+    bad = [f"line {line.number}: {line.error}" for line in new if line.entry is None]
+    problems = bad or (ledger.new_entry_problems([line.entry for line in new], lines)
+                       + ledger.lines_problems(lines + new))
+    if problems:
+        raise ledger.LedgerError("Not appended, nothing was written: " + "; ".join(problems))
+
+
 class LedgerStore(Protocol):
     name: str
 
@@ -102,7 +151,7 @@ class LedgerStore(Protocol):
 
     def head(self) -> str: ...
 
-    def append(self, raws: Lines, expected_head: str) -> None: ...
+    def append(self, raws: Lines, expected_head: str | None) -> None: ...
 
 
 class JsonlLedgerStore:
@@ -132,7 +181,7 @@ class JsonlLedgerStore:
     def head(self) -> str:
         return ledger.head_of(self.read_lines())
 
-    def append(self, raws: Lines, expected_head: str) -> None:
+    def append(self, raws: Lines, expected_head: str | None) -> None:
         """Add finished lines at the end of the file. Refuses, writing nothing, unless the head is still
         expected_head, every new line is one JSON object on one line, and the whole ledger with the new lines
         passes the chain and entry rules. All of that is checked again while no other program can write. Opens
@@ -140,8 +189,11 @@ class JsonlLedgerStore:
         never turns LF into CRLF.
 
         raws can be a function: it gets the ledger's lines while no other program can write, and gives the new ones. What it saves on the
-        way is on disk before they are."""
+        way is on disk before they are. Only then can expected_head be None: the function saw the newest line itself, and the chain rules still
+        refuse a line that doesn't follow it."""
         if not callable(raws):
+            if expected_head is None:
+                raise ledger.LedgerError("Finished lines need the head they were made for. Nothing was written.")
             if not raws:
                 return
             self._check(raws, expected_head)         # before the file is opened, so a refusal never makes an empty one
@@ -155,21 +207,8 @@ class JsonlLedgerStore:
             f.flush()
             os.fsync(f.fileno())
 
-    def _check(self, raws: list[str], expected_head: str) -> None:
-        for i, raw in enumerate(raws, start=1):
-            if not isinstance(raw, str) or "\n" in raw or "\r" in raw:
-                raise ledger.LedgerError(f"New line {i} is not a single line of text. Nothing was written.")
-        lines = self.read_lines()
-        if ledger.head_of(lines) != expected_head:
-            raise ledger.LedgerConflict("The ledger changed since this was planned (another entry was written). "
-                                        "Plan again. Nothing was written.")
-        last = lines[-1].number if lines else 0
-        new = [ledger.parse_line(last + i, raw) for i, raw in enumerate(raws, start=1)]
-        bad = [f"line {line.number}: {line.error}" for line in new if line.entry is None]
-        problems = bad or (ledger.new_entry_problems([line.entry for line in new], lines)
-                           + ledger.lines_problems(lines + new))
-        if problems:
-            raise ledger.LedgerError("Not appended, nothing was written: " + "; ".join(problems))
+    def _check(self, raws: list[str], expected_head: str | None) -> None:
+        check_new(self.read_lines(), raws, expected_head)
 
     def _needs_line_break(self) -> bool:
         """True when the file has text but no final line break, so the first new line starts on its own."""
@@ -180,7 +219,12 @@ class JsonlLedgerStore:
             return f.read(1) != b"\n"
 
 
-STORES = {"jsonl": lambda project: JsonlLedgerStore(project.root / LEDGER_FILE, LEDGER_FILE)}
+def _in_database(project: Project) -> LedgerStore:
+    from .postgres_store import PostgresLedgerStore          # only here: a project with a file never loads the database driver
+    return PostgresLedgerStore(project)
+
+
+STORES = {"jsonl": lambda project: JsonlLedgerStore(project.root / LEDGER_FILE, LEDGER_FILE), "postgres": _in_database}
 
 
 def ledger_store(project: Project | None = None) -> LedgerStore:
@@ -193,6 +237,26 @@ def ledger_store(project: Project | None = None) -> LedgerStore:
         raise LedgerStoreError(f"adapters.ledger_store is {name!r}, and no ledger store of that name is built "
                                f"(built: {', '.join(STORES)})")
     return STORES[name](project)
+
+
+def in_database(project: Project) -> bool:
+    return load_setting(project, "adapters.ledger_store") == "postgres"
+
+
+def settled(project: Project) -> None:
+    """Wait until no signature is half saved, so what is read next is how it ended. A file needs no wait: whoever asks
+    is in the same program as the writer, which does one at a time."""
+    if in_database(project):
+        from . import postgres_store
+        postgres_store.settled(project)
+
+
+def problems_of_place(project: Project) -> list[str]:
+    """What isn't as this version expects in the place itself: a database's tables, triggers and rights. A file has none of these."""
+    if not in_database(project):
+        return []
+    from . import postgres_store
+    return postgres_store.differences(project)
 
 
 # ---------------------------------------------------------------- jsonl anchor: append-only across git history

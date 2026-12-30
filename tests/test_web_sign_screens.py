@@ -305,16 +305,14 @@ class SignScreens(Signer):
     # ---- when it isn't signed
 
     def test_changed_facts_are_shown_again_and_need_a_new_tick(self):
-        page = self.ready_to_sign()
-        other = self.page()
-        self.open_table(other, "Contoso Sales", "Customers")
-        self.fill_exception(other)
+        page, other = self.ready_to_sign(), self.staff()                                      # two windows on the same table
+        self.fill_exception(other, "The uploads move to a shared place in the spring")
         self.go_on(other)
-        self.confirm(other, "Customers")
+        self.confirm(other)
         self.sign(other)
-        expect(other.get_by_role("status").filter(has_text="Signed. Customers is now")).to_be_focused()
+        expect(other.get_by_role("status").filter(has_text="Signed. Staff Uploads is now")).to_be_focused()
         self.sign(page)
-        expect(page.get_by_role("alert")).to_have_text("Nothing was signed, because the facts changed. Someone signed something else in the meantime.")
+        expect(page.get_by_role("alert")).to_have_text(re.compile("^Someone signed this decision in the meantime. Nothing was signed for you."))
         expect(page.get_by_role("heading", name="You are about to sign an exception")).to_be_focused()
         expect(page.get_by_label("I have checked this")).not_to_be_checked()
         expect(page.get_by_label("Type the table's name to sign")).to_have_value("")

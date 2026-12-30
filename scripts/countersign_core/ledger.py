@@ -439,22 +439,32 @@ def chained_lines(head: str, new_entries: list[dict]) -> tuple[list[str], list[d
     return raws, written
 
 
-def append(store: "LedgerStore", new_entries: list[dict], expected_head: str, first: Callable[[], None] = lambda: None) -> list[dict]:
+def append(store: "LedgerStore", new_entries: list[dict], expected_head: str, first: Callable[[], None] = lambda: None,
+           again: Callable[[], list[dict]] | None = None) -> list[dict]:
     """Chain and append entries through the store. Refuses (writes nothing) when the ledger's head is no
     longer expected_head (the head the caller planned against), when the chain is broken, or when any
     entry, old or new, is invalid. The store checks all of this again before it writes.
 
     first: saves what the entries point at. It runs while no other program can write, once everything here holds, and the entries are
-    written after it. When it fails, or the program stops in it, nothing is in the ledger."""
-    _finished(store.read_lines(), new_entries, expected_head)       # before the store opens anything, so a refusal leaves nothing behind
+    written after it. When it fails, or the program stops in it, nothing is in the ledger.
+
+    again: for whoever compares by decision and not by the whole ledger (lineage_review.py). When another entry was written since, it works the
+    new entries out again, while no other program can write, or raises when what they rest on changed. They then follow the newest entry."""
+    lines = store.read_lines()
+    if again is None or head_of(lines) == expected_head:
+        _finished(lines, new_entries, expected_head)                # before the store opens anything, so a refusal leaves nothing behind
     written: list[dict] = []
 
     def finished(lines: list[Line]) -> list[str]:
-        raws, written[:] = _finished(lines, new_entries, expected_head)
+        head = head_of(lines)
+        if again is not None and head != expected_head:
+            raws, written[:] = _finished(lines, again(), head)
+        else:
+            raws, written[:] = _finished(lines, new_entries, expected_head)
         first()
         return raws
     if new_entries:
-        store.append(finished, expected_head)
+        store.append(finished, expected_head if again is None else None)
     return written
 
 

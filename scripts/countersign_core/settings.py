@@ -53,7 +53,7 @@ SETTINGS_VERSION = 1
 BUILT = {
     "identity": ("git_signers",),
     "web_identity": ("none", "sso"),
-    "ledger_store": ("jsonl",),
+    "ledger_store": ("jsonl", "postgres"),
     "semantic_model_platform": ("dbt",),
     "governance_catalog": ("none", "fixture", "openmetadata"),
     "service_scanner": ("none", "fixture", "powerbi_admin_api"),
@@ -62,7 +62,7 @@ BUILT = {
 LATER = {
     "identity": ("sso",),
     "web_identity": (),
-    "ledger_store": ("postgres",),
+    "ledger_store": (),
     "semantic_model_platform": ("power_bi",),
     "governance_catalog": ("collibra",),
     "service_scanner": (),
@@ -280,11 +280,18 @@ def _file(expected: Callable[[Project], Path]) -> Check:
     return check
 
 
+def _in_practice(project: Project | None) -> bool:
+    from . import practice                               # only here: practice.py reads the settings itself
+    return project is not None and practice.made_here(project)
+
+
 def _adapter(name: str) -> Check:
-    def check(key: str, value: Any, _: Project) -> list[str]:
+    def check(key: str, value: Any, project: Project) -> list[str]:
         built = BUILT[name]
         if not isinstance(value, str):
             return [f"{key}: must be one adapter name, found {_kind(value)}"]
+        if name == "ledger_store" and value == "postgres" and not _in_practice(project):
+            return [f"{key}: postgres isn't built for a real project yet; set it to jsonl. It works in a practice copy only, and only in the window that started it"]
         if value in built:
             return []
         if value in NOT_ALLOWED.get(name, {}):

@@ -25,13 +25,16 @@ folder. Nothing in it can sign any more, and you can delete it.
 
 ## Let made-up people sign in
 
-This needs Docker Desktop and about 3 GB of free memory. It starts Keycloak, a sign-in service, on this computer only. **Each signature then needs a new
+This needs Docker Desktop and about 3 GB of free memory. It starts Keycloak, a sign-in service, and PostgreSQL, which holds the practice copy's ledger, on this computer only. **Each signature then needs a new
 sign-in for that very decision** ("Prove it's you", below). Without `-People`, practice works as above and needs no Docker.
 
 1. **Once, download the image** (about 265 MB). The app never does this by itself:
 
    ```powershell
    docker pull quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
+   ```
+   ```powershell
+   docker pull postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
    ```
 2. **Start it.** It first checks Docker, OpenMetadata, the memory, port 8180 and the image, and says in one line what is missing:
 
@@ -41,7 +44,7 @@ sign-in for that very decision** ("Prove it's you", below). Without `-People`, p
    After up to two minutes the window shows six made-up people and their passwords. The passwords work for this run only.
 3. **Sign in:** open http://127.0.0.1:8510 and press **Go to the sign-in page**. Type a username and password there. You come back to the page you wanted.
 4. **Sign out:** press **Sign out**. Keycloak asks "Do you want to log out?", because the app puts no token in an address. Confirm, and you are back at Sign in.
-5. **Stop:** press Ctrl+C in the window. It removes Keycloak and the practice copy. If you closed the window instead, the next start says which container is left
+5. **Stop:** press Ctrl+C in the window. It removes Keycloak, PostgreSQL and the practice copy. If you closed the window instead, the next start says which container is left
    and how to remove it.
 
 | Who | Role | What they get |
@@ -87,20 +90,18 @@ in the app's memory, never in the address or the browser.
 | The time for this check ran out | More than 10 minutes passed. Press **Check again** |
 | Your proof wasn't used in time | A proof is good for one minute after you come back. Press **Check again** |
 | You went to the sign-in page again from another window | One proof at a time for each session. The newer one counts |
-| Nothing was signed, because the facts changed | It says what changed. Read, tick, type and prove it again |
+| Nothing was signed, because the facts changed. Or: Someone signed this decision in the meantime | It says what changed. Read, tick, type and prove it again |
 | The answer couldn't be trusted, or the service can't be reached | As when signing in: the window you started the app from says why |
 
-**What is kept.** The ledger entry says that a sign-in stands behind it, when you proved it, and the hash of the whole proof. The proof itself is a file in `governance/private/proofs/`: the token, the
-service's public key, a random part and the name of the claim that says who you are. It holds no name and no email, and git ignores it. It is saved before the entry, so a crash never leaves a signature without its proof.
+**What is kept.** With `-People` all of it is in the database, not in files. The ledger entry says that a sign-in stands behind it, when you proved it, and the hash of the whole proof. The proof itself is kept beside the ledger (for a ledger in a file: in `governance/private/proofs/`): the token, the
+service's public key, a random part and the name of the claim that says who you are. It holds no name and no email, and is never in git. Entry, definition and proof are saved together or not at all.
 
-**Check it later.** This needs no network. The window shows the command with the practice copy's folder filled in:
-
-```powershell
-.\.venv\Scripts\python.exe scripts\sign.py verify --in "<the practice copy's folder>"
-```
+**Check it later.** Press **Enter** in the window you started the app from. It reads the ledger, the definitions and the proofs from the database again and checks each. No other window can: the
+database's password is only in that one's memory. For a ledger in a file, the command is `sign.py verify`.
 
 | It says | What it means |
 | --- | --- |
+| Chain: intact | No line was changed, removed or put in between. Lines cut off at the end can't be seen yet: that comes with the backup |
 | Proofs: 3 checked, each against the key that was saved with it | The number depends on what you signed. Under it is each sign-in service, a short fingerprint of its key, and how many proofs it is behind |
 | not checked: whether this key really belongs to the sign-in service | This command uses no network, so it can't know. Compare the fingerprint with the keys that the service publishes |
 | Proof missing | The entry's proof isn't there. That decision stops counting, and the check fails |
@@ -115,6 +116,40 @@ service's public key, a random part and the name of the claim that says who you 
 3. **Take it back.** On Postcodes, press **Withdraw**, give a reason and prove it again.
 4. **Choose a role.** Sign out, sign in as **analyst**, and open **Footfall**. The form asks for a role. On Staff Uploads it doesn't, because only a Product Owner may accept an exception.
 5. **Try the Viewer.** Sign out and sign in as **viewer**. Every button says why it can't be used.
+
+## Two people at once
+
+With `-People`, the ledger is in PostgreSQL. Use a normal window for one person and a private window for the other: they share nothing.
+
+**What the database promises.** The app may read and add, and nothing else. Changing or removing an entry is refused by PostgreSQL itself, not by our code. Each signature is one step: the entry,
+its definition and its proof are all saved, or none is. Only one signature is saved at a time, and nobody waits longer than 5 seconds. Before each signature the app checks that the tables, triggers and rights
+are exactly the ones it expects.
+
+| What the page may say | What it means, and what to do |
+| --- | --- |
+| Someone signed this decision in the meantime. Nothing was signed for you | Somebody was first at the same table. Nothing of yours was saved. Read what it is now, and decide whether you still want to change it. A signature on another table doesn't stop yours |
+| Couldn't save. Another program was writing to the ledger | Nothing was signed. Press **Check again** in a moment |
+| Couldn't save. The ledger's database doesn't answer | Nothing was signed. The same |
+| The ledger's database doesn't answer, so nobody can say what is signed now | No page shows old answers in its place. If it stays like this, stop the app and start it again. A practice copy starts empty |
+| We don't know if this was signed | The answer got lost at the last step. Press **Look again**. The app never sends a signature twice |
+| Nothing can be signed in this database | A table, trigger or right isn't what this version expects. It names which. Start the practice copy again |
+
+| What the window may say at the start | What to do |
+| --- | --- |
+| Another program uses port 5433 | Stop that program. `docker ps` shows whether it is a container |
+| A practice database from an earlier start is still there | If no other window uses it, run the command it gives |
+| The PostgreSQL image isn't on this computer | Run the command it gives. The app never downloads an image itself |
+
+### To test by hand
+
+It needs 3 GB of free memory, and OpenMetadata stopped. Start the app with the command in "Let made-up people sign in", above.
+
+1. **Two windows.** Open the address in a normal window and sign in as **owner**. Open it in a private window and sign in as **analyst**.
+2. **The same table.** In both, open **Contoso Stores**, **Postcodes**, press **Explain how it's loaded**, fill it in for the **Stores team** (the analyst also picks a role under **Sign as**), press **Continue**, tick, and type **Postcodes**.
+3. **Both prove it.** In both, press **Prove it's me and sign**, so that both are at the sign-in page. Sign in as owner first: it says Signed. Then as analyst: "Someone signed this decision in the meantime. Nothing was signed for you," and then what changed.
+4. **Different tables.** As owner, accept **Staff Uploads** as an exception, up to the sign-in page. As analyst, change the explanation of **Postcodes** and sign it. Then finish as owner. Both are signed.
+5. **Check the ledger.** Press Enter in the window you started the app from. It says the chain is intact.
+6. **Stop.** Press Ctrl+C in that window. It says that Keycloak, the database and the practice copy are gone.
 
 ## Coverage
 

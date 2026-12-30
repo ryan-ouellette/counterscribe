@@ -143,7 +143,7 @@ export interface Confirm {
 }
 export interface Said { status: string; mark: string }
 
-export type Written = { result: 'signed' | 'withdrawn'; decision?: string } | { result: 'old' | 'used' | 'not confirmed' | 'busy' | 'refused' | 'not proved' | 'proof too old' }
+export type Written = { result: 'signed' | 'withdrawn'; decision?: string } | { result: 'old' | 'used' | 'not confirmed' | 'busy' | 'down' | 'refused' | 'not proved' | 'proof too old' }
   | { result: 'changed'; changed: string[]; review: Review }
 /** On the way to the sign-in page, or why not. */
 export type Proving = { result: 'prove'; to: string; which: string } | Exclude<Written, { result: 'signed' | 'withdrawn' }>

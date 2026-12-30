@@ -2,7 +2,7 @@
 
 Every push and pull request runs `.github/workflows/checks.yml` on GitHub Actions: three jobs side by side on Ubuntu with
 Python 3.11. **All must pass.** None uses secrets, the token can only read the repository, the AI
-gateway is offline, and nothing downloads FEC data. Older runs on the same branch are cancelled.
+gateway is offline, and nothing downloads FEC data. **CI's throwaway PostgreSQL runs on the job's own machine, holds made-up data and needs no secret.** Older runs on the same branch are cancelled.
 
 | Job | What it runs | Limit |
 |---|---|---|
@@ -49,6 +49,11 @@ unittest doesn't look in, is a failure that names it, never left out silently.
 
 **Browser tests.** `tests/test_web_screens.py`, `test_web_sign_screens.py` and `test_web_withdraw_screens.py` open the web app in the Chrome that GitHub's Ubuntu machines already have (Edge or Chrome on
 your computer), against a practice copy on the same machine. They download no browser. If none is found, the tests fail; they never skip.
+
+**Database tests.** The `tests` and `safety` jobs each have their own PostgreSQL beside them, pinned by its checksum. Its password is written in the workflow on purpose: it protects nothing. All files that need it start with
+a letter from n to z, so the `checks` job has none. `COUNTERSIGN_DATABASE_TESTS: must` makes a missing database a failure, never a skip. **The large test runs here and nowhere else:** 20 writers with 200 decisions, and two
+people at the same table 100 times. One step switches it on (`COUNTERSIGN_LARGE_DATABASE_TEST`), and a safety check fails if anything on your computer could. One test is left out here: that the container goes away with a
+program that was killed, because GitHub starts the container itself. It runs on your computer.
 
 **Ledger step.** `--strict-ledger` fails on a broken chain, an invalid entry, or an altered or missing
 snapshot. An item edited since signing, or signed under an older rubric, is only a warning: it shows as a

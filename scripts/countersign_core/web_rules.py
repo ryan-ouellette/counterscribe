@@ -74,7 +74,7 @@ def listen_problems(scripts: Path) -> list[str]:
     return problems
 
 
-PERSONS = {"signing", "ledger", "ledger_store", "snapshots", "identity"}      # what the service must reach only through lineage_review and lineage_signing
+PERSONS = {"signing", "ledger", "ledger_store", "snapshots", "kept", "identity", "postgres_store", "postgres_tables"}      # what the service must reach only through lineage_review and lineage_signing
 
 
 def write_problems(scripts: Path) -> list[str]:
