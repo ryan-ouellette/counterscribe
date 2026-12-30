@@ -85,6 +85,11 @@ sign_in:                           # new, used when web_identity is sso
 
 4. The proof is then good for this decision, once, for 60 seconds. The page sends the ordinary Sign call, and the server works everything out again and compares, as it does today.
 
+**Entra may need an allowance here (not checked yet).** People report that Entra dates a token about five minutes early [19]. After a new sign-in, `auth_time` would then be later than `iat`, and we would refuse every Entra sign-in and proof. Microsoft's documentation doesn't say so. **The
+strict rule stays until a real token shows otherwise** (8.2, and `check_sign_in.py` in commit 7). Only if Entra's `iat` really is early do we add a setting to the provider's own settings: how many seconds `auth_time` may be later than `iat`. It is 0 by default and never more than 600 (10 minutes).
+Whatever it says, `auth_time` must still be after we sent the person away, and never in the future by our own clock, each within the clock difference. Today the second of these follows from the strict rule, so it needs its own check once there is an allowance. `verify` keeps the strict rule for saved proofs too, so
+it has to change in the same step.
+
 **We never trust that asking was enough.** A missing `auth_time` is a refusal, "couldn't check", never a pass. If the sign-in that opened the session had none, that session can read but not sign.
 
 **The first sign-in is never a proof.** Without the "every sign-in we know of" row, someone who signs in and signs a decision within 30 seconds could pass with that same sign-in, because of the clock difference. Commit 2 tests exactly that, and the same with a second window. What is left: a
@@ -503,7 +508,7 @@ a made-up provider written for them (`tests/fake_oidc.py`), so CI never needs Ke
 
 **You do this one yourself, before January 5. Commit 1 doesn't wait for it.**
 
-**What we learn that is harder later:** whether a real tenant (a) moves `auth_time` when asked for a new sign-in, (b) does it for `max_age=0`, which Microsoft doesn't document, (c) puts an app role in the token without P1, and (d) leaves names out when only `openid` is asked for. Later we'd need another tenant, and Microsoft now lets only paying customers create one, or
+**What we learn that is harder later:** whether a real tenant (a) moves `auth_time` when asked for a new sign-in, (b) does it for `max_age=0`, which Microsoft doesn't document, (c) puts an app role in the token without P1, (d) leaves names out when only `openid` is asked for, and (e) dates its tokens early, so that `auth_time` is later than `iat` (2.2). Later we'd need another tenant, and Microsoft now lets only paying customers create one, or
 people who open an Azure account [13].
 
 **It isn't the last chance, though.** Microsoft's table for subscriptions gives 30 days "expired", then 90 days "disabled", before Entra ID is removed [14]. It is written for paid subscriptions and says nothing about apps of your own, so I wouldn't count on it. **The plan doesn't depend on
@@ -536,6 +541,7 @@ this test:** if you skip it, the check command does the same work before a first
 | --- | --- | --- |
 | b, a plain second visit | No question asked; `auth_time` as in a | |
 | c, `prompt=login` | You must sign in; `auth_time` is new | Entra Free can't be used for signing, and the plan must say so |
+| c, `auth_time` beside `iat` (step 8 prints both) | Unknown. If `auth_time` isn't later than `iat`, the strict rule works | Note how many seconds later it is. The provider needs the allowance in 2.2; over 600 seconds, Entra can't be used until we decide again |
 | d, `max_age=0` | Unknown | Entra keeps `prompt_login`, as planned |
 | `roles` | `business-owner` | Roles come from groups instead |
 | `claim_names` | No `name`, `email`, `preferred_username` or `upn` | The setup guide must say how to take that claim out |
@@ -619,7 +625,7 @@ Checked on 2026-12-29 on PyPI, GitHub, Docker Hub and quay.io.
 | **4. Who sees what** | `access.py`, groups for teams, hidden models. Which models each person sees | The Analyst sees Stores only. The map shows "something you don't have access to" |
 | **5. Trail, backup, anchor** | The audit trail, which only an Admin reads, backup with the proofs, tested restore, anchor, which also holds the fingerprints of the keys | Sign, back up, restore, compare. Change a line in a practice database as its owner: `verify` says which |
 | **6. Your 114, on a copy** | Move, compare, export, go back | One command: the same 114 entries, the same hash, the same file. **Your ledger isn't touched** |
-| **7. The real project** | An outside provider, the check command (`check_sign_in.py`, which also compares the saved keys' fingerprints with the keys the service publishes), your signer ID, CLAUDE.md, the finished threat model | **You sign one real decision on a screen.** Only if 6.2 holds. FEC has no gap today, so it would need something to decide (question 6) |
+| **7. The real project** | An outside provider, the check command (`check_sign_in.py`, which also compares the saved keys' fingerprints with the keys the service publishes, and, after a new sign-in, `auth_time` with `iat`), the allowance in 2.2 only if Entra's `iat` really is early, your signer ID, CLAUDE.md, the finished threat model | **You sign one real decision on a screen.** Only if 6.2 holds. FEC has no gap today, so it would need something to decide (question 6) |
 
 **Safety checks and tests** (checks are exact today; the rest is my estimate, and reports will give the runner's number):
 
@@ -655,6 +661,7 @@ Checked on 2026-12-29 on PyPI, GitHub, Docker Hub and quay.io.
 | The proof annoys people who sign a lot | Bulk sign-off will take one proof. A passkey takes seconds |
 | The computer runs out of memory again | Limits per container, and a start script that refuses (8.3) |
 | "Every time strict" is a preview and may change | Nothing depends on it. `auth_time` is checked by us in every case |
+| Entra may date its tokens about five minutes early, so our strict rule would refuse every Entra sign-in and proof [19] | Test c in 8.2 and `check_sign_in.py` show it before anyone depends on Entra. If it is true, an allowance for that provider: 0 by default, never more than 10 minutes (2.2). Until then a refusal is the safe side |
 | Two ways to sign confuse people about strength | Each entry says which. Organizations can switch the commands off |
 | Keycloak needs an update every few months | Practice only. A customer uses their own provider |
 | Comparing by decision misses something the whole-ledger check caught | The rules run again inside the lock, and any difference in the result still stops it. Tests cover a change to a neighbouring table |
@@ -709,6 +716,7 @@ Read on 2026-12-29.
 16. [Azure retail prices](https://prices.azure.com/api/retail/prices), East US: B1ms and storage, 730 hours a month
 17. Docker, [Desktop license](https://docs.docker.com/subscription/desktop-license/)
 18. Microsoft, [Windows 10 extended updates](https://www.microsoft.com/en-us/windows/extended-security-updates), from search results
+19. Entra's early `iat`, from people's reports and search results, not Microsoft's documentation: [Microsoft Q&A](https://learn.microsoft.com/en-us/answers/questions/1377508/oauth-tokens-endpoint-issues-expired-token), [Keycloak forum](https://forum.keycloak.org/t/always-getting-token-was-issued-too-far-in-the-past-to-be-used-now-for-every-entraid-issued-token/31276), [OpenID Connect issue 2154](https://bitbucket.org/openid/connect/issues/2154/the-iat-claim-and-clock-skew-issues)
 
 **Two address details for the build.** Passkeys need a domain name, never an IP address ([WebAuthn](https://www.w3.org/TR/webauthn-3/)), so the local Keycloak is opened as `localhost`, while the web app stays on `127.0.0.1`. And Entra accepts an `http://127.0.0.1` return address only when it is typed into the
 app's manifest ([Redirect URIs](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url)).
