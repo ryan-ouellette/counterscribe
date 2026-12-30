@@ -1,18 +1,24 @@
 # CI checks
 
-Every push and pull request runs `.github/workflows/checks.yml` on GitHub Actions: two jobs side by side on Ubuntu with
-Python 3.11. **Both must pass.** Neither uses secrets, the token can only read the repository, the AI
+Every push and pull request runs `.github/workflows/checks.yml` on GitHub Actions: three jobs side by side on Ubuntu with
+Python 3.11. **All must pass.** None uses secrets, the token can only read the repository, the AI
 gateway is offline, and nothing downloads FEC data. Older runs on the same branch are cancelled.
 
 | Job | What it runs | Limit |
 |---|---|---|
-| `checks` | Every step below except the safety checks, with every unit test, one after another in one process | 30 minutes |
+| `checks` | Every step below except the safety checks, with the unit tests in `test_a...` to `test_m...`, one after another in one process | 25 minutes |
+| `tests` | Refuse `.env`, install, manifest, web app pages, then the unit tests in `test_n...` to `test_z...`, the same way | 25 minutes |
 | `safety` | Refuse `.env`, install, manifest, web app pages, then every AI safety check | 15 minutes |
 
-They run side by side to save time: the safety job makes the manifest and the web app's pages itself, so neither job waits for the other.
-`scripts/countersign_core/ci_rules.py` reads the workflow and fails when a safety check or a whole group runs in neither job, when the unit tests
-don't all run, or when a job or step could be skipped or fail unseen (`if`, `continue-on-error`, `|| true`). It is asked twice: by a safety check, and by
-`tests/test_ci_jobs.py` in the other job. So if one job goes away, the other one fails.
+They run side by side to save time: each job makes the manifest and the web app's pages itself, so none waits for another.
+
+**The unit tests are split by measured time, not by number.** On 2026-12-30 the files up to `test_m` took 52% of the time (1,526 tests) and the rest 48% (1,325 tests). A new
+test file joins a job by the first letter after `test_`. If one job grows much slower than the other, measure again and move the letter in both patterns.
+
+`scripts/countersign_core/ci_rules.py` reads the workflow and fails when a safety check or a whole group runs in no job, when a test
+file runs in no job or more than once, or when a job or step could be skipped or fail unseen (`if`, `continue-on-error`, `|| true`). It is asked twice: by a safety check, and by
+`tests/test_ci_jobs.py` in the `checks` job. So if any one job goes away, another one fails. A file that holds tests counts whatever it is called: `ledger_test.py`, or one in a folder
+unittest doesn't look in, is a failure that names it, never left out silently.
 
 ## What runs, in order
 
@@ -38,7 +44,7 @@ don't all run, or when a job or step could be skipped or fail unseen (`if`, `con
 | Node.js | `actions/setup-node`, pinned by commit | Only to build the web app's pages. No package cache |
 | Browser packages | `npm ci --ignore-scripts` (in `web`) | Exactly what `web/package-lock.json` lists, each checked against its checksum. No package may run code of its own while installing |
 | Web app pages | `python scripts/build_web.py --skip-install` | Builds `web/` into the git-ignored `web/dist/`. Stops if `web/src/generated/` is out of date; then run `python scripts/build_web.py --generate` and commit the result |
-| Unit tests | `python -m unittest discover -s tests -t .` | Tests that need a dbt build use stand-in build results (below) |
+| Unit tests (in two jobs) | `python -m unittest discover -s tests -t . -p "test_[a-m]*.py"`, and `"test_[n-z]*.py"` | Tests that need a dbt build use stand-in build results (below) |
 | Safety (its own job) | `python scripts/check_ai_safety.py` | Uses a stand-in model; nothing leaves the runner |
 
 **Browser tests.** `tests/test_web_screens.py`, `test_web_sign_screens.py` and `test_web_withdraw_screens.py` open the web app in the Chrome that GitHub's Ubuntu machines already have (Edge or Chrome on
@@ -138,13 +144,13 @@ steps above in order. This proves the stand-ins and offline mode, but not Linux.
 
 ## Branch protection (after the first green run)
 
-In the repository's settings, under Branches, a rule for `main` can require the `Checks (Ubuntu, Python 3.11)` and
-`AI safety checks (Ubuntu, Python 3.11)` status checks to pass before merging (name both, or one could fail unnoticed), require a pull request, and block force pushes and deletion. It's
+In the repository's settings, under Branches, a rule for `main` can require the `Checks (Ubuntu, Python 3.11)`,
+`Unit tests, n to z (Ubuntu, Python 3.11)` and `AI safety checks (Ubuntu, Python 3.11)` status checks to pass before merging (name all three, or one could fail unnoticed), require a pull request, and block force pushes and deletion. It's
 optional for a one-person repository; decide after the first green run.
 
 ## Azure DevOps Pipelines
 
-Not in the repository; the same steps as an `azure-pipelines.yml` would look like this:
+Not in the repository; the same steps as an `azure-pipelines.yml`, with every unit test in one job, would look like this:
 
 ```yaml
 trigger:

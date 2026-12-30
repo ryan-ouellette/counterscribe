@@ -1,20 +1,24 @@
 """What the CI workflow must keep to now that its work is split over jobs (docs/ci.md). Text only: nothing here runs a check.
 
     safety_checks(path)              every check in check_ai_safety.py -> its group, read from the file, so none has to run
-    problems(workflow, checks)       a safety check or group that no job runs, unit tests that aren't all run, and a job or step that may be
-                                     skipped or may fail without failing the run
+    test_files(folder)               every file under tests/ that holds tests, whatever its name, and whether unittest would look in its folder
+    problems(workflow, checks)       a safety check or group that no job runs, a test file that no job runs or that runs twice, and a job or step
+                                     that may be skipped or may fail without failing the run
 
-Asked by a safety check, which runs in one job, and by a unit test, which runs in the other: a job that goes away is missed by the one that stays.
+Asked by a safety check, which runs in one job, and by a unit test, which runs in another: a job that goes away is missed by one that stays.
 """
 
 from __future__ import annotations
 
 import ast
 import shlex
+from collections import Counter
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 SAFETY = ["python", "scripts/check_ai_safety.py"]
-TESTS = ["python", "-m", "unittest", "discover", "-s", "tests", "-t", "."]
+TESTS = ["python", "-m", "unittest", "discover", "-s", "tests", "-t", "."]                    # and -p with a pattern, for a part of them
+TESTS_FOLDER = Path(__file__).resolve().parents[2] / "tests"
 LOOSE = ("if", "continue-on-error")                      # with either, a job or a step can be left out or fail, and the run still passes
 
 
@@ -36,14 +40,39 @@ def _picked(words: list[str]) -> list[str] | None:
     return rest[1::2]
 
 
-def problems(workflow: dict, checks: dict[str, str]) -> list[str]:
-    out, ran, tests = [], set(), 0
+def test_files(folder: Path) -> dict[str, bool]:
+    """Each file that holds tests -> whether unittest looks in its folder. A file with tests in it counts under any name, so a misnamed one is found."""
+    found = {}
+    for path in sorted(folder.rglob("*.py")):
+        classes = [n for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))) if isinstance(n, ast.ClassDef)]
+        if path.name.startswith("test") or any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name.startswith("test") for c in classes for n in c.body):
+            inside = path.relative_to(folder).parents
+            found[path.relative_to(folder).as_posix()] = all((folder / p / "__init__.py").exists() for p in inside if p != Path("."))
+    return found
+
+
+def _pattern(words: list[str]) -> str | None:
+    """The file names a unittest command runs, and None when the command is anything else."""
+    if words == TESTS:
+        return "test*.py"                                # unittest's own
+    return words[-1] if words[:-1] == [*TESTS, "-p"] else None
+
+
+def _named(files: list[str]) -> str:
+    return f"{len(files)} test file{'s' * (len(files) != 1)}: {', '.join(files[:5])}{f' and {len(files) - 5} more' if len(files) > 5 else ''}"
+
+
+def problems(workflow: dict, checks: dict[str, str], files: dict[str, bool] | None = None) -> list[str]:
+    files = test_files(TESTS_FOLDER) if files is None else files
+    out, ran, tests = [], set(), Counter()
     for name, job in (workflow.get("jobs") or {}).items():
         out += [f"job {name} has {key!r}, so it may be left out or fail unseen" for key in LOOSE if key in job]
         for step in job.get("steps") or []:
             out += [f"job {name}, step {step.get('name', '?')!r} has {key!r}, so it may be left out or fail unseen" for key in LOOSE if key in step]
             words = shlex.split(str(step.get("run", "")), comments=True)
-            tests += words == TESTS
+            pattern = _pattern(words)
+            if pattern is not None:
+                tests.update(f for f, looked_in in files.items() if looked_in and fnmatchcase(f.rsplit("/", 1)[-1], pattern))
             picked = _picked(words)
             if picked is not None:
                 ran |= {c for c in checks if not picked or any(text.casefold() in c.casefold() for text in picked)}
@@ -55,6 +84,10 @@ def problems(workflow: dict, checks: dict[str, str]) -> list[str]:
                        else f"no job runs {len(missing)} of the {len(of_it)} checks in the group {group!r}: {missing[0]}")
     if not checks:
         out.append("no safety check was found, so nothing was compared")
-    if not tests:
-        out.append(f"no job runs every unit test ({' '.join(TESTS)})")
+    if not files:
+        out.append("no test file was found, so nothing was compared")
+    if none := [f for f in files if not tests[f]]:
+        out.append(f"no job runs {_named(none)}")
+    if twice := [f for f in files if tests[f] > 1]:
+        out.append(f"CI runs more than once {_named(twice)}")
     return out

@@ -1,6 +1,6 @@
 # Counterscribe checks, run on every push and pull request.
 # No secrets, a read-only token, the AI gateway offline, and no FEC download. See docs/ci.md.
-# Two jobs side by side, and both must pass: every unit test in one, every AI safety check in the other.
+# Three jobs side by side, and all must pass: the unit tests in two, split by file name, and every AI safety check in the third.
 name: checks
 
 on:
@@ -26,7 +26,7 @@ jobs:
   checks:
     name: Checks (Ubuntu, Python 3.11)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
       - name: Check out the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1        # v7.0.1
@@ -122,8 +122,56 @@ jobs:
       - name: Build the web app's pages
         run: python scripts/build_web.py --skip-install
 
-      - name: Unit tests (stand-in build results)
-        run: python -m unittest discover -s tests -t .
+      - name: Unit tests, test_a to test_m (stand-in build results)
+        run: python -m unittest discover -s tests -t . -p "test_[a-m]*.py"
+
+  tests:
+    name: Unit tests, n to z (Ubuntu, Python 3.11)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1        # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0                    # full history: tests read it
+
+      - name: Refuse a .env file in the checkout
+        run: |
+          if [ -e .env ]; then
+            echo "::error::A .env file is in the checkout. CI must never see API keys."
+            exit 1
+          fi
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0    # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Install the pinned packages
+        run: python -m pip install -r requirements.txt
+
+      - name: Build the dbt manifest from the project files (no data)
+        working-directory: fec_semantic
+        env:
+          FEC_DUCKDB_PATH: ${{ runner.temp }}/ci.duckdb
+        run: dbt parse
+
+      - name: Set up Node.js (it builds the web app's pages, which tests open)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce      # v7.2.0
+        with:
+          node-version: "24.24.0"
+          package-manager-cache: false
+
+      - name: Install the pinned browser packages (no package runs a script of its own)
+        working-directory: web
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Build the web app's pages
+        run: python scripts/build_web.py --skip-install
+
+      - name: Unit tests, test_n to test_z (stand-in build results)
+        run: python -m unittest discover -s tests -t . -p "test_[n-z]*.py"
 
   safety:
     name: AI safety checks (Ubuntu, Python 3.11)

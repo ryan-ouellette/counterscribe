@@ -634,7 +634,7 @@ class Rules(unittest.TestCase):
 class Ci(unittest.TestCase):
     def test_each_ci_job_builds_the_pages_and_the_manifest_before_what_needs_them(self):
         jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "checks.yml").read_text(encoding="utf-8"))["jobs"]
-        for name, last, minutes in (("checks", "unittest discover", 30), ("safety", "check_ai_safety.py", 15)):
+        for name, last, minutes in (("checks", "unittest discover", 25), ("tests", "unittest discover", 25), ("safety", "check_ai_safety.py", 15)):
             with self.subTest(name):
                 job = jobs[name]
                 ran = [s.get("run", s.get("uses", "")) for s in job["steps"]]
