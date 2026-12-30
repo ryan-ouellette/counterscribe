@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-29T15:30:27",
+  "checked_at": "2026-12-29T22:24:05",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 236,
+  "passed": 239,
   "failed": 0,
   "not_checked": 0,
-  "total": 236,
+  "total": 239,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "104 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "105 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -249,7 +249,7 @@
       "check": "who may sign is read from one place, and only a person source is built",
       "status": "passed",
       "passed": true,
-      "detail": "allowed_roles lives only in governance/organization.yml (signing.allowed_roles), read only by identity.py and settings.py; adapters.identity is git_signers, the only built source for a command. A web request asks only who signed in, and nothing can be recorded that way yet"
+      "detail": "allowed_roles lives only in governance/organization.yml (signing.allowed_roles), read only by identity.py and settings.py; adapters.identity is git_signers, the only built source for a command. A web request asks only who signed in, and nothing is recorded that way without a proof"
     },
     {
       "group": "identity",
@@ -396,7 +396,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "639 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "643 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -1369,7 +1369,7 @@
       "check": "a second organization works from settings alone, and no organization's names are in the code",
       "status": "passed",
       "passed": true,
-      "detail": "4 tables, 4 statuses from its own settings; 50 warehouse, source and team names looked for in 140 scripts"
+      "detail": "4 tables, 4 statuses from its own settings; 50 warehouse, source and team names looked for in 141 scripts"
     },
     {
       "group": "lineage",
@@ -1586,7 +1586,7 @@
       "check": "only the web app's folder loads a web framework, and it loads nothing from the AI side",
       "status": "passed",
       "passed": true,
-      "detail": "104 core modules load no web framework; the web app's service loads none of the AI side (ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server)"
+      "detail": "105 core modules load no web framework; the web app's service loads none of the AI side (ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server)"
     },
     {
       "group": "web app",
@@ -1607,7 +1607,7 @@
       "check": "only the named calls can be sent, and they are refused unless this process made the practice copy",
       "status": "passed",
       "passed": true,
-      "detail": "4 calls can be sent and two of them write, each through one place in the core; without this process's own practice copy the guard and the service each refuse all of them"
+      "detail": "5 calls can be sent and two of them write, each through one place in the core; without this process's own practice copy the guard and the service each refuse all of them"
     },
     {
       "group": "web app",
@@ -1642,7 +1642,7 @@
       "check": "nobody gets in without a role, a session ends, and the way back from signing in needs its own trip",
       "status": "passed",
       "passed": true,
-      "detail": "no role, an unknown role, no session, an ended one and a made-up one all get nothing, an address nobody listed included; another trip signs nobody in; nothing can be signed"
+      "detail": "no role, an unknown role, no session, an ended one and a made-up one all get nothing, an address nobody listed included; another trip signs nobody in; a Viewer, an Admin and nobody can't check, prove or sign"
     },
     {
       "group": "web app",
@@ -1650,6 +1650,27 @@
       "status": "passed",
       "passed": true,
       "detail": "8 answers, 10 files and what the window says hold none, after a sign-in, two refusals and somebody without access"
+    },
+    {
+      "group": "web app",
+      "check": "no signed-in signature without a new proof for that very decision",
+      "status": "passed",
+      "passed": true,
+      "detail": "4 ways to sign without one write nothing; with it, one entry and its proof are written, and without that file the entry no longer passes"
+    },
+    {
+      "group": "web app",
+      "check": "a proof can't be used twice, by another person, or be the first sign-in",
+      "status": "passed",
+      "passed": true,
+      "detail": "the first sign-in, another person's, another session's and a used one each sign nothing, and the ledger itself refuses the same proof twice"
+    },
+    {
+      "group": "ledger",
+      "check": "neither a signed-in entry nor its proof holds a name or an email, and git signatures stay as they were",
+      "status": "passed",
+      "passed": true,
+      "detail": "114 earlier entries are valid and none is new; 4 claims that could name a person stop the signature before anything is saved; only the workflow says proofs are elsewhere"
     },
     {
       "group": "web app",
