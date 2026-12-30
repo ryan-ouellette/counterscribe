@@ -112,7 +112,7 @@ class StrictLedger(TempProject):
         out = io.StringIO()
         with mock.patch.dict(os.environ, {ROOT_VARIABLE: str(self.project.root), "GITHUB_ACTIONS": "true"}), \
                 contextlib.redirect_stdout(out):
-            code = sign.cmd_verify(argparse.Namespace(strict=False, strict_ledger=True))
+            code = sign.cmd_verify(argparse.Namespace(strict=False, strict_ledger=True, folder=None, proofs_elsewhere=False))
         return code, out.getvalue()
 
     def test_a_broken_chain_or_altered_snapshot_fails(self):

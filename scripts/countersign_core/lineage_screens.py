@@ -26,7 +26,8 @@ from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from .identity import acting
+from . import web_identity
+from .identity import acting, roles_to_sign_in
 from .lineage_decision import (CANT_CHECK, ENDED, EXCEPTION, IN_USE, LINK, LOAD, NEEDS_REVIEW, NOT_NEEDED, WITHDRAWN, WORDS, Fact, Facts, about, day_words)
 from .lineage_graph import NO_SOURCE, STATUSES
 from .lineage_scene import Group, Icon, Line, Rect, Scene, Words, clean, columns, picture_scene
@@ -84,6 +85,9 @@ def plain(value: Any) -> Any:
 
 def who(project: Project) -> dict[str, str]:
     """Asked again for every request, never kept: the identity source decides (countersign_core/identity.py)."""
+    roles = roles_to_sign_in(project)
+    if web_identity.asked() and len(roles) > 1:          # each form asks which one
+        return {"name": web_identity.current().name, "role": " or ".join(roles), "problem": ""}
     found = acting(project)
     if found.ok:
         return {"name": found.signer.name, "role": found.signer.role, "problem": ""}
@@ -256,6 +260,7 @@ class Asked:
     again: list[str] | None
     tables: list[str]                                    # the nodes of the tables it is about today
     here: bool = False                                   # whether what has no reason against it can be done on this screen
+    roles: Collection[str] = ()                          # the ones this person could withdraw it in
 
 
 @dataclass(frozen=True)
@@ -285,9 +290,10 @@ def _change(row: Any, kind: str, places: list[tuple[str, str]]) -> list[Fact]:
 
 
 def a_table(view: View, which: str, nobody: str, actions: list[tuple[str, list[str], list[tuple[str, str]]]], asked: Callable[[Fact], Asked],
-            explain: Collection[str] = (), offered: Offered | None = None) -> dict[str, Any]:
+            explain: Collection[str] = (), offered: Offered | None = None, roles: dict[str, list[str]] | None = None) -> dict[str, Any]:
     """nobody: why nobody can sign now. actions: (kind of decision, why it isn't available, the node and name of each place it could be about), in the
-    order they are shown. explain: the places whose loading the core would let someone explain now. offered: None when nothing can be signed here."""
+    order they are shown. explain: the places whose loading the core would let someone explain now. offered: None when nothing can be signed here. roles: the ones this person
+    could sign each kind in."""
     m, t = find_table(view, which)
     r, pages = t.row, _pages(view)
     unchecked = r.status == "not checked"
@@ -307,7 +313,13 @@ def a_table(view: View, which: str, nobody: str, actions: list[tuple[str, list[s
         # old: the decision whose answers the form starts with, when there is just one to change
         "actions": [{"kind": kind, "name": CHANGES[kind] if change[kind] else ACTIONS[kind], "why_not": why, "ready": kind in ready,
                      "old": decision_id(change[kind][0].item) if kind in ready and len(change[kind]) == 1 else "",
-                     "places": [{"id": place_id(key), "name": name} for key, name in places] if kind in ready else []} for kind, why, places in actions]})
+                     "places": [{"id": place_id(key), "name": name} for key, name in places] if kind in ready else [],
+                     "roles": _to_choose((roles or {}).get(kind, ()))} for kind, why, places in actions]})
+
+
+def _to_choose(roles: Collection[str]) -> list[str]:
+    """Only when there is something to choose: one role is used as it is."""
+    return list(roles) if len(roles) > 1 else []
 
 
 # ---------------------------------------------------------------- from a form to a signature
@@ -334,15 +346,22 @@ def _around(line: str, said: list[str]) -> str:
     return Exact("".join(p if p in said else with_days(p) for p in parts))
 
 
-def confirm(found: Checked, name: str, token: str, minutes: int, names: str = "table") -> dict[str, Any]:
-    """name: the name as the page shows it, which the person types. names: what it is the name of. token: empty when it can't be done."""
+def came_back(state: str, claims: list[str], kept: dict[str, Any], confirm: dict[str, Any] | None) -> dict[str, Any]:
+    """What somebody finds when they come back from the sign-in page. state: how the proof went. kept: what they typed, as they typed it. confirm: what they
+    were about to sign, with a token only when it is proved."""
+    return plain({"state": state, "claims": claims, "confirm": confirm, "kept": {k: Exact(v) if isinstance(v, str) else v for k, v in kept.items()}})
+
+
+def confirm(found: Checked, name: str, token: str, minutes: int, names: str = "table", proves: bool = False) -> dict[str, Any]:
+    """name: the name as the page shows it, which the person types. names: what it is the name of. token: empty when it can't be done.
+    proves: whether they sign in again for it."""
     if found.problems:
         return plain({"problems": [{"field": about, "words": words} for about, words in found.problems], "confirm": None})
     ready, (_, who_name, role) = found.ready, found.signer
     typed = sorted({w for w in (found.wish.words, ready.said if found.withdraws else "") if w}, key=len, reverse=True)
     signs = [_around(line, typed) for line in ready.signs]
     return plain({"problems": [], "confirm": {
-        "token": token, "name": name, "names": names, "minutes": minutes, "kind": WORDS[found.kind], "signs": signs, "notes": ready.notes,
+        "token": token, "name": name, "names": names, "minutes": minutes, "kind": WORDS[found.kind], "signs": signs, "notes": ready.notes, "proves": proves,
         "signer": {"name": who_name, "role": role},
         "changes": [{"table": c.table, **{when: dict(zip(("status", "mark"), said)) for when, said in (("now", c.now), ("after", c.after))}}
                     for c in found.changes]}})
@@ -368,7 +387,8 @@ def _decision(view: View, f: Fact, asked: Asked) -> dict[str, Any]:
     rows = {t.row.key: (m, t) for m in view.models for t in m.tables if t.row.key}
     return {**_said_of(f),
             "tables": [{"id": table_id(m.scanned, t.row), "name": t.row.table, "model": m.name} for m, t in (rows[k] for k in asked.tables if k in rows)],
-            "withdraw": None if f.state == WITHDRAWN else asked.withdraw, "again": asked.again, "here": asked.here}
+            "withdraw": None if f.state == WITHDRAWN else asked.withdraw, "again": asked.again, "here": asked.here,
+            "roles": _to_choose(asked.roles)}
 
 
 # heading, what it means, and which decisions. One to confirm still counts, so it is also in use

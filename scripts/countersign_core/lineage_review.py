@@ -1,14 +1,19 @@
 """One decision about a lineage gap, from a form on a screen to the ledger (R-099; docs/plans/web_app.md, sections 4 and 6.4).
 
-    check(project, wish)      what would be signed (lineage_signing.Wish) or withdrawn (Withdrawal), or why not, and what it would change: now, and
-                              after. Writes nothing
-    sign(project, seen)       work it out again. Signed when all of it is as it was shown; otherwise Changed, and nothing is written
-    withdraw(project, seen)   the same, for taking a signed decision back
+    check(project, wish, role)
+                              what would be signed (lineage_signing.Wish) or withdrawn (Withdrawal), or why not, and what it would change: now, and
+                              after. Writes nothing. role: the one picked, for whoever has several that may decide it
+    still(project, seen)      the same worked out again, or Changed when it isn't as it was shown. Writes nothing
+    sign(project, seen, proof)
+                              work it out again. Signed when all of it is as it was shown; otherwise Changed, and nothing is written. proof: for
+                              somebody who signed in, that they did so again for this very decision (proofs.py)
+    withdraw(project, seen, proof)
+                              the same, for taking a signed decision back
     was_written(project, seen)
                               look in the ledger, for whoever never heard the answer
 
 Signing goes through signing.plan_decision and signing.commit, and withdrawing through signing.revoke, as sign.py does, so a screen can't do what a
-command refuses. The signer is whoever the identity source says is at this computer: there is no name to pass in. Whether a screen may write at all
+command refuses. The signer is whoever the identity source says is asking: there is no name to pass in. Whether a screen may write at all
 in this project is lineage_signing.signs_on_a_screen, which both ask too.
 
 "After" is the same lineage rules run again with the decision among the signed ones, or left out of them, in memory only.
@@ -19,12 +24,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from . import ledger, lineage_decision as ld, lineage_rules, lineage_signing as ls, signing
-from .identity import acting
+from . import ledger, lineage_decision as ld, lineage_rules, lineage_signing as ls, proofs, signing, web_identity
+from .identity import CHOOSE_ROLE, acting
 from .ledger_store import LedgerBusy, ledger_store
 from .lineage_rules import Row
 from .project import Project
 
+NOT_THAT_ROLE = "You don't have that role now, or it may not make this decision. Choose again"
 SIGNED_ALREADY = "The same words are signed already, so there is nothing to sign"
 
 
@@ -46,6 +52,7 @@ class Checked:
     changes: list[Change] = field(default_factory=list)
     signer: tuple[str, str, str] = ("", "", "")      # ID, name and role
     plan: signing.SignPlan | None = None             # for signing only
+    role: str = ""                                   # the one that was picked, or the only one that may
 
     @property
     def withdraws(self) -> bool:
@@ -61,6 +68,15 @@ class Checked:
         if self.withdraws:
             return "revoke", self.ready.item, self.ready.fingerprint
         return "sign", self.ready.item.id, self.ready.item.fingerprint
+
+    @property
+    def stands_for(self) -> dict[str, str]:
+        """The fields of its ledger entry that a proof covers (proofs.SAID): exactly what this person is about to sign."""
+        action, item, fingerprint = self.writes
+        definition = {} if self.withdraws else self.ready.item.definition if self.kind == ld.EXCEPTION else {}
+        reason = self.wish.words.strip() if self.withdraws else definition.get("reason")
+        return proofs.said({"action": action, "item": item, "fingerprint": fingerprint, "reason": reason, "signer": self.signer[0],
+                            "signer_role": self.signer[2], "expires_on": definition.get("expires_on")})
 
     def same_as(self, other: "Checked") -> bool:
         """Whether a person who read the one has read the other: the decision, who signs, the ledger and what it changes."""
@@ -90,9 +106,27 @@ class NotWritten(RuntimeError):
 
 # ---------------------------------------------------------------- what it would do
 
-def check(project: Project, wish: ls.Wish | ls.Withdrawal) -> Checked:
+def check(project: Project, wish: ls.Wish | ls.Withdrawal, role: str = "") -> Checked:
     """Raises SettingsError on a broken setting."""
-    return _check_withdrawal(project, wish) if isinstance(wish, ls.Withdrawal) else _check_signing(project, wish)
+    how = _check_withdrawal if isinstance(wish, ls.Withdrawal) else _check_signing
+    may = roles(project, wish) if web_identity.asked() else []
+    if not may:
+        return how(project, wish)                    # git says who it is, or nobody may: the core says why
+    use = role if role in may else may[0]
+    with web_identity.using(use):
+        found = how(project, wish)
+    found.role = use
+    if role and role not in may:
+        found.problems.append(("role", NOT_THAT_ROLE))
+    elif not role and len(may) > 1:                  # never one of several by itself
+        found.problems.append(("role", CHOOSE_ROLE))
+    return found
+
+
+def roles(project: Project, wish: ls.Wish | ls.Withdrawal) -> list[str]:
+    """The roles of whoever is asking that may do this."""
+    state = ls.load(project)
+    return ls.roles_to_withdraw(state, wish.item) if isinstance(wish, ls.Withdrawal) else ls.roles_to_decide(state, wish.kind)
 
 
 def _signer(who) -> tuple[str, str, str]:
@@ -181,7 +215,7 @@ def _what_changed(project: Project, seen: Checked, now: Checked) -> list[str]:
         else:
             out.append(f"Someone {'withdrew' if withdrew else 'signed'} something else in the meantime.")
     if now.signer != seen.signer:
-        out.append("The person or the role that signs on this computer is another one now.")
+        out.append(f"The person or the role that signs{'' if web_identity.asked() else ' on this computer'} is another one now.")
     if now.ready.today != seen.ready.today:
         out.append(f"The date changed: it is now {ld.day_words(now.ready.today.isoformat())}.")
     if not out and now.problems:
@@ -193,30 +227,35 @@ def _what_changed(project: Project, seen: Checked, now: Checked) -> list[str]:
 
 # ---------------------------------------------------------------- the two that write
 
+def still(project: Project, seen: Checked) -> Checked:
+    """The same decision worked out again. Raises Changed when anything isn't as it was shown. Writes nothing."""
+    now = check(project, seen.wish, seen.role)
+    if now.problems or not now.same_as(seen):
+        raise Changed(now, _what_changed(project, seen, now))
+    return now
+
+
 def _write(project: Project, seen: Checked, how: Callable[[Checked], dict]) -> dict:
     """The new ledger entry. Raises Changed when anything isn't as it was shown, and NotWritten when the ledger refuses: nothing is written then."""
     if not ls.signs_on_a_screen(project):
         raise NotHere("signing on a screen works in a practice copy only")
-
-    def changed(now: Checked) -> Changed:
-        return Changed(now, _what_changed(project, seen, now))
-    now = check(project, seen.wish)
-    if now.problems or not now.same_as(seen):
-        raise changed(now)
+    now = still(project, seen)
     try:
-        return how(now)
+        with web_identity.using(seen.role):          # the role that was picked, for the last look at who is signing
+            return how(now)
     except ledger.LedgerConflict:
-        raise changed(check(project, seen.wish)) from None
+        now = check(project, seen.wish, seen.role)
+        raise Changed(now, _what_changed(project, seen, now)) from None
     except ledger.LedgerError as e:
         raise NotWritten(isinstance(e, LedgerBusy)) from None
 
 
-def sign(project: Project, seen: Checked) -> dict:
-    return _write(project, seen, lambda now: signing.commit(now.plan)[0])           # which looks at the ledger and the facts once more
+def sign(project: Project, seen: Checked, proof: proofs.Proof | None = None) -> dict:
+    return _write(project, seen, lambda now: signing.commit(now.plan, proof)[0])           # which looks at the ledger and the facts once more
 
 
-def withdraw(project: Project, seen: Checked) -> dict:
-    return _write(project, seen, lambda now: signing.revoke(project, now.wish.item, now.signer[0], now.wish.words, seen=now.ledger_head))
+def withdraw(project: Project, seen: Checked, proof: proofs.Proof | None = None) -> dict:
+    return _write(project, seen, lambda now: signing.revoke(project, now.wish.item, now.signer[0], now.wish.words, seen=now.ledger_head, proof=proof))
 
 
 def was_written(project: Project, seen: Checked) -> bool:

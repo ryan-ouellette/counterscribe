@@ -2,8 +2,8 @@
 
     with make(Project(...), examples=True) as copy:     a new folder outside the repo, deleted again at the end
         copy.project                                    the project in it
-    people_sign_in(copy, issuer, ...)                   from now on people sign in to use it on a screen, at the service this process started. Nothing can be signed
-                                                        on a screen then, until signing with a real sign-in is built
+    people_sign_in(copy, issuer, ...)                   from now on people sign in to use it on a screen, at the service this process started. Each signature
+                                                        on a screen then needs a new sign-in for that very decision (proofs.py)
     made_here(project)                                  whether this process made that folder: the only thing that lets made-up data be
                                                         signed outside a test run (lineage_signing.py asks, and nothing else does)
 

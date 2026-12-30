@@ -118,8 +118,10 @@ legend { padding: 0; margin-bottom: 0.3rem; }
 textarea { font: inherit; color: var(--text); background: var(--white); border: 1px solid var(--muted); border-radius: 8px; padding: 0.45rem 0.75rem; width: 100%; resize: vertical; }
 fieldset > input { width: 100%; }
 [aria-invalid] { border: 2px solid var(--broken); }
+fieldset[aria-invalid] { border-width: 0 0 0 4px; padding-left: 0.75rem; }   /* a full border would run through the legend */
 .wrong { color: var(--broken); font-weight: 600; font-size: 0.9rem; }
 .notice { border-left: 5px solid var(--broken); padding: 0.4rem 0 0.4rem 0.9rem; }
+.told { border-left: 5px solid var(--border); padding: 0.4rem 0 0.4rem 0.9rem; }   /* as .notice, when nothing went wrong */
 .title + .signed { margin-top: 0; }
 .signed { border-left: 5px solid var(--traced); }
 .link { border: 0; padding: 0.1rem 0; background: none; text-align: left; text-decoration: underline; overflow-wrap: anywhere; }

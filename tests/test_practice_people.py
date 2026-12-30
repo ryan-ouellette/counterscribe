@@ -205,10 +205,12 @@ class Realm(PeopleCase):
         self.assertEqual([u["username"] for u in self.realm["users"] if not u["clientRoles"]], ["visitor"])
 
     def test_their_roles_are_the_ones_the_made_up_signers_have(self):
+        """The analyst has a second one, so there is somebody who has to choose."""
         planned = json.loads((ROOT / "fixtures/lineage/contoso/decisions.json").read_text(encoding="utf-8"))["signers"]
         by_id = {u["id"]: u for u in self.realm["users"]}
         for subject, signer in self.people.links.items():
-            role, = by_id[subject]["clientRoles"]["counterscribe"]
+            role, *more = by_id[subject]["clientRoles"]["counterscribe"]
+            self.assertEqual(more, ["cs-product"] if signer == "contoso-analyst" else [])
             self.assertEqual(self.people.roles[role], planned[signer]["role"])
             self.assertEqual(f"{by_id[subject]['firstName']} {by_id[subject]['lastName']}", planned[signer]["name"])
 

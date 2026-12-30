@@ -1570,10 +1570,9 @@ def _directory_roles(key: str, value: Any, _: Project | None) -> list[str]:
     return problems
 
 
-def _only(value: Any) -> Check:
-    def check(key: str, found: Any, _: Project | None) -> list[str]:
-        return [] if type(found) is type(value) and found == value else [f"{key}: isn't built yet; must be {_flow_word(value)}"]
-    return check
+def _context_name(key: str, value: Any, _: Project | None) -> list[str]:
+    ok = isinstance(value, str) and re.fullmatch(r"[\w.:/-]{0,100}", value, re.ASCII)
+    return [] if ok else [f"{key}: must be the name of one context: letters, digits and . : / _ -, or empty"]
 
 
 def _flow_word(value: Any) -> str:
@@ -1608,8 +1607,8 @@ SHAPE: dict = {
     },
     "adapters": {
         "identity": Leaf(_adapter("identity"), "built; who signs with a command; read from step 4"),
-        "web_identity": Leaf(_adapter("web_identity"), "built: none (the web app only reads), sso (people sign in; a practice copy only, and "
-                                                       "nothing can be signed that way yet)"),
+        "web_identity": Leaf(_adapter("web_identity"), "built: none (the web app only reads), sso (people sign in, and again for "
+                                                       "each signature; a practice copy only)"),
         "ledger_store": Leaf(_adapter("ledger_store"), "built; read from step 5"),
         "ai_providers": Leaf(_ai_providers, "built; enforced by the AI gateway (not agents over MCP)"),
         "semantic_model_platform": Leaf(_adapter("semantic_model_platform"), "only dbt is built"),
@@ -1637,8 +1636,8 @@ SHAPE: dict = {
         "roles_claim": Leaf(_claim, "built; the claim that holds a person's roles or groups"),
         "roles": Leaf(_directory_roles, "built; the service's role or group -> Viewer, a signing role or Admin. One that isn't listed gives nothing, and nobody gets in without one"),
         "fresh": {
-            "ask": Leaf(_only("max_age"), "not built: must stay max_age"),
-            "context": Leaf(_only(""), "not built: must stay empty"),
+            "ask": Leaf(_one_of(("max_age", "prompt_login", "both")), "built; how a new sign-in is asked for at each signature. Entra needs prompt_login"),
+            "context": Leaf(_context_name, "built; the service's name for a stronger sign-in, such as c1. Empty: none is asked for"),
             "clock_difference_seconds": Leaf(_whole_number(0, 120), "built; how far the service's clock and this one may differ"),
         },
         "session": {

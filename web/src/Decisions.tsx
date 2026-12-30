@@ -1,10 +1,10 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useRead, type DecisionsAnswer } from './api'
-import { NOTHING_WRITTEN, useDeciding, type Forms } from './deciding'
+import { cardOf, NOTHING_WRITTEN, useDeciding, type Forms } from './deciding'
 import { DecisionCard } from './DecisionCard'
-import { COVERAGE, signAgain } from './go'
+import { COVERAGE, signAgain, takeProving } from './go'
 import { Failed, Nobody, Title, Working } from './parts'
-import { Result } from './Steps'
+import { Result, Told } from './Steps'
 
 export function Decisions() {
   const { answer, problem, readAgain } = useRead<DecisionsAnswer>('/api/lineage/decisions')
@@ -27,14 +27,19 @@ interface Showing { answer: DecisionsAnswer; forms: Forms; setForms: (f: Forms) 
 function Groups({ answer, forms, setForms, started, done }: Showing) {
   const nobody = useId()
   const on = useDeciding({
-    forms, setForms, started,
+    forms, setForms, started, cards: answer.groups.flatMap((g) => g.items.map((d) => cardOf(g.name, d.id))),
     done: (_, decision) => {
       const d = answer.groups.flatMap((g) => g.items).find((x) => x.id === decision)
       done(d ? `The ${d.kind.toLowerCase()} for ${d.about} counts for nothing now.` : 'It counts for nothing now.')
     },
   })
+  useEffect(() => {
+    const which = takeProving()
+    if (which) void on.comeBack(which)
+  }, []) // once, when the page opens
   return (
     <>
+      {on.failed && <Told calm={on.calm}>{on.failed}</Told>}
       {answer.nobody && <Nobody id={nobody} why={answer.nobody} className="card" />}
       {answer.problem && <p className="card failed">Couldn't check the decisions: {answer.problem}.</p>}
       {!answer.problem && !answer.groups.length && <p className="card">No decisions yet. Open a table that needs attention on <a href={COVERAGE}>Coverage</a>.</p>}

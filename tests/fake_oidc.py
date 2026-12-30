@@ -8,6 +8,7 @@ The app is on 127.0.0.1 and this is on localhost, so a browser treats them as tw
         service.claims = lambda c: ...          change what the next tokens say
         service.token = lambda claims: "..."    make the whole token another way
         service.configuration, service.keys     change what is published
+        service.ignores = True                  give the last sign-in again, whatever the app asks for
         service.asked                           every request it got: (method, path, headers, form)
 
 It checks what a real one checks: the address to go back to, the app's secret, the one-time code and the PKCE secret."""
@@ -42,6 +43,9 @@ OTHER_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)      
 EC_KEY = ec.generate_private_key(ec.SECP256R1())
 
 
+ADDRESS = "owner@contoso.example"                          # made up: what a proof must never hold
+
+
 @dataclass(frozen=True)
 class Someone:
     subject: str
@@ -68,6 +72,7 @@ class Code:
     back: str
     nonce: str
     challenge: str
+    scope: str
 
 
 @dataclass
@@ -79,6 +84,8 @@ class FakeOidc:
         self.asked: list[tuple[str, str, dict, dict]] = []
         self.codes: dict[str, Code] = {}
         self.tokens: list[str] = []                      # every one it gave, to look for where none may be
+        self.times: dict[str, int] = {}                  # when each person last really signed in
+        self.ignores = False
         self.claims = lambda c: c
         self.token = self.signed
         self.answer: tuple[int, bytes] | None = None     # what the token address says instead
@@ -109,10 +116,13 @@ class FakeOidc:
     def signed(claims: dict, key=KEY, algorithm: str = "RS256", kid: str | None = "k1") -> str:
         return jwt.encode(claims, key, algorithm=algorithm, headers={"kid": kid} if kid is not None else {})
 
-    def claims_of(self, who: str, nonce: str) -> dict:
+    def claims_of(self, who: str, nonce: str, scope: str = "openid profile") -> dict:
         someone, now = self.people[who], int(time.time())
-        said = {"iss": self.issuer, "sub": someone.subject, "aud": self.client, "azp": self.client, "exp": now + 300, "iat": now, "auth_time": now,
-                "nonce": nonce, "name": someone.name}
+        if not self.ignores or who not in self.times:    # no two sign-ins in one second, as with real people
+            self.times[who] = max(now, max(self.times.values(), default=0) + 1)
+        made = max(now, self.times[who])                 # nobody signs in after their token was made
+        said = {"iss": self.issuer, "sub": someone.subject, "aud": self.client, "azp": self.client, "exp": made + 300, "iat": made, "auth_time": self.times[who],
+                "nonce": nonce, **({"name": someone.name} if "profile" in scope.split() else {})}
         return {**said, "roles": list(someone.roles)} if someone.roles else said          # as Keycloak does: no role, no claim
 
     # ---- the app's side
@@ -133,7 +143,7 @@ class FakeOidc:
 
     def _code(self, asked: dict, who: str) -> str:
         code = f"made-up-code-{secrets.token_hex(12)}"
-        self.codes[code] = Code(who, asked["redirect_uri"], asked["nonce"], asked["code_challenge"])
+        self.codes[code] = Code(who, asked["redirect_uri"], asked["nonce"], asked["code_challenge"], asked["scope"])
         return code
 
     # ---- the service
@@ -185,7 +195,7 @@ class FakeOidc:
                 if code is None or known != f"{outer.client}:{SECRET}" or form.get("grant_type") != "authorization_code" \
                         or form.get("redirect_uri") != code.back or proof != code.challenge:
                     return self.say(400, b'{"error": "invalid_grant", "error_description": "made-up words of the service"}')
-                token = outer.token(outer.claims(outer.claims_of(code.who, code.nonce)))
+                token = outer.token(outer.claims(outer.claims_of(code.who, code.nonce, code.scope)))
                 outer.tokens.append(token)
                 self.say(200, json.dumps({"id_token": token, "access_token": "made-up-access-token", "token_type": "Bearer"}).encode())
         return Handler

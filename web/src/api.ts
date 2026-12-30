@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { State } from './proving'
 
 // The service's answers, and the one way to ask for them. What a status means and what may be done is decided there, never here.
 
@@ -7,7 +8,7 @@ export interface Session {
   banner: string
   reads_only: string
   signer: { name: string; role: string; problem: string }
-  sign_in?: { state: 'in' | 'out' | 'ended'; name: string; roles: string[]; off: string }    // only where people sign in. off: why nothing can be signed
+  sign_in?: { state: 'in' | 'out' | 'ended'; name: string; roles: string[]; off: string }    // only where people sign in. off: why nothing can be signed, or ''
 }
 
 export interface Model {
@@ -93,6 +94,7 @@ export interface Decision extends Signed {
   withdraw: string[] | null    // why not; empty when nothing is against it, and null when there is nothing to withdraw
   again: string[] | null
   here: boolean                // whether what has no reason against it can be done on this screen
+  roles: string[]              // the ones to choose from, when this person could withdraw it in several
 }
 
 export interface TablePage extends Table, Read {
@@ -111,7 +113,7 @@ export interface TablePage extends Table, Read {
   signed: Decision[]
   nobody: string
   cant_accept: string
-  actions: { kind: string; name: string; why_not: string[]; ready: boolean; old: string; places: Place[] }[]
+  actions: { kind: string; name: string; why_not: string[]; ready: boolean; old: string; places: Place[]; roles: string[] }[]
   form: { source_kinds: string[]; teams: string[]; first_day: string; last_day: string } | null
 }
 
@@ -120,10 +122,10 @@ export interface Place { id: string; name: string }
 export type Places = List<Place> & { note: string }
 
 /** What a person filled in. Every ID is one the service gave. */
-export interface Draft { place: string; sources: Place[]; words: string; source_kind: string; team: string; until: string }
+export interface Draft { place: string; sources: Place[]; words: string; source_kind: string; team: string; until: string; role: string }
 
 /** What was signed, as the form it came from. title: the form's, after Sign again. wrong: the answers that no longer fit. */
-export interface Again extends Draft { id: string; kind: string; title: string; signed_on: string; remarks: string[]; wrong: Review['problems'] }
+export interface Again extends Omit<Draft, 'role'> { id: string; kind: string; title: string; signed_on: string; remarks: string[]; wrong: Review['problems'] }
 
 /** A form after it was checked: what is wrong, or what is about to be signed or withdrawn and what it changes. decisions: every signed one, as it is now. */
 export interface Review { problems: { field: string; words: string }[]; confirm: Confirm | null; decisions: Signed[] }
@@ -136,11 +138,17 @@ export interface Confirm {
   signs: string[]
   notes: string[]
   signer: { name: string; role: string }
+  proves: boolean              // whether they sign in again for it
   changes: { table: string; now: Said; after: Said }[]
 }
 export interface Said { status: string; mark: string }
 
-export type Written = { result: 'signed' | 'withdrawn' | 'old' | 'used' | 'not confirmed' | 'busy' | 'refused' } | { result: 'changed'; changed: string[]; review: Review }
+export type Written = { result: 'signed' | 'withdrawn'; decision?: string } | { result: 'old' | 'used' | 'not confirmed' | 'busy' | 'refused' | 'not proved' | 'proof too old' }
+  | { result: 'changed'; changed: string[]; review: Review }
+/** On the way to the sign-in page, or why not. */
+export type Proving = { result: 'prove'; to: string; which: string } | Exclude<Written, { result: 'signed' | 'withdrawn' }>
+/** What waited for a proof: how that went, what was typed, and what was about to be written. */
+export interface Waiting { state: State; claims: string[]; confirm: Confirm | null; kept: Draft & { kind: string; decision: string; open: string } }
 export interface Looked { result: 'signed' | 'not signed' | 'withdrawn' | 'not withdrawn' | 'unknown' }
 
 export interface DecisionsAnswer extends Read {

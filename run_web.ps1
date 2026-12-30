@@ -16,7 +16,7 @@
 param(
     [switch]$Practice,       # serve a practice copy instead of this project
     [switch]$WithExamples,   # with -Practice: four made-up decisions are already signed
-    [switch]$People          # with -Practice: made-up people sign in, through Keycloak in Docker. Nothing can be signed yet
+    [switch]$People          # with -Practice: made-up people sign in, through Keycloak in Docker, and again for each signature
 )
 
 $ErrorActionPreference = "Stop"

@@ -19,7 +19,7 @@ Entry formats (verify_entries() checks them). Older entries are never rewritten:
     schema 1   no "schema" key: the 55 entries written before signer roles. No signer_role, no section;
                counts as section metadata.
     schema 2   "schema": 2 and "signer_role", one of ROLES. No section; counts as section metadata.
-    schema 3   every new entry (L3): "section" too, one of SECTIONS. Only fields from SCHEMA_3_FIELDS.
+    schema 3   (L3) "section" too, one of SECTIONS. Only fields from SCHEMA_3_FIELDS.
                metadata: action and method sign or revoke, a signer_role from ROLES, a revoke has a reason.
                An owner's word on a lineage gap (lineagegap:..., kinds lineage_link and lineage_load, R-099) is here too.
                waivers: a lineage exception (kind lineage_exception, R-099) and nothing else. A sign has a reason, the rule it is
@@ -29,7 +29,13 @@ Entry formats (verify_entries() checks them). Older entries are never rewritten:
                Bulk sign-off (R-093): every entry of a batch also has batch_id and batch_size, and batch_exception: true
                when the signer added the item back on purpose. batch_problems() has the rules. A single sign-off has none
                of the three. Only signing.commit_batch writes them (docs/plans/bulk_signoff.md).
-Schema numbers never go down from one entry to the next, so a later entry can't drop its role or section.
+    schema 4   as schema 3, and "identity" says how the signer was known (docs/plans/platform.md, section 2.6):
+               git_signers: git_name and git_email, as before. sso: somebody who signed in to the web app. Never a name or an address; instead
+               proved_at, when they signed in for this very decision, and proof, the hash of the whole saved proof: the ID token that says so,
+               the service's key, the random part and the subject claim (proofs.py).
+Schema numbers never go down from one entry to the next, so a later entry can't drop its role or section. A git signature is therefore written
+as schema 3 until the ledger has a schema 4 entry, and as schema 4 from then on. Which one is decided inside the store's lock, from the ledger
+as it is at that moment (append).
 Only people's decisions go in the ledger (sign-offs, revokes and lineage exceptions today; other waivers and attestations later).
 Rule results, scans and findings never do: the closed field list leaves nowhere to put them.
 
@@ -46,6 +52,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -56,7 +63,8 @@ if TYPE_CHECKING:                     # only for type hints: this module never i
     from .ledger_store import LedgerStore
 
 GENESIS = "sha256:" + "0" * 64
-REQUIRED_FIELDS = ("item", "action", "fingerprint", "signer", "git_name", "git_email",
+GIT_FIELDS = ("git_name", "git_email")
+REQUIRED_FIELDS = ("item", "action", "fingerprint", "signer", *GIT_FIELDS,
                    "signed_on", "signed_at", "rubric_version", "rubric_hash", "prev")
 
 SIGNED = "signed"
@@ -67,8 +75,11 @@ UNSIGNED = "unsigned"
 STATUSES = (SIGNED, OLDER_RUBRIC, EDITED, REVOKED, UNSIGNED)
 COUNTS_AS_SIGNED = (SIGNED, OLDER_RUBRIC)
 
-SCHEMA = 3                       # written on every new entry
-SCHEMAS = (1, 2, 3)
+SCHEMA = 3                       # what signing with git writes; append makes it 4 in a ledger that has a schema 4 entry
+SCHEMA_WITH_IDENTITY = 4
+SCHEMAS = (1, 2, 3, 4)
+GIT, SIGN_IN = "git_signers", "sso"                      # how a signer was known: the names of the identity sources (identity.py)
+PROOF_FIELDS = ("proved_at", "proof")                    # only on the entry of somebody who signed in
 METADATA = "metadata"
 WAIVERS = "waivers"
 SECTIONS = (METADATA, "service_governance", WAIVERS)     # one ledger, separated by section
@@ -81,7 +92,8 @@ SCHEMA_3_FIELDS = REQUIRED_FIELDS + ("kind", "schema", "section", "method", "sig
                                      "tests_passed", "tests_warned", "reason", "note")
 BATCH_FIELDS = ("batch_id", "batch_size", "batch_exception")   # only on the entries of a bulk sign-off (R-093)
 BATCH_ID = re.compile(r"batch:[0-9a-f]{16}")
-BATCH_SHARED = ("signer", "signer_role", "git_name", "git_email", "signed_on", "signed_at", "rubric_version", "rubric_hash")
+BATCH_SHARED = ("signer", "signer_role", *GIT_FIELDS, "identity", *PROOF_FIELDS, "signed_on", "signed_at", "rubric_version", "rubric_hash")
+PROOF = re.compile(r"sha256:[0-9a-f]{64}")
 ROLES = ("Business Analyst", "Business Owner", "Product Owner")   # the only roles that can ever sign
 
 
@@ -137,7 +149,8 @@ def chain_problems(lines: list[Line]) -> list[str]:
         if line.entry is None:
             problems.append(f"line {line.number}: {line.error}")
         else:
-            missing = [f for f in REQUIRED_FIELDS if f not in line.entry]
+            signed_in = line.entry.get("schema") == SCHEMA_WITH_IDENTITY and line.entry.get("identity") == SIGN_IN
+            missing = [f for f in REQUIRED_FIELDS if f not in line.entry and not (signed_in and f in GIT_FIELDS)]
             if missing:
                 problems.append(f"line {line.number}: missing {', '.join(missing)}")
             if line.entry.get("prev") != expected:
@@ -156,30 +169,59 @@ def section_of(entry: dict) -> str:
     return entry.get("section", METADATA) if entry.get("schema", 1) >= 3 else METADATA
 
 
+def _identity_problems(number: int, entry: dict) -> list[str]:
+    """How the signer was known, and what each way must and may not record."""
+    if entry["schema"] < SCHEMA_WITH_IDENTITY:
+        return [f"line {number}: {f} on a schema {entry['schema']} entry (it starts at schema {SCHEMA_WITH_IDENTITY})" for f in ("identity", *PROOF_FIELDS) if f in entry]
+    if entry.get("identity") == GIT:
+        return [f"line {number}: {f} on a git signature; only somebody who signed in has a proof" for f in PROOF_FIELDS if f in entry]
+    if entry.get("identity") != SIGN_IN:
+        return [f"line {number}: identity must be {GIT} or {SIGN_IN}"]
+    problems = [f"line {number}: {f} on the entry of somebody who signed in; their name and address are never recorded" for f in GIT_FIELDS if f in entry]
+    if "@" in str(entry.get("signer")):
+        problems.append(f"line {number}: the signer is written as an address, not as a signer ID")
+    if _moment(entry.get("proved_at")) is None:
+        problems.append(f"line {number}: proved_at isn't a time such as 2027-03-26T09:30:00+00:00")
+    if not isinstance(entry.get("proof"), str) or not PROOF.fullmatch(entry["proof"]):
+        problems.append(f"line {number}: proof isn't the hash of a saved proof")
+    return problems
+
+
+def _moment(value: object) -> dt.datetime | None:
+    """A time in UTC, to the second, written exactly as 2027-03-26T09:30:00+00:00."""
+    try:
+        found = dt.datetime.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+    return found if found is not None and found.utcoffset() == dt.timedelta(0) and found.isoformat(timespec="seconds") == value else None
+
+
 def _schema_3_problems(number: int, entry: dict) -> list[str]:
-    problems = []
-    section = entry.get("section")
+    """Schema 3, and schema 4, which adds only how the signer was known."""
+    problems = _identity_problems(number, entry)
+    schema, section = entry["schema"], entry.get("section")
     if section is None:
-        return [f"line {number}: schema 3 entry without a section"]
+        return [f"line {number}: schema {schema} entry without a section"]
     if section not in SECTIONS:
         return [f"line {number}: unknown section {section!r} (known: {', '.join(SECTIONS)})"]
     if section not in WRITABLE_SECTIONS:
         return [f"line {number}: section {section} has no approved entry format yet"]
     problems += _batch_field_problems(number, entry)
     problems += _waiver_problems(number, entry) if section == WAIVERS else _not_a_waiver_problems(number, entry)
-    unknown = sorted(f for f in entry if f not in SCHEMA_3_FIELDS and f not in BATCH_FIELDS and f not in WAIVER_FIELDS)
+    unknown = sorted(f for f in entry if f not in SCHEMA_3_FIELDS and f not in BATCH_FIELDS and f not in WAIVER_FIELDS
+                     and f not in ("identity", *PROOF_FIELDS))
     if unknown:
-        problems.append(f"line {number}: {', '.join(unknown)} not allowed in a schema 3 entry; the ledger records "
+        problems.append(f"line {number}: {', '.join(unknown)} not allowed in a schema {schema} entry; the ledger records "
                         f"people's decisions only, never rule results or findings")
     actions = SECTION_ACTIONS[section]
     if entry.get("action") not in actions:
         problems.append(f"line {number}: action {entry.get('action')!r} is not allowed in section {section} "
                         f"(allowed: {', '.join(actions)})")
     if entry.get("method") not in actions:
-        problems.append(f"line {number}: method {entry.get('method')!r} is not allowed in a schema 3 {section} "
+        problems.append(f"line {number}: method {entry.get('method')!r} is not allowed in a schema {schema} {section} "
                         f"entry (allowed: {', '.join(actions)})")
     if not entry.get("signer_role"):
-        problems.append(f"line {number}: schema 3 entry without a signer_role")
+        problems.append(f"line {number}: schema {schema} entry without a signer_role")
     if entry.get("action") == "revoke" and not str(entry.get("reason") or "").strip():
         problems.append(f"line {number}: a revoke without a reason")
     return problems
@@ -311,7 +353,7 @@ def batch_problems(numbered: list[tuple[int, dict]]) -> list[str]:
 
 def entry_problems(numbered: list[tuple[int, dict]]) -> list[str]:
     """Format problems in (line number, entry) pairs, in ledger order. See the module docstring."""
-    problems = []
+    problems, proofs = [], {}
     highest, highest_line = 1, None
     for number, entry in numbered:
         schema = entry.get("schema", 1)
@@ -337,15 +379,35 @@ def entry_problems(numbered: list[tuple[int, dict]]) -> list[str]:
                 problems.append(f"line {number}: schema 2 entry without a signer_role")
         else:
             problems += _schema_3_problems(number, entry)
+        if entry.get("proof") is not None:
+            before, batch = proofs.setdefault(str(entry["proof"]), (number, entry.get("batch_id")))
+            if before != number and (batch is None or entry.get("batch_id") != batch):
+                problems.append(f"line {number}: the proof of line {before} again; each signature needs its own new sign-in")
         if role and role not in ROLES:
             problems.append(f"line {number}: signer_role {role!r} is not one of {', '.join(ROLES)}")
     return problems + batch_problems(numbered)
 
 
-def new_entry_problems(new_entries: list[dict]) -> list[str]:
-    """New entries are always written in today's format (schema 3); older formats are only ever read."""
-    return [f"new entry {i}: schema {e.get('schema', 1)!r}; new entries are written as schema {SCHEMA}"
-            for i, e in enumerate(new_entries, start=1) if e.get("schema", 1) != SCHEMA]
+def _has_switched(lines: list[Line]) -> bool:
+    return any(line.entry is not None and line.entry.get("schema") == SCHEMA_WITH_IDENTITY for line in lines)
+
+
+def new_entry_problems(new_entries: list[dict], lines: list[Line] = ()) -> list[str]:
+    """lines: the ledger before them. Somebody who signed in is always written as schema 4, and so is everything after that; a git signature
+    before it as schema 3. Older formats are only ever read."""
+    out, switched = [], _has_switched(lines)
+    for i, e in enumerate(new_entries, start=1):
+        switched = switched or e.get("identity") == SIGN_IN
+        wanted = SCHEMA_WITH_IDENTITY if switched else SCHEMA
+        if e.get("schema", 1) != wanted:
+            out.append(f"new entry {i}: schema {e.get('schema', 1)!r}; new entries are written as schema {wanted} here")
+    return out
+
+
+def _in_format(lines: list[Line], new_entries: list[dict]) -> list[dict]:
+    """The new entries in the format this ledger is at: a git signature becomes schema 4 only once there is one."""
+    switched = _has_switched(lines)
+    return [{**e, "schema": SCHEMA_WITH_IDENTITY, "identity": GIT} if switched and e.get("schema") == SCHEMA else e for e in new_entries]
 
 
 def lines_problems(lines: list[Line]) -> list[str]:
@@ -377,11 +439,27 @@ def chained_lines(head: str, new_entries: list[dict]) -> tuple[list[str], list[d
     return raws, written
 
 
-def append(store: "LedgerStore", new_entries: list[dict], expected_head: str) -> list[dict]:
+def append(store: "LedgerStore", new_entries: list[dict], expected_head: str, first: Callable[[], None] = lambda: None) -> list[dict]:
     """Chain and append entries through the store. Refuses (writes nothing) when the ledger's head is no
     longer expected_head (the head the caller planned against), when the chain is broken, or when any
-    entry, old or new, is invalid. The store checks all of this again before it writes."""
-    lines = store.read_lines()
+    entry, old or new, is invalid. The store checks all of this again before it writes.
+
+    first: saves what the entries point at. It runs while no other program can write, once everything here holds, and the entries are
+    written after it. When it fails, or the program stops in it, nothing is in the ledger."""
+    _finished(store.read_lines(), new_entries, expected_head)       # before the store opens anything, so a refusal leaves nothing behind
+    written: list[dict] = []
+
+    def finished(lines: list[Line]) -> list[str]:
+        raws, written[:] = _finished(lines, new_entries, expected_head)
+        first()
+        return raws
+    if new_entries:
+        store.append(finished, expected_head)
+    return written
+
+
+def _finished(lines: list[Line], new_entries: list[dict], expected_head: str) -> tuple[list[str], list[dict]]:
+    """The new entries as finished lines for this ledger, or why not."""
     if head_of(lines) != expected_head:
         raise LedgerConflict("The ledger changed since this was planned (another entry was written). "
                              "Plan again. Nothing was written.")
@@ -389,14 +467,13 @@ def append(store: "LedgerStore", new_entries: list[dict], expected_head: str) ->
     if problems:
         raise LedgerError("The ledger chain is broken, so nothing was written: " + "; ".join(problems))
     numbered = [(line.number, line.entry) for line in lines if line.entry is not None]
-    last = lines[-1].number if lines else 0
+    last, new_entries = lines[-1].number if lines else 0, _in_format(lines, new_entries)
     raws, written = chained_lines(expected_head, new_entries)
     numbered += [(last + i, e) for i, e in enumerate(written, start=1)]
-    problems = new_entry_problems(new_entries) + entry_problems(numbered)
+    problems = new_entry_problems(new_entries, lines) + entry_problems(numbered)
     if problems:
         raise LedgerError("Invalid ledger entries, so nothing was written: " + "; ".join(problems))
-    store.append(raws, expected_head)
-    return written
+    return raws, written
 
 
 def latest_by_item(all_entries: list[dict], section: str = METADATA) -> dict[str, dict]:

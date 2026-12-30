@@ -56,9 +56,9 @@ sign_in:                                   # signing in to the web app through y
   roles: {}                                # the service's role or group -> Viewer (reads), a role that signs (Business Analyst,
                                            # Business Owner, Product Owner) or Admin (never signs by itself). One that isn't
                                            # listed here gives nothing, and nobody gets into the app without a role
-  fresh:                                   # a new proof at each signature. ask and context aren't built: leave them as they are
-    ask: max_age
-    context: ""
+  fresh:                                   # a new sign-in at each signature: the proof that is kept beside the ledger
+    ask: max_age                           # how it is asked for: max_age, prompt_login (Entra) or both
+    context: ""                            # the service's name for a stronger sign-in, such as c1. "" asks for none
     clock_difference_seconds: 30           # how far the service's clock and this one may differ: 0 to 120
   session:
     hours: 8                               # signed out after this long, whatever happens: 1 to 24

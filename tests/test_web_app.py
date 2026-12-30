@@ -582,7 +582,7 @@ class Rules(unittest.TestCase):
         self.finds(rule, main, '@app.post("/api/lineage/reviews")', '@app.post("/api/lineage/other")', "lets .* through")
         self.finds(rule, main, '@app.get("/api/session")', '@app.put("/api/session")', "app.put")
         self.finds(rule, main, '@app.get("/api/session")', '@app.api_route("/api/session", methods=["POST"])', "app.api_route")
-        self.finds(rule, "scripts/web_app/guard.py", 'reviews/look", SIGN, WITHDRAW)', 'reviews/look", SIGN, WITHDRAW, "/api/other")', "lets .* through")
+        self.finds(rule, "scripts/web_app/guard.py", 'reviews/look", PROVE, SIGN, WITHDRAW)', 'reviews/look", PROVE, SIGN, WITHDRAW, "/api/other")', "lets .* through")
         self.finds(rule, session, "import threading", "import threading\nfrom countersign_core import signing", "imports signing")
         for does, core, place in (("sign", "signing.commit(seen.plan)", "sign"), ("withdraw", "signing.revoke(project, '', '', '')", "withdraw")):
             self.finds(rule, session, "        self._practice_only()\n", f"        self._practice_only()\n        lineage_review.{does}(self.project, None)\n", "not once in session.py")

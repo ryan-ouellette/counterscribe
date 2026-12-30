@@ -181,7 +181,8 @@
    "requiredActions": [],
    "clientRoles": {
     "counterscribe": [
-     "cs-analysts"
+     "cs-analysts",
+     "cs-product"
     ]
    }
   },

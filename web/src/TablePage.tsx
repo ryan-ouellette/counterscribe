@@ -1,9 +1,9 @@
 import { useEffect, useId, useState } from 'react'
 import { useRead, type TablePage as Page } from './api'
 import { Decide } from './Decide'
-import { NOTHING_WRITTEN, useDeciding, type Forms, type Way } from './deciding'
+import { cardOf, NOTHING_WRITTEN, useDeciding, type Forms, type Way } from './deciding'
 import { DecisionCard } from './DecisionCard'
-import { COVERAGE, takeWanted, toMap } from './go'
+import { COVERAGE, takeProving, takeWanted, toMap } from './go'
 import { ACCEPTED_ICON } from './generated/core'
 import { Unread } from './Map'
 import { Failed, Icon, Nobody, Status, Title, upper, Working } from './parts'
@@ -13,36 +13,43 @@ import { Result } from './Steps'
 export function TablePage({ id }: { id: string }) {
   const { answer: t, before, problem, readAgain } = useRead<Page>(`/api/lineage/tables/${encodeURIComponent(id)}`)
   const [forms, setForms] = useState<Forms>(NOTHING_WRITTEN) // kept here, so reading again never loses what someone wrote
-  const [written, setWritten] = useState<Way>()
+  const [written, setWritten] = useState<{ way: Way; decision: string }>()
   const name = problem?.gone ? 'Table' : (t ?? before)?.table ?? (problem && 'Table')
+  const about = written?.way.done === 'signed' && (t ?? before)?.signed.find((d) => d.id === written.decision) // only where somebody proved it: the service then says which it was
   return (
     <>
       <p><a href={COVERAGE}>{problem?.gone ? 'Back to Coverage' : 'Coverage'}</a>{t && <> / <a href={toMap(t.model_id)}>{t.model}</a></>}</p>
       {name && <Title page="Table" readAt={t?.read_at} readAgain={() => { setWritten(undefined); readAgain() }}>{name}</Title>}
       {written && (
-        <Result title={`${upper(written.done)}.`}>
+        <Result title={`${upper(written.way.done)}.`}>
+          {about && `The ${about.kind.toLowerCase()} for ${about.about}. `}
           {t ? `${t.table} is now: ${[t.status, t.decision].filter(Boolean).join(', ')}.` : problem ? "Its new status couldn't be worked out." : 'Working out its new status…'}
         </Result>
       )}
       <Working on={!t && !problem} />
       {problem && <Failed title={problem.gone ? 'This table is gone' : "Lineage couldn't be worked out"} problem={problem} again={readAgain} />}
-      {t && <Shown t={t} forms={forms} setForms={setForms} started={() => setWritten(undefined)} done={(way) => { setForms(NOTHING_WRITTEN); setWritten(way); readAgain() }} />}
+      {t && <Shown t={t} forms={forms} setForms={setForms} started={() => setWritten(undefined)} written={about ? about.id : ''}
+        done={(way, decision) => { setForms(NOTHING_WRITTEN); setWritten({ way, decision }); readAgain() }} />}
     </>
   )
 }
 
-interface Showing { t: Page; forms: Forms; setForms: (f: Forms) => void; started: () => void; done: (way: Way) => void }
+interface Showing { t: Page; forms: Forms; setForms: (f: Forms) => void; started: () => void; done: (way: Way, decision: string) => void; written: string }
 
 function Shown(showing: Showing) {
-  const { t } = showing
+  const { t, written } = showing
   const nobody = useId()
-  const decide = useDeciding(showing)
+  const decide = useDeciding({ ...showing, cards: t.signed.map((d) => cardOf('', d.id)) })
+  const back = t.signed.find((d) => d.id === written && d.here && d.withdraw?.length === 0)
   useEffect(() => {
+    const which = takeProving()
+    if (which) void decide.comeBack(which)
     const decision = takeWanted(t.id)
     if (decision) void decide.again(decision)
   }, []) // once, when the page opens: a press on Decisions asked for it
   return (
     <>
+      {back && <p className="buttons"><button type="button" onClick={() => decide.withdraw(cardOf('', back.id))}>Withdraw what you just signed</button></p>}
       <div className="facts">
         <Status status={t.status} />
         {t.decision && <span className="decision">{t.attention && <Icon path={ACCEPTED_ICON} />}{upper(t.decision)}</span>}

@@ -81,7 +81,7 @@ export function App() {
           )}
         </div>
         {session.reads_only && <p className="reads-only">This is the real project, and it is only read here. {session.reads_only}</p>}
-        {sign_in && <p className="reads-only">{signer.problem ? <>You can look, but you can't sign: {signer.problem}.</> : sign_in.off}</p>}
+        {sign_in && (signer.problem || sign_in.off) && <p className="reads-only">{signer.problem ? <>You can look, but you can't sign: {signer.problem}.</> : sign_in.off}</p>}
       </header>
       <main id="content" tabIndex={-1}>
         <Screen place={place} coverage={<Coverage wanted={wanted} setWanted={setWanted} />} />

@@ -5,6 +5,8 @@
     during(person)             the one request that is theirs. None: a request from nobody. Only scripts/web_app/session.py calls it
     asked()                    whether this is such a request at all. A command (sign.py) never is, so it keeps asking git
     current()                  the person of this request, or None
+    using(role)                for as long as it lasts, they act in this one of their roles. Only session.py and lineage_signing.py call it
+    chosen()                   that role, or nothing
     find(project, ...)         the signer ID a person was given, or None
     signer_for(project, ...)   the same, and a new random one for somebody who isn't known yet
     link(project, ...)         give a person a signer ID that exists already. Never worked out from a name or an address
@@ -55,6 +57,7 @@ def may_enter(person: Person | None) -> bool:
 
 _OUTSIDE = object()                                      # not a request of a web app that people sign in to
 _NOW: ContextVar[object] = ContextVar("signed_in_person", default=_OUTSIDE)
+_ROLE: ContextVar[str] = ContextVar("role_they_act_in", default="")
 _adding = threading.Lock()
 
 
@@ -74,6 +77,20 @@ def asked() -> bool:
 def current() -> Person | None:
     now = _NOW.get()
     return now if isinstance(now, Person) else None
+
+
+@contextlib.contextmanager
+def using(role: str) -> Iterator[None]:
+    """It gives nothing: a role the person doesn't have makes them no signer at all."""
+    token = _ROLE.set(role)
+    try:
+        yield
+    finally:
+        _ROLE.reset(token)
+
+
+def chosen() -> str:
+    return _ROLE.get()
 
 
 # ---------------------------------------------------------------- the list

@@ -52,10 +52,38 @@ export function Wrong({ on, id, problems, labels, old }: { on: Deciding; id: str
   )
 }
 
+/** Which role somebody decides in, when they have several that may. None is picked for them. */
+export function Roles({ id, roles, picked, pick, problems, label }: { id: string; roles: string[]; picked: string; pick: (r: string) => void; problems: Problems; label: string }) {
+  const { field, beside } = fieldOf(id, problems)
+  if (!roles.length) return null
+  const { id: first, ...about } = field('role')
+  return (
+    <fieldset role="radiogroup" {...about}>
+      <legend>{label}</legend>
+      <p id={`${id}role-hint`} className="muted small">You have more than one role that may do this. The ledger keeps the one you choose.</p>
+      {beside('role')}
+      {roles.map((r, n) => (
+        <label key={r} className="tick"><input id={n ? undefined : first} type="radio" name={`${id}role`} checked={picked === r} onChange={() => pick(r)} /> {r}</label>
+      ))}
+    </fieldset>
+  )
+}
+
+/** Something that has no form to stand in. It gets the keyboard's place, because a press or a way back brought it. */
+export function Told({ children, calm }: { children: string; calm: boolean }) {
+  const place = useRef<HTMLParagraphElement>(null)
+  useEffect(() => place.current?.focus(), [children])
+  return <p ref={place} tabIndex={-1} role="alert" className={calm ? 'told' : 'notice'}>{children}</p>
+}
+
+/** The same, above a form. calm: nothing went wrong, so it has no red bar. A screen reader says it either way. */
+export const Above = ({ said, calm }: { said: string; calm?: boolean }) => (said ? <p role="alert" className={calm ? 'told' : 'notice'}>{said}</p> : null)
+
 /** Every step after the form. */
 export function AfterForm({ on }: { on: Deciding }) {
   const { step, way } = on
   if (step.is === 'confirm') return <Check key={step.confirm.token} on={on} c={step.confirm} said={step.said} />
+  if (step.is === 'writing') return <Step on={on} title={`You proved that it's you. ${way.doing}…`}>{null}</Step>
   if (step.is === 'stopped') return (
     <Step on={on} title={step.said}>
       <p className="buttons">
@@ -85,9 +113,10 @@ function Check({ on, c, said }: { on: Deciding; c: Confirm; said: string }) {
   const [ticked, setTicked] = useState(false)
   const [name, setName] = useState('')
   const named = name.trim() === c.name
+  const what = `${c.kind === 'link' ? 'a' : 'an'} ${c.kind}`
   const missing = [!ticked && 'tick the box', !named && `type ${c.name}`].filter(Boolean).join(', and ')
   return (
-    <Step on={on} title={`You are about to ${way.verb} ${c.kind === 'link' ? 'a' : 'an'} ${c.kind}`}>
+    <Step on={on} title={`You are about to ${way.verb} ${what}`}>
       {said && <p role="alert" className="notice">{said}</p>}
       <ul className="signs">{c.signs.map((s) => <li key={s}>{upper(s)}</li>)}</ul>
       {c.notes.map((n) => <p key={n} className="small">Note: {n}</p>)}
@@ -113,10 +142,18 @@ function Check({ on, c, said }: { on: Deciding; c: Confirm; said: string }) {
           <label htmlFor={`${id}name`}>Type the {c.names}'s name to {way.verb}: <b>{c.name}</b></label>
           <input id={`${id}name`} maxLength={400} autoComplete="off" autoCapitalize="off" spellCheck={false} value={name} onChange={(e) => setName(e.target.value)} />
         </div>
+        {c.proves && (
+          <p id={`${id}proves`}>
+            Next you sign in again, to prove that it's you who {way.verb}s <b>the {c.kind} for {c.name}</b>. The sign-in page doesn't name it, and your proof is
+            good for this decision only.
+          </p>
+        )}
         <p className="buttons">
-          <button type="submit" className="main" aria-disabled={!!missing || on.busy} aria-describedby={`${id}why`}>{on.busy ? `${way.doing}…` : way.button}</button>
+          <button type="submit" className="main" aria-disabled={!!missing || on.busy} aria-describedby={c.proves ? `${id}proves ${id}why` : `${id}why`}>
+            {c.proves ? (on.busy ? 'Opening the sign-in page…' : way.proves) : on.busy ? `${way.doing}…` : way.button}
+          </button>
           <button type="button" className="other" onClick={() => on.busy || on.back()}>Cancel</button>
-          <span id={`${id}why`} className="small">{missing ? `To ${way.verb}: ${missing}.` : `This check can be used for ${c.minutes} minutes.`}</span>
+          <span id={`${id}why`} className="small">{missing ? `To ${way.verb}: ${missing}.` : `This check can be used for ${c.minutes} minutes${c.proves ? ', the time on the sign-in page included' : ''}.`}</span>
         </p>
       </form>
     </Step>

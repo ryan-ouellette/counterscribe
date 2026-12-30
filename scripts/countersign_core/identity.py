@@ -35,7 +35,7 @@ The identity= and source= parameters exist for tests only. sign.py, the review a
 AI side never pass them (a safety check enforces it), and an identity passed in still has to match a person
 the organization lists. Nothing here reads a token, a service account or an environment variable that
 names a signer, so the AI can never become one. An ID token is checked in full by scripts/web_app/oidc_client.py before anybody counts as signed in,
-and nothing can be signed that way yet: Acting.entry_fields refuses it (docs/plans/platform.md, commit 2).
+and being signed in is never enough to sign: Acting.entry_fields asks for the proof that they signed in again for this very decision (proofs.py).
 """
 
 from __future__ import annotations
@@ -43,19 +43,23 @@ from __future__ import annotations
 import os
 import subprocess
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 import yaml
 
 from . import web_identity
-from .ledger import ROLES
+from .ledger import GIT, ROLES, SIGN_IN
 from .product import NAME as PRODUCT
 from .project import Project
 from .settings import SettingsError, load_settings
 
-GIT_SOURCE = "git_signers"
-WEB_SOURCE = "sso"
-NOT_BUILT = "signing with a real sign-in is not built yet"
+if TYPE_CHECKING:
+    from .proofs import Proof
+
+GIT_SOURCE = GIT
+WEB_SOURCE = SIGN_IN
+NO_PROOF = "somebody who signed in signs only with a proof made for that decision"
+CHOOSE_ROLE = "Choose the role you sign in. You have several that may make this decision"
 
 
 @dataclass(frozen=True)
@@ -183,9 +187,10 @@ class SsoSource:
 
     def signer_for(self, identity: Identity) -> Signer | None:
         person = web_identity.current()
-        if person is None or identity != self.current() or not person.signer or len(person.signing) != 1:
+        if person is None or identity != self.current() or not person.signer:
             return None
-        return Signer(person.signer, person.name, "", person.signing[0])
+        role = web_identity.chosen() or (person.signing[0] if len(person.signing) == 1 else "")
+        return Signer(person.signer, person.name, "", role) if role in person.signing else None      # never one of several by itself
 
     def confirms(self, signer_id: str, identity: Identity) -> list[str]:
         signer = self.signer_for(identity)
@@ -199,7 +204,7 @@ class SsoSource:
         if person is None:
             return "nobody is signed in"
         if len(person.signing) > 1:
-            return "you have several roles that sign, and choosing one is not built yet"
+            return "you have several roles that sign, and none was chosen"
         if not person.roles:
             return "you don't have access"
         return f"{' and '.join(person.roles)} {'is a role' if len(person.roles) == 1 else 'are roles'} that can't sign"
@@ -244,6 +249,19 @@ def leftover_problems(project: Project) -> list[str]:
     return []
 
 
+def roles_to_sign_in(project: Project) -> list[str]:
+    """The roles that whoever is asking could sign in: for somebody who signed in, each of theirs that signs and is allowed here."""
+    if not web_identity.asked():
+        found = acting(project)
+        return [found.signer.role] if found.ok else []
+    person = web_identity.current()
+    try:
+        allowed = allowed_roles(project)
+    except SettingsError:
+        return []
+    return [r for r in person.signing if role_allowed(r, allowed)] if person else []
+
+
 def role_allowed(role: str | None, allowed: list[str]) -> bool:
     return role is not None and role in ROLES and role in allowed
 
@@ -283,12 +301,14 @@ class Acting:
     def ok(self) -> bool:
         return self.signer is not None and not self.problems
 
-    def entry_fields(self) -> dict:
-        """What every ledger entry records about who signed: signer, signer_role and the source's fields."""
+    def entry_fields(self, proof: "Proof | None" = None) -> dict:
+        """What every ledger entry records about who signed: signer, signer_role and the source's fields. proof: for somebody who signed in."""
         if self.signer is None:
             raise IdentityError("no signer: nothing to record")
         if self.source_name == WEB_SOURCE:
-            raise IdentityError(NOT_BUILT)
+            if proof is None:
+                raise IdentityError(NO_PROOF)
+            return {"signer": self.signer.id, "signer_role": self.signer.role, "identity": WEB_SOURCE, **proof.fields()}
         return {"signer": self.signer.id, "signer_role": self.signer.role, **self.ledger_fields}
 
     def shown_as(self) -> str:
@@ -322,6 +342,8 @@ def acting(project: Project, signer_id: str | None = None, typed_role: str | Non
     else:
         result.problems += source.confirms(signer_id, identity)
         signer = source.people().get(signer_id)
+        if source.name == WEB_SOURCE:                    # as they are in this request: the role the service gives them, and also somebody no list has
+            signer = source.signer_for(identity) if not result.problems else None
     result.signer = signer
     if signer is not None:
         result.identity_confirmed = not source.confirms(signer.id, identity)

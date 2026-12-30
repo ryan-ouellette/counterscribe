@@ -14,7 +14,10 @@
     withdrawn(...)         the decisions somebody took back
     tables_to_link(...), teams_to_name(...), days_to_accept(...)
                            what a form on a screen offers. to_sign judges what was filled in all the same
-    signs_on_a_screen(...) whether a screen may sign here: only in a practice copy that this same process made, and that nobody has to sign in to
+    signs_on_a_screen(...) whether a screen may sign here: only in a practice copy that this same process made. Where people sign in to it, only somebody
+                           who did, and each signature needs its own proof (signing.commit and revoke ask for it)
+    roles_to_decide(...), roles_to_withdraw(...)
+                           which of their roles whoever is asking could sign it in. With several, the person picks one, and nothing here does
 
 Lineage and AI code never load this module: it reads the ledger. What a decision changes, and when it stops counting, is in
 lineage_decided.py, which gets the signed text handed in.
@@ -35,8 +38,8 @@ import datetime as dt
 import re
 from dataclasses import dataclass, field, replace
 
-from . import ledger, lineage_decision as ld, lineage_rules, model_levels, pbi_links, practice, rules, scan_store, snapshots
-from .identity import IdentityError, Signer, acting, identity_source
+from . import ledger, lineage_decision as ld, lineage_rules, model_levels, pbi_links, practice, proofs, rules, scan_store, snapshots, web_identity
+from .identity import IdentityError, Signer, acting, identity_source, roles_to_sign_in
 from .items import Item
 from .ledger_store import ledger_store
 from .lineage_decided import Places, exception_now, stop_at, stops, this_day, unread
@@ -264,8 +267,23 @@ def _team_problem(state: State, signer: str, key: str, rows: list[Row]) -> str |
         + " (lineage.decisions.teams)"
 
 
-def may_withdraw(project: Project, entry: dict, signer: str, now: dt.datetime | None = None) -> bool:
-    """The person who signed, or anyone who may make this kind of decision for that team today. When the place is gone, what is
+def roles_to_decide(state: State, kind: str) -> list[str]:
+    return [r for r in roles_to_sign_in(state.project) if _role_problem(state, kind, r) is None]
+
+
+def roles_to_withdraw(state: State, item: str) -> list[str]:
+    """Whoever signed it takes it back in any role that signs. Anyone else in one that may make this kind of decision."""
+    entry, roles = latest_entries(state.project).get(item), roles_to_sign_in(state.project)
+    if entry is None or not roles:
+        return []
+    signer, _ = _signer_in(state, roles)
+    return [r for r in roles if signer is not None and _may_withdraw(state, entry, signer.id, r)]
+
+
+def may_withdraw(project: Project, entry: dict, signer: str, now: dt.datetime | None = None, role: str | None = None) -> bool:
+    """role: the one they sign in, for somebody who signed in to the web app. Otherwise the one the organization lists for them.
+
+    The person who signed, or anyone who may make this kind of decision for that team today. When the place is gone, what is
     left says who: the team lineage.owners names for it, the team in the explanation, or the owner of the table's model."""
     if entry.get("signer") == signer:
         return True
@@ -273,14 +291,14 @@ def may_withdraw(project: Project, entry: dict, signer: str, now: dt.datetime | 
         state = load(project, now)
     except SettingsError:
         return False
-    return _may_withdraw(state, entry, signer)
+    return _may_withdraw(state, entry, signer, role)
 
 
-def _may_withdraw(state: State, entry: dict, signer: str) -> bool:
+def _may_withdraw(state: State, entry: dict, signer: str, role: str | None = None) -> bool:
     if entry.get("signer") == signer:
         return True
-    person = state.people.get(signer)
-    if state.problem or person is None or _role_problem(state, entry["kind"], person.role):
+    role = role or getattr(state.people.get(signer), "role", None)
+    if state.problem or role is None or _role_problem(state, entry["kind"], role):
         return False
     key = ld.about(entry["item"])
     rows = [state.rows[key]] if key in state.rows else state.reached_by.get(key, [])
@@ -415,8 +433,8 @@ def days_to_accept(state: State) -> tuple[dt.date, dt.date]:
 
 
 def signs_on_a_screen(project: Project) -> bool:
-    """A screen can't tell a person from a program, so on a real project it only reads, until there is real sign-in."""
-    return practice.made_here(project) and not practice.has_people(project)
+    """A screen can't tell a person from a program, so on a real project it only reads, until people sign in there too."""
+    return practice.made_here(project) and (web_identity.asked() or not practice.has_people(project))
 
 
 def _links_signed(project: Project, but: str) -> dict[str, list[str]]:
@@ -541,6 +559,16 @@ def _signer_now(state: State) -> tuple[Signer | None, str]:
     return (who.signer, "") if who.ok else (None, "; ".join(who.problems) or "no signer was found")
 
 
+def _signer_in(state: State, roles: list[str]) -> tuple[Signer | None, str]:
+    """The same, for somebody who signed in with several roles and hasn't picked one yet: judged in the first of these. For what a screen offers, never
+    for what is signed."""
+    roles = roles or roles_to_sign_in(state.project)
+    if not web_identity.asked() or web_identity.chosen() or not roles:
+        return _signer_now(state)
+    with web_identity.using(roles[0]):
+        return _signer_now(state)
+
+
 def _place_no(state: State, kind: str, key: str, signer: Signer) -> str:
     node = state.graph.nodes.get(key)
     if node is None or key not in state.reached_by:
@@ -552,10 +580,10 @@ def _place_no(state: State, kind: str, key: str, signer: Signer) -> str:
 def actions(state: State, key: str | None) -> tuple[str, list[Action]]:
     """(why nobody can sign, the three decisions for one Power BI table). A link or an explanation is about each place where the table's
     chain stops, or where an owner's word already fills the gap. Writes nothing."""
-    signer, nobody = _signer_now(state)
-    row = state.rows.get(key or "")
+    row, nobody = state.rows.get(key or ""), _signer_in(state, [])[1]
     out = []
     for kind in ld.KINDS:
+        signer, _ = _signer_in(state, roles_to_decide(state, kind))
         if no := _anyone_no(state, kind, signer):
             out.append(Action(kind, no=nobody or no.words))
         elif row is None:
@@ -583,13 +611,13 @@ def _withdraw_no(state: State, entry: dict | None, signer: Signer | None, nobody
         return nobody
     if entry is None or entry["action"] != "sign":
         return "it was withdrawn since this was read"
-    return "" if _may_withdraw(state, entry, signer.id) else "only the person who signed it, or a signer listed for its team, can (lineage.decisions.teams)"
+    return "" if _may_withdraw(state, entry, signer.id, signer.role) else "only the person who signed it, or a signer listed for its team, can (lineage.decisions.teams)"
 
 
 def about_decision(state: State, fact: ld.Fact) -> tuple[str, str | None]:
     """(why this person can't withdraw it, why they can't sign it again): empty when they can, and None when nothing asks for signing it
     again. Writes nothing."""
-    signer, nobody = _signer_now(state)
+    signer, nobody = _signer_in(state, roles_to_decide(state, fact.kind))
     withdraw = _withdraw_no(state, latest_entries(state.project).get(fact.item), signer, nobody)
     if not (fact.state in (ld.NEEDS_REVIEW, ld.ENDED) or fact.confirm or fact.ends_soon):
         return withdraw, None
@@ -772,7 +800,7 @@ def old_answers(state: State, item: str) -> Old | None:
         return Old(Wish(kind, key))                   # nothing to fill in: its stored text can't be used
     wish = Wish(kind, key, tuple(d.get("filled_from", ())), d.get("note") or d.get("loaded_by") or d.get("reason") or "", d.get("source_kind", ""),
                 d.get("team", ""), d.get("expires_on", ""))
-    found = to_sign(state, wish, _signer_now(state)[0])
+    found = to_sign(state, wish, _signer_in(state, roles_to_decide(state, kind))[0])
     wrong = [(found.beside[p], p) for p in found.problems if p in found.beside]
     if kind == ld.LOAD and wish.team not in teams_to_name(state, key):
         wrong.append(("team", f"{wish.team} isn't a team in the settings any more. Choose another"))
@@ -828,8 +856,9 @@ def _why_none_counts(project: Project) -> str | None:
     return None if load_setting(project, "lineage.decisions.enabled") else "decisions are switched off (lineage.decisions.enabled)"
 
 
-def signatures(project: Project) -> ld.Signatures:
-    """What is signed about lineage gaps, as plain values for lineage_rules.run. Raises SettingsError on a broken setting."""
+def signatures(project: Project, proofs_elsewhere: bool = False) -> ld.Signatures:
+    """What is signed about lineage gaps, as plain values for lineage_rules.run. Raises SettingsError on a broken setting. One whose proof is missing or doesn't
+    match stops counting until it is back. proofs_elsewhere: only sign.py verify on a copy from git, where a missing one is not checked."""
     signed = {k: e for k, e in latest_entries(project).items() if e["action"] == "sign"}
     if problem := _why_none_counts(project):
         return ld.Signatures(problem, len(signed))
@@ -840,6 +869,8 @@ def signatures(project: Project) -> ld.Signatures:
     found = []
     for item, e in sorted(signed.items()):
         definition, why = _signed_text(project, e)
+        if not why and (no := proofs.why_not(project, e)) and not (proofs_elsewhere and no == proofs.MISSING):
+            definition, why = None, no
         found.append(ld.Signed(item, e["kind"], definition, why or "", e["signer_role"], e["signed_on"], times[item]))
     return ld.Signatures(found=tuple(found))
 
@@ -866,9 +897,9 @@ def withdrawn(state: State) -> list[ld.Fact]:
             for e in sorted(found, key=lambda e: (e["signed_on"], e["signed_at"]), reverse=True)]
 
 
-def facts(project: Project, now: dt.datetime | None = None) -> ld.Facts:
+def facts(project: Project, now: dt.datetime | None = None, proofs_elsewhere: bool = False) -> ld.Facts:
     """Lineage is worked out only when something is signed."""
-    signed = signatures(project)
+    signed = signatures(project, proofs_elsewhere)
     if signed.problem or not signed.found:
         return ld.Facts(signed.problem, signed.ignored)
     return lineage_rules.run(project, now.astimezone(dt.timezone.utc) if now else None, decisions=signed).decisions

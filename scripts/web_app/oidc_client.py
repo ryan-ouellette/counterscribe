@@ -4,6 +4,9 @@
         reachable()                     whether the service answers with a published configuration that can be used
         begin(back_to)                  (where to send the browser, the Trip to keep until it returns)
         finish(code, trip, back_to)     the code swapped for an ID token, and the token checked: a SignedIn, or Refused, or NotReachable
+        begin_proof(back_to, nonce)     the same as begin, asking for a new sign-in and for no name: the proof behind one signature (countersign_core/proofs.py)
+        finish_proof(code, trip, back_to)
+                                        (the SignedIn, the token, the service's public key). Whether it is new enough, and whose, is asked in sign_in.py
         sign_out(back_to)               where to send the browser to end the service's own session, or "" when it has no such page
     port_taken(issuer)                  whether something listens at that address already
 
@@ -37,6 +40,8 @@ from countersign_core.settings import SIGN_IN_LOCAL
 ALGORITHMS = {"RS256": "RSA", "PS256": "RSA", "ES256": "EC"}         # each with the kind of key it needs. Never "none", and never a shared secret
 CONFIGURATION = "/.well-known/openid-configuration"
 SCOPE = "openid profile"                                             # profile: the name, for "Signing as"
+PROOF_SCOPE = "openid"                                               # a proof is kept, so no name is asked for
+ASK = {"max_age": {"max_age": "0"}, "prompt_login": {"prompt": "login"}, "both": {"max_age": "0", "prompt": "login"}}      # sign_in.fresh.ask
 TIMEOUT_SECONDS = 10
 MOST_BYTES = 1024 * 1024
 MOST_CODE = 8192
@@ -52,6 +57,7 @@ REASONS = {
     "issuer": "the token is from another service",
     "audience": "the token is for another app",
     "expired": "the token's time had run out. Is this computer's clock right?",
+    "order": "the token says that the person signed in after it was made",
     "early": "the token's time is still to come. Is this computer's clock right?",
     "nonce": "the token belongs to another sign-in",
     "missing": "the token lacks something it must have",
@@ -79,6 +85,8 @@ class Provider:
     subject_claim: str = "sub"
     roles_claim: str = "roles"
     clock_difference: int = 30
+    ask: str = "max_age"                                             # one of ASK
+    context: str = ""                                                # the name of a stronger sign-in, when the organization has one
 
 
 @dataclass(frozen=True)
@@ -94,6 +102,8 @@ class SignedIn:
     subject: str = field(repr=False)
     name: str = field(repr=False)
     roles: tuple[str, ...] = field(repr=False)                       # as the service names them
+    at: int | None = None                                            # when they really signed in, by the service's clock (auth_time)
+    contexts: tuple[str, ...] = ()                                   # how strongly, in the service's words (acr, or acrs at Entra)
 
 
 class _NoRedirects(urllib.request.HTTPRedirectHandler):
@@ -207,10 +217,19 @@ class Client:
     # ---- the way there and back
 
     def begin(self, back_to: str) -> tuple[str, Trip]:
-        trip = Trip(_random(), _random(), _random())
+        return self._begin(back_to, _random(), scope=SCOPE)
+
+    def begin_proof(self, back_to: str, nonce: str) -> tuple[str, Trip]:
+        more, context = dict(ASK[self.provider.ask]), self.provider.context
+        if context:                                      # Keycloak and Okta read the first, Entra the second
+            more |= {"acr_values": context, "claims": json.dumps({"id_token": {"acrs": {"essential": True, "value": context}}}, separators=(",", ":"))}
+        return self._begin(back_to, nonce, scope=PROOF_SCOPE, **more)
+
+    def _begin(self, back_to: str, nonce: str, **more: str) -> tuple[str, Trip]:
+        trip = Trip(_random(), nonce, _random())
         challenge = base64.urlsafe_b64encode(hashlib.sha256(trip.verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
-        return self._address("authorization_endpoint", response_type="code", client_id=self.provider.client_id, redirect_uri=back_to, scope=SCOPE,
-                             state=trip.state, nonce=trip.nonce, code_challenge=challenge, code_challenge_method="S256"), trip
+        return self._address("authorization_endpoint", response_type="code", client_id=self.provider.client_id, redirect_uri=back_to,
+                             state=trip.state, nonce=trip.nonce, code_challenge=challenge, code_challenge_method="S256", **more), trip
 
     def sign_out(self, back_to: str) -> str:
         """No token goes along (it would be in the address), so the service may ask the person to confirm."""
@@ -223,6 +242,14 @@ class Client:
         return address + ("&" if "?" in address else "?") + urllib.parse.urlencode(values)
 
     def finish(self, code: str, trip: Trip, back_to: str) -> SignedIn:
+        return self._person(self._checked(self._token(code, trip, back_to), trip.nonce)[0])
+
+    def finish_proof(self, code: str, trip: Trip, back_to: str) -> tuple[SignedIn, str, dict]:
+        token = self._token(code, trip, back_to)
+        claims, key = self._checked(token, trip.nonce)
+        return self._person(claims), token, key
+
+    def _token(self, code: str, trip: Trip, back_to: str) -> str:
         if not 1 <= len(code) <= MOST_CODE:
             raise Refused("code")
         form = {"grant_type": "authorization_code", "code": code, "redirect_uri": back_to, "code_verifier": trip.verifier}
@@ -239,12 +266,12 @@ class Client:
             raise Refused("code")
         if not isinstance(answer.get("id_token"), str):
             raise Refused("answer")
-        return self._person(self._checked(answer["id_token"], trip.nonce))
+        return answer["id_token"]
 
     # ---- the ID token
 
-    def _checked(self, token: str, nonce: str) -> dict:
-        """The token's claims, when every check holds."""
+    def _checked(self, token: str, nonce: str) -> tuple[dict, dict]:
+        """The token's claims and the key it is signed with, when every check holds."""
         try:
             header = jwt.get_unverified_header(token)
         except jwt.PyJWTError:
@@ -279,7 +306,7 @@ class Client:
             raise Refused("audience")                    # for several apps, and this isn't the one it was given to
         if not isinstance(claims["nonce"], str) or not hmac.compare_digest(claims["nonce"].encode(), nonce.encode()):
             raise Refused("nonce")
-        return claims
+        return claims, key
 
     def _person(self, claims: dict) -> SignedIn:
         subject, name, roles = claims.get(self.provider.subject_claim), claims.get("name"), claims.get(self.provider.roles_claim, [])
@@ -289,7 +316,12 @@ class Client:
         if not isinstance(roles, list) or not all(isinstance(r, str) for r in roles):
             raise Refused("form")
         shown = "".join(c for c in name if c.isprintable()).strip()[:100] if isinstance(name, str) else ""
-        return SignedIn(subject, shown, tuple(roles))
+        at, strong = claims.get("auth_time"), [claims.get("acr"), *(claims["acrs"] if isinstance(claims.get("acrs"), list) else [claims.get("acrs")])]
+        if at is not None and (not isinstance(at, int) or isinstance(at, bool) or at <= 0):
+            raise Refused("form")
+        if at is not None and at > claims["iat"]:        # both by the service's own clock, so no difference is allowed
+            raise Refused("order")
+        return SignedIn(subject, shown, tuple(roles), at, tuple(s for s in strong if isinstance(s, str)))
 
 
 __all__ = ["Client", "NotReachable", "Provider", "REASONS", "Refused", "SignedIn", "Trip", "port_taken"]

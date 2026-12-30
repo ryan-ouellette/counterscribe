@@ -41,7 +41,8 @@ What is checked:
                    signature is written, nothing is written in CI or while Desktop is open, and an undo gives back the bytes
     web app    the local web app listens on 127.0.0.1 only and refuses other hosts and sites; only its own folder loads a web
                    framework, with nothing from the AI side; its pages load nothing from outside; its packages are pinned. Signing in: a wrong
-                   token is refused, one host is reached, nobody gets in without a role, and nothing secret is written down
+                   token is refused, one host is reached, nobody gets in without a role, and nothing secret is written down. Signing
+                   there: each signature needs a new sign-in by the same person for that very decision, used once
     reports    generated reports change only when their content does, so a second pipeline run leaves git clean
 """
 
@@ -50,11 +51,14 @@ from __future__ import annotations
 import argparse
 import ast
 import asyncio
+import base64
 import contextlib
+import dataclasses
 import datetime as dt
 import hashlib
 import json
 import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -1157,7 +1161,7 @@ def _():
         who = identity.acting(project)
         try:
             who.entry_fields()
-            problems.append("somebody who signed in to the web app can be written to the ledger")
+            problems.append("somebody who signed in to the web app can be written to the ledger without a proof")
         except identity.IdentityError:
             pass
         if not who.ok:
@@ -1173,7 +1177,7 @@ def _():
     assert not problems, "; ".join(problems)
     return (f"allowed_roles lives only in {project.rel(project.settings)} (signing.allowed_roles), read only by "
             f"identity.py and settings.py; adapters.identity is {configured}, the only built source for a command. A web request asks only who signed in, "
-            f"and nothing can be recorded that way yet")
+            f"and nothing is recorded that way without a proof")
 
 
 @check("identity", "no environment variable, setting or AI path becomes a signer")
@@ -8825,12 +8829,12 @@ def _():
                     headers = [(b"host", ours), (b"origin", b"http://" + ours), (b"content-type", b"application/json"), (b"content-length", b"2")]
                     assert all(gate.refusal("POST", path, headers)[0] == 403 for path in guard.POSTS), "the guard lets a call through where nothing can be signed"
                     for call in (lambda: one.review(form), lambda: one.sign(token, True, "Staff Uploads"), lambda: one.withdraw(token, True, "Staff Uploads"),
-                                 lambda: one.look(token), lambda: one.again(form.table, "x")):
+                                 lambda: one.look(token), lambda: one.again(form.table, "x"), lambda: one.prove(token, True, "Staff Uploads", "")):
                         try:
                             call()
                         except OnlyRead:
                             refused += 1
-        assert refused == 15 and ledger_file.read_bytes() == before, "the service itself doesn't refuse, or something was written"
+        assert refused == 18 and ledger_file.read_bytes() == before, "the service itself doesn't refuse, or something was written"
         assert all(guard.Guard(None, signs=lambda: not session.only_read()).refusal("POST", path, headers) is None for path in guard.POSTS), "the practice copy is refused too, so this proves nothing"
     return f"{len(guard.POSTS)} calls can be sent and two of them write, each through one place in the core; without this process's own practice copy the guard and the service each refuse all of them"
 
@@ -9008,13 +9012,15 @@ def _():
             for status, _, body in [*ask(theirs), app.ask("/api/session", headers={"Cookie": theirs})]:
                 assert status == 403 and not any(n in body.decode() for n in names), f"{who} gets something"
         ledger = (project.root / "governance" / "signoffs.jsonl").read_bytes()
-        for one in ("", cookie, enter("viewer")[0], enter("admin")[0]):
-            assert {app.ask(p, "POST", {**ours, "Cookie": one}, body="{}")[0] for p in POSTS} == {403}, "a call that signs is let through"
+        for one in ("", enter("viewer")[0], enter("admin")[0], enter("mixed")[0]):
+            for body in ({"token": "x", "checked": True, "name": "x"}, {"token": "x"}, {"table": "x", "kind": "withdraw"}):
+                got = {app.ask(p, "POST", {**ours, "Cookie": one}, body=json.dumps(body))[0] for p in POSTS}
+                assert got <= ({401} if one in ("", ) else {400, 403}), f"a call that signs is let through: {got}"
         assert (project.root / "governance" / "signoffs.jsonl").read_bytes() == ledger, "something was written"
         clock[0] += 30 * 60
         for one in ("", cookie, "counterscribe_session=made-up"):
             assert all(status == 401 and not any(n in body.decode() for n in names) for status, _, body in ask(one)), "a request from nobody gets something"
-    return "no role, an unknown role, no session, an ended one and a made-up one all get nothing, an address nobody listed included; another trip signs nobody in; nothing can be signed"
+    return "no role, an unknown role, no session, an ended one and a made-up one all get nothing, an address nobody listed included; another trip signs nobody in; a Viewer, an Admin and nobody can't check, prove or sign"
 
 
 @check("web app", "no token, code, secret or name from signing in is in a log, a page, an error or a file")
@@ -9043,6 +9049,119 @@ def _():
         names = [p.name for p in PEOPLE.values()]
         assert not [1 for n in names for text in (out.getvalue(), *said, *shown, people) if n in text], "a name is somewhere other than on the person's own screen"
     return f"{len(shown)} answers, {len(files)} files and what the window says hold none, after a sign-in, two refusals and somebody without access"
+
+
+@contextlib.contextmanager
+def _proving():
+    """The way to a signature where people sign in, with the made-up service: ready() is a checked form, go() the sign-in page and back, press() Sign."""
+    import urllib.parse
+    from types import SimpleNamespace
+    with _people() as (project, there, app, ours, enter, _):
+        from countersign_core import lineage_decision as ld
+        from guard import PROVE, SIGN
+        away = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
+        ledger_file = project.root / "governance" / "signoffs.jsonl"
+
+        def ask(cookie, path, body=None):
+            status, headers, said = app.ask(path, "POST" if body is not None else "GET", {**ours, "Cookie": cookie}, body=json.dumps(body) if body is not None else None)
+            return status, json.loads(said), headers
+
+        def ready(cookie, words="Made up, for the safety checks"):
+            stores = next(m["id"] for m in ask(cookie, "/api/lineage/models")[1]["items"] if m["name"] == "Contoso Stores")
+            table = next(t["id"] for t in ask(cookie, f"/api/lineage/tables?model={stores}")[1]["items"] if t["table"] == "Staff Uploads")
+            until = (dt.date.today() + dt.timedelta(days=5)).isoformat()
+            c = ask(cookie, "/api/lineage/reviews", {"table": table, "kind": ld.EXCEPTION, "words": words, "until": until})[1]["confirm"]
+            return {"token": c["token"], "checked": True, "name": c["name"]}
+
+        def go(cookie, body, who="owner") -> str:
+            _, found, headers = ask(cookie, PROVE, body)
+            given = urllib.parse.urlencode(there.visit(found["to"], who))
+            app.ask(f"/auth/callback?{given}", headers={**away, "Cookie": headers["set-cookie"].split(";")[0]})
+            return ask(cookie, f"/api/lineage/waiting?which={found['which']}")[1]["state"]
+        yield SimpleNamespace(project=project, there=there, enter=lambda who: enter(who)[0], ready=ready, go=go, press=lambda c, body: ask(c, SIGN, body)[1].get("result"),
+                              entries=lambda: [json.loads(line) for line in ledger_file.read_bytes().splitlines()],
+                              saved=lambda: [p for p in (project.root / "governance/private/proofs").rglob("*") if p.is_file()])
+
+
+@check("web app", "no signed-in signature without a new proof for that very decision")
+def _():
+    from countersign_core import signing
+    with _proving() as p:
+        before, cookie = p.entries(), p.enter("owner")
+        first, second = p.ready(cookie), p.ready(cookie, "Made up, and another one")
+        assert p.press(cookie, first) == "not proved", "a sign-in that is already there signs"
+        assert p.go(cookie, second) == "proved" and p.press(cookie, first) == "not proved", "a proof for one decision signs another"
+        p.there.claims = lambda c: {**c, "nonce": "made-up"}
+        assert p.go(cookie, first) == "refused" and p.press(cookie, first) == "not proved", "a proof made for something else is believed"
+        p.there.claims = lambda c: {k: v for k, v in c.items() if k != "auth_time"}
+        assert p.go(cookie, first) == "no time" and p.press(cookie, first) == "not proved", "a proof that doesn't say when is believed"
+        assert p.entries() == before and not p.saved(), "something was written"
+        p.there.claims = lambda c: c
+        assert p.go(cookie, first) == "proved" and p.entries() == before, "the way back from the sign-in page writes something"
+        assert p.press(cookie, first) == "signed" and len(p.entries()) == len(before) + 1, "the right way doesn't write once, so this proves nothing"
+        assert signing.verify(p.project).proofs.checked == 1 and len(p.saved()) == 1, "the entry's proof wasn't kept, or doesn't hold"
+        p.saved()[0].unlink()
+        assert not signing.verify(p.project).ledger_ok, "an entry without its proof passes"
+    return "4 ways to sign without one write nothing; with it, one entry and its proof are written, and without that file the entry no longer passes"
+
+
+@check("web app", "a proof can't be used twice, by another person, or be the first sign-in")
+def _():
+    from countersign_core import ledger
+    with _proving() as p:
+        before, cookie = p.entries(), p.enter("owner")
+        body = p.ready(cookie)
+        p.there.ignores = True                           # the service gives the first sign-in again, a second old
+        assert p.go(cookie, body) == "old sign-in" and p.press(cookie, body) == "not proved", "the first sign-in counts as a proof"
+        p.there.ignores = False
+        assert p.go(cookie, body, "analyst") == "different person" and p.press(cookie, body) == "not proved", "another person's sign-in counts"
+        p.there.people["owner"] = dataclasses.replace(p.there.people["owner"], roles=("cs-viewers",))
+        other = p.enter("analyst")
+        assert p.press(other, body) == "not proved", "another person uses somebody's check"
+        p.there.people["owner"] = dataclasses.replace(p.there.people["owner"], roles=("cs-owners",))
+        assert p.go(cookie, body) == "proved" and p.press(other, body) == "not proved", "another session uses somebody's proof"
+        assert p.entries() == before and not p.saved(), "something was written"
+        assert p.press(cookie, body) == "signed", "the right way doesn't write, so this proves nothing"
+        after = p.entries()
+        again = p.ready(cookie, "Made up, and another one")
+        assert {p.press(cookie, body), p.press(cookie, again)} <= {"not proved", "used"}, "a proof works twice"
+        p.there.ignores = True
+        assert p.go(cookie, again) == "old sign-in", "the sign-in of the last signature counts again"
+        entry = after[-1]
+        assert any("proof" in x for x in ledger.entry_problems([(1, entry), (2, entry)])), "the ledger takes one proof twice"
+        assert p.entries() == after and len(p.saved()) == 1, "something was written"
+    return "the first sign-in, another person's, another session's and a used one each sign nothing, and the ledger itself refuses the same proof twice"
+
+
+@check("ledger", "neither a signed-in entry nor its proof holds a name or an email, and git signatures stay as they were")
+def _():
+    from countersign_core import ledger
+    real = [json.loads(line) for line in (PROJECT_ROOT / "governance" / "signoffs.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert not any(e.get("schema", 1) == ledger.SCHEMA_WITH_IDENTITY or "proof" in e for e in real), "the real ledger has a signed-in entry before that is built"
+    assert not ledger.entry_problems(list(enumerate(real, 1))), "an earlier entry isn't valid any more"
+    git_entry = dict(real[-1], schema=ledger.SCHEMA_WITH_IDENTITY)
+    assert ledger.new_entry_problems([git_entry]), "a git signature can be written as schema 4 in a ledger without a signed-in one"
+    with _proving() as p:
+        from tests.fake_oidc import ADDRESS, PEOPLE
+        cookie = p.enter("owner")
+        body = p.ready(cookie)
+        for claim, value in (("name", "Contoso Owner"), ("preferred_username", "owner"), ("note", ADDRESS), ("more", {"email": "x"})):
+            p.there.claims = lambda c, claim=claim, value=value: {**c, claim: value}
+            assert p.go(cookie, body) == "personal" and p.press(cookie, body) == "not proved" and not p.saved(), f"a proof with {claim} is kept"
+        p.there.claims = lambda c: c
+        assert p.go(cookie, body) == "proved" and p.press(cookie, body) == "signed", "the right way doesn't write, so this proves nothing"
+        entry, text = p.entries()[-1], p.saved()[0].read_text(encoding="utf-8")
+        token = json.loads(text)["token"]
+        inside = "".join(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)).decode() for part in token.split(".")[:2])
+        for value in (*(x.name for x in PEOPLE.values()), "@"):
+            assert value not in json.dumps(entry) + text + inside, "a name or an address is kept"
+        assert entry["schema"] == ledger.SCHEMA_WITH_IDENTITY and set(entry) >= {"identity", "proved_at", "proof"}, "the entry isn't the new format"
+    ignored = subprocess.run(["git", "check-ignore", "-q", "governance/private/proofs/x.json"], cwd=PROJECT_ROOT, timeout=60).returncode
+    assert ignored == 0, "git doesn't ignore the proofs"
+    files = subprocess.run(["git", "grep", "-l", "-e", "--proofs-elsewhere"], cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=60).stdout.split()
+    uses = [f for f in files if not f.endswith(".md") and not f.startswith("tests/") and f not in ("scripts/sign.py", "scripts/check_ai_safety.py")]
+    assert uses == [".github/workflows/checks.yml"], f"--proofs-elsewhere is used in {uses}, not only in the workflow"
+    return f"{len(real)} earlier entries are valid and none is new; 4 claims that could name a person stop the signature before anything is saved; only the workflow says proofs are elsewhere"
 
 
 @check("web app", "browser packages are pinned to exact versions and run no install scripts")

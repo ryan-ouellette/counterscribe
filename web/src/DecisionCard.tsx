@@ -3,7 +3,7 @@ import type { Decision } from './api'
 import { cardOf, type Deciding } from './deciding'
 import { toTable } from './go'
 import { Blocked, upper, type Action } from './parts'
-import { AfterForm, fieldOf, Step, Wrong } from './Steps'
+import { Above, AfterForm, fieldOf, Roles, Step, Wrong } from './Steps'
 
 interface Card { d: Decision; on: Deciding; group?: string; here?: string; nobody?: string; again: (d: Decision) => void }
 
@@ -43,20 +43,20 @@ export function DecisionCard({ d: read, on, group = '', here, nobody, again }: C
         </p>
       )}
       <Blocked actions={actions.filter((a) => !ready.includes(a))} nobody={nobody} />
-      {taking && on.step.is === 'form' && <Reason on={on} about={about} cancel={() => { on.close(); withdraw.current?.focus() }} />}
+      {taking && on.step.is === 'form' && <Reason on={on} about={about} roles={d.roles} cancel={() => { on.close(); withdraw.current?.focus() }} />}
       {taking && <AfterForm on={on} />}
     </div>
   )
 }
 
-function Reason({ on, about, cancel }: { on: Deciding; about: string; cancel: () => void }) {
+function Reason({ on, about, roles, cancel }: { on: Deciding; about: string; roles: string[]; cancel: () => void }) {
   const id = useId()
-  const { problems, said } = on.step.is === 'form' ? on.step : { problems: [], said: '' }
+  const { problems, said, calm } = on.step.is === 'form' ? on.step : { problems: [], said: '', calm: false }
   const { field, beside } = fieldOf(id, problems)
   return (
     <Step on={on} title={`Withdraw ${about}`}>
-      {said && <p role="alert" className="notice">{said}</p>}
-      <Wrong on={on} id={id} problems={problems} labels={{ words: 'Reason' }} />
+      <Above said={said} calm={calm} />
+      <Wrong on={on} id={id} problems={problems} labels={{ words: 'Reason', role: 'Withdraw as' }} />
       <form className="fields" noValidate onSubmit={(e) => { e.preventDefault(); on.check() }}>
         <div>
           <label htmlFor={`${id}words`}>Reason</label>
@@ -64,6 +64,7 @@ function Reason({ on, about, cancel }: { on: Deciding; about: string; cancel: ()
           {beside('words')}
           <textarea {...field('words')} rows={3} maxLength={1000} value={on.reason} onChange={(e) => on.because(e.target.value)} />
         </div>
+        <Roles id={id} roles={roles} picked={on.role} pick={on.withdrawAs} problems={problems} label="Withdraw as" />
         <p className="buttons">
           <button type="submit" className="main" aria-disabled={on.busy}>{on.busy ? 'Checking…' : 'Continue'}</button>
           <button type="button" className="other" onClick={() => on.busy || cancel()}>Cancel</button>

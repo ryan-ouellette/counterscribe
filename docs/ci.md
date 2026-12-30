@@ -32,7 +32,7 @@ don't all run, or when a job or step could be skipped or fail unseen (`if`, `con
 | Lineage picture | `python scripts/scan_lineage.py --svg FEC --check` | The committed `docs/lineage/fec_lineage.svg` is exactly what a fresh one would be. It writes nothing. If it is out of date, run `python scripts/scan_lineage.py --svg FEC` and commit the result |
 | AI drafting | `python scripts/draft_model.py draft --dry-run --if-configured` | A dry run of the Power BI drafter: how many items, requests and pieces a real run would send, as counts. It calls no model, reads no `.env`, and saves and logs nothing |
 | Rubric | `python scripts/check_governance.py` | Reads the manifest and the ledger |
-| Ledger | `python scripts/sign.py verify --strict-ledger` | Fingerprints come from the files |
+| Ledger | `python scripts/sign.py verify --strict-ledger --proofs-elsewhere` | Fingerprints come from the files |
 | Ledger append-only | `python scripts/sign.py check-append --rev <head>` | Reads git history only: every commit that changed `governance/signoffs.jsonl` must only add lines to its parent's version, so an edit to the newest line is caught once it is committed. A shallow clone fails rather than passing on part of the history. Locally, `run_pipeline.ps1` runs it without `--rev`, which also compares the working file with `HEAD` |
 | Commit identity | `python scripts/check_commit_identity.py --history --rev <head>` | Reads git history only. The checkout uses `fetch-depth: 0`; a shallow clone fails rather than passing on part of the history |
 | Node.js | `actions/setup-node`, pinned by commit | Only to build the web app's pages. No package cache |
@@ -178,7 +178,7 @@ jobs:
     displayName: Manifest and semantic layer
   - script: python scripts/check_governance.py
     displayName: Governance check
-  - script: python scripts/sign.py verify --strict-ledger
+  - script: python scripts/sign.py verify --strict-ledger --proofs-elsewhere
     displayName: Sign-off ledger
   - script: python scripts/sign.py check-append --rev $(Build.SourceVersion)
     displayName: Sign-off ledger is append-only

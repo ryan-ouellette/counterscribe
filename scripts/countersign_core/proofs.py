@@ -1,0 +1,291 @@
+"""The proof behind a signed-in signature: that this person signed in again for this very decision (N-001; docs/plans/platform.md, 2.2 and 3.4).
+
+    said(entry)                what is being signed: the fields of the ledger entry that a proof covers (SAID)
+    nonce(said, part)          what the sign-in service is asked to put in the ID token: the hash of that, with a random part
+    personal(token)            the names of the claims that hold, or may hold, a name, an address or the like. Never a value
+    Proof                      the ID token, the service's public key and the random part. fields(): what the ledger entry records of it
+    problems(project, entry, proof)
+                               why this proof isn't one for this entry. Empty: it is
+    save(project, proof)       keep it beside the ledger. Refused before anything is written when personal() finds something
+    why_not(project, entry)    the same check from what was kept: MISSING, or why it doesn't match, or nothing
+    verify(project)            the same for every entry, how many saved proofs no entry uses, and which services and keys the proofs are from
+    last(project, signer)      when this signer last proved who they are
+
+A proof is one file in the git-ignored governance/private/proofs/, named by the hash of all its bytes: the token, the key, the random part and the subject
+claim. The ledger entry holds that hash, so none of them can be changed later without a trace. signing.py saves it first, then the signed
+definition, then the ledger entry, each on disk before the next. So a stop at any point leaves at most a proof that nothing uses, which is
+harmless and is never deleted, and never a signature without its proof.
+
+Nothing here reaches a network. The sign-in service's own checks (scripts/web_app/oidc_client.py) come first, when the token arrives. Later, this checks again
+with the key that was kept beside the token. What that can't show: that the key was the service's own. Someone who can write files could make a new entry, with
+a token and a key of their own. So verify names each service and key it met, and says that this was not checked. Compare them with what the service publishes.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import datetime as dt
+import hashlib
+import json
+import re
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import ledger, web_identity
+from .fingerprint import canonical, sha256_text
+from .ledger_store import ledger_store
+from .project import Project
+from .snapshots import write_through
+
+FOLDER = "governance/private/proofs"
+ALGORITHMS = {"RS256": "RSA", "PS256": "RSA", "ES256": "EC"}         # each with the kind of key it needs. Never "none", and never a shared secret
+PUBLIC = {"RSA": ("kty", "n", "e"), "EC": ("kty", "crv", "x", "y")}   # all that is kept of a key: a certificate could hold a name
+SAID = ("action", "item", "fingerprint", "reason", "signer", "signer_role", "expires_on")
+KEPT = {"token", "key", "part", "subject_claim"}
+
+# Claims for a person's name, address, phone, picture and the like, without their punctuation. A claim can also be an address of its own: the last part counts
+PERSONAL = frozenset("""name givenname familyname middlename nickname displayname commonname fullname firstname lastname surname preferredusername username
+    userprincipalname upn uniquename login loginname samaccountname email emailaddress emails emailverified mail othermails proxyaddresses verifiedprimaryemail
+    verifiedsecondaryemail phone phonenumber phonenumberverified mobile mobilephone address streetaddress postaladdress locality postalcode picture photo avatar
+    profile website birthdate birthday gender ip ipaddr ipaddress""".split())
+ADDRESS = re.compile(r"\S@\S")
+SHOWN = re.compile(r"[\w.:/#-]{1,120}")
+
+MISSING = "its proof is missing"
+WRONG = "its proof doesn't match"
+
+
+class ProofError(ledger.LedgerError):
+    """This proof isn't kept, and nothing is signed with it. Never says what it holds."""
+
+
+def said(entry: dict) -> dict[str, str]:
+    return {k: str(entry.get(k) or "") for k in SAID}
+
+
+def nonce(what: dict[str, str], part: str) -> str:
+    return sha256_text(canonical({"part": part, "said": {k: what[k] for k in SAID}})).removeprefix("sha256:")
+
+
+# ---------------------------------------------------------------- what a token holds
+
+class _Pairs(list):
+    """An object of a token with every name it holds, also one that is there twice: a plain dict would keep only the last."""
+
+
+def _part(token: str, which: int) -> object:
+    text = token.split(".")[which]
+    return json.loads(base64.urlsafe_b64decode(text + "=" * (-len(text) % 4)), object_pairs_hook=_Pairs)
+
+
+def _inside(value: object, path: str = "", name: str = "") -> Iterator[tuple[str, str, object]]:
+    """Every claim, nested ones too: the way to it, its own name and its value."""
+    if isinstance(value, _Pairs):
+        for key, inner in value:
+            way = f"{path}.{key}" if path else key
+            yield way, key, inner
+            yield from _inside(inner, way, key)
+    elif isinstance(value, list):
+        for inner in value:
+            yield path, name, inner
+            yield from _inside(inner, path, name)
+
+
+def _names_a_person(name: str) -> bool:
+    return any(re.sub(r"[\W_]", "", n).casefold() in PERSONAL for n in (name, re.split(r"[/:.#]", name)[-1]))
+
+
+def personal(token: str) -> list[str]:
+    """Raises ProofError when it can't be read: then nobody knows what it holds."""
+    try:
+        found = [*_inside(_part(token, 0)), *_inside(_part(token, 1))]
+    except (ValueError, IndexError, RecursionError, binascii.Error):
+        raise ProofError("the proof can't be read, so nobody knows what it holds") from None
+    out = []
+    for path, name, value in found:
+        if _names_a_person(name) or ADDRESS.search(name) or isinstance(value, str) and ADDRESS.search(value):
+            out.append(path if SHOWN.fullmatch(path) else "a claim whose name can't be shown")
+    return list(dict.fromkeys(out))
+
+
+@dataclass(frozen=True)
+class Proof:
+    token: str = field(repr=False)
+    key: dict = field(repr=False)                        # the service's public key, as it publishes it
+    part: str = field(repr=False)                        # the random part of the nonce
+    subject_claim: str = "sub"
+
+    @property
+    def hash(self) -> str:
+        """Of everything that is kept, not only the token."""
+        return _hash(self.stored())
+
+    @property
+    def key_print(self) -> str:
+        """The key's fingerprint, made the standard way (RFC 7638), so it can be compared with what the service publishes."""
+        return _hash(_bytes(self._public()))
+
+    def _public(self) -> dict:
+        return {k: self.key[k] for k in PUBLIC[self.key["kty"]]}
+
+    def claims(self) -> dict:
+        """What the token says, once its signature holds. Raises ValueError. Its times aren't compared with today: a proof is kept for years."""
+        import jwt                                       # here, so a ledger without signed-in signatures never loads it
+        try:
+            algorithm = jwt.get_unverified_header(self.token).get("alg")
+            if algorithm not in ALGORITHMS or self.key.get("kty") != ALGORITHMS[algorithm]:
+                raise ValueError("another kind of key")
+            return jwt.decode(self.token, jwt.PyJWK(self.key, algorithm).key, algorithms=[algorithm],
+                              options={"verify_aud": False, "verify_exp": False, "verify_iat": False, "verify_nbf": False})
+        except jwt.PyJWTError:
+            raise ValueError("its signature doesn't hold") from None
+
+    def fields(self) -> dict[str, str]:
+        """What the ledger entry records."""
+        return {"proved_at": moment(json.loads(_text(self.token)).get("auth_time")), "proof": self.hash}
+
+    def stored(self) -> bytes:
+        return _bytes({"token": self.token, "key": self._public(), "part": self.part, "subject_claim": self.subject_claim})
+
+
+def _bytes(value: dict) -> bytes:
+    """One fixed form, and exact: nothing is trimmed or left out, so two different proofs never have the same bytes."""
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+
+
+def _hash(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def _text(token: str) -> bytes:
+    part = token.split(".")[1]
+    return base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))
+
+
+def moment(seconds: object) -> str:
+    """A time as the service gives it, as the ledger writes it. Empty when it is no such time."""
+    if not isinstance(seconds, int) or isinstance(seconds, bool):
+        return ""
+    try:
+        return dt.datetime.fromtimestamp(seconds, dt.timezone.utc).isoformat(timespec="seconds")
+    except (OverflowError, OSError, ValueError):
+        return ""
+
+
+# ---------------------------------------------------------------- one proof and one entry
+
+def problems(project: Project, entry: dict, proof: Proof) -> list[str]:
+    """The first thing that doesn't hold, in words that are safe to show."""
+    try:
+        if proof.hash != entry.get("proof"):
+            return ["it is another proof"]
+        claims = proof.claims()
+        if claims.get("nonce") != nonce(said(entry), proof.part):
+            return ["it was made for something else"]
+        if not claims.get("auth_time") or moment(claims["auth_time"]) != entry.get("proved_at"):
+            return ["it says another time"]
+        if not isinstance(claims.get("iat"), int) or claims["auth_time"] > claims["iat"]:
+            return ["it says that the person signed in after it was made"]
+        if personal(proof.token):
+            return ["it holds a name or an address"]
+        signer = web_identity.find(project, str(claims.get("iss")), str(claims.get(proof.subject_claim)))
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return ["its signature doesn't hold, or it can't be read"]
+    except (web_identity.PeopleError, OSError):
+        return ["the list of people can't be read, so nobody knows whose it is"]
+    except ProofError as e:
+        return [str(e)]
+    if signer is None:
+        return ["the list of people doesn't say whose it is"]
+    return [] if signer == entry.get("signer") else ["it is somebody else's"]
+
+
+def _path(project: Project, proof: str) -> Path:
+    return project.root / FOLDER / f"{proof.removeprefix('sha256:')}.json"
+
+
+def save(project: Project, proof: Proof) -> None:
+    if personal(proof.token):                            # asked before a file is opened: not even a temporary one ever holds a name
+        raise ProofError("the proof holds a name or an address, so it isn't kept")
+    path, data = _path(project, proof.hash), proof.stored()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    write_through(tmp, data)
+    tmp.replace(path)
+    if path.read_bytes() != data:
+        raise ProofError("the proof didn't read back correctly")
+
+
+def _read(path: Path) -> Proof:
+    kept = json.loads(path.read_bytes())
+    if not isinstance(kept, dict) or set(kept) != KEPT or not isinstance(kept["key"], dict) or not all(isinstance(kept[k], str) for k in KEPT - {"key"}):
+        raise ValueError("not a proof")
+    return Proof(kept["token"], kept["key"], kept["part"], kept["subject_claim"])
+
+
+def why_not(project: Project, entry: dict) -> str:
+    """Why this entry's proof doesn't stand behind it, or nothing. An entry signed with git has none, and needs none."""
+    if entry.get("identity") != ledger.SIGN_IN:
+        return ""
+    path = _path(project, str(entry.get("proof"))) if ledger.PROOF.fullmatch(str(entry.get("proof"))) else None
+    if path is None or not path.exists():
+        return MISSING
+    try:
+        found = problems(project, entry, _read(path)) if _hash(path.read_bytes()) == entry["proof"] else ["the file was changed"]
+    except (OSError, ValueError, TypeError):
+        found = ["the file can't be read"]
+    return f"{WRONG}: {found[0]}" if found else ""
+
+
+def last(project: Project, signer: str) -> str:
+    """The latest proved_at of this signer, or nothing."""
+    return max((e.get("proved_at") or "" for e in ledger.entries(ledger_store(project)) if e.get("signer") == signer), default="")
+
+
+# ---------------------------------------------------------------- the whole ledger
+
+@dataclass
+class ProofReport:
+    checked: int = 0                                     # entries whose proof holds
+    missing: list[str] = field(default_factory=list)     # "line 5, the entry's item"
+    wrong: list[str] = field(default_factory=list)       # the same, and why
+    elsewhere: int = 0                                   # not checked: missing where proofs never are, a copy from git
+    keys: dict[tuple[str, str], int] = field(default_factory=dict)       # (service, the key's fingerprint) -> how many of the proofs that hold
+    unused: int = 0                                      # saved proofs that no entry names: a signature that was stopped halfway. Harmless
+
+    @property
+    def ok(self) -> bool:
+        return not self.missing and not self.wrong
+
+    @property
+    def needed(self) -> int:
+        return self.checked + len(self.missing) + len(self.wrong) + self.elsewhere
+
+
+def verify(project: Project) -> ProofReport:
+    report, used, sign_ins = ProofReport(), set(), {}
+    for line in ledger_store(project).read_lines():
+        if line.entry is None or line.entry.get("identity") != ledger.SIGN_IN:
+            continue
+        used.add(str(line.entry.get("proof")).removeprefix("sha256:"))
+        why, where = why_not(project, line.entry), f"line {line.number}, {line.entry.get('item')}"
+        if not why:
+            proof = _read(_path(project, line.entry["proof"]))
+            claims = json.loads(_text(proof.token))
+            # One key can be written in more than one way, so the ledger's own rule (no proof twice) isn't enough
+            first, one = sign_ins.setdefault((claims["iss"], claims["nonce"]), (line.number, proof.hash))
+            if one != proof.hash:
+                report.wrong.append(f"{where}: the sign-in of line {first} again")
+                continue
+            report.checked += 1
+            key = (claims["iss"], proof.key_print)
+            report.keys[key] = report.keys.get(key, 0) + 1
+        elif why == MISSING:
+            report.missing.append(where)
+        else:
+            report.wrong.append(f"{where}: {why.removeprefix(WRONG + ': ')}")
+    folder = project.root / FOLDER
+    report.unused = sum(1 for p in folder.glob("*.json") if p.stem not in used) if folder.is_dir() else 0
+    return report

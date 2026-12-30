@@ -27,9 +27,9 @@ from tests.web_server import Served, service, serving
 import guard  # noqa: E402  (scripts/web_app)
 import sign_in  # noqa: E402
 from oidc_client import Client, NotReachable, Refused  # noqa: E402
-from session import NO_ACCESS, NOT_YET  # noqa: E402
+from session import CANT_SIGN, NO_ACCESS, NO_TIME  # noqa: E402
 
-from countersign_core import identity, lineage_screens, practice, runtime, web_identity
+from countersign_core import identity, lineage_screens, practice, proofs, runtime, web_identity
 from countersign_core.project import Project
 
 BACK_TO = "http://127.0.0.1:1/auth/callback"
@@ -541,8 +541,8 @@ class Trips(People):
         self.assertNotIn("made-up-1", " ".join(self.said))
 
 
-class Requests(People):
-    """The same over the service's own addresses, with the browser's part played by hand."""
+class Asks(People):
+    """The service's own addresses, with the browser's part played by hand. The tests of proofs use it too."""
 
     def setUp(self):
         super().setUp()
@@ -569,12 +569,14 @@ class Requests(People):
         status, _, body = self.app.ask(path, headers={"Cookie": cookie} if cookie else {})
         return status, json.loads(body)
 
+
+class Requests(Asks):
     def test_signed_out_there_is_nothing_but_the_pages(self):
         for path in ("/api/lineage/models", "/api/lineage/map", "/api/lineage/decisions", "/api/lineage/tables?model=x", "/api/lineage/tables/x", "/api/nothing"):
             with self.subTest(path):
                 self.assertEqual(self.get(path), (401, {"problem": "Sign in first"}))
         status, said = self.get("/api/session")
-        self.assertEqual((status, said["sign_in"]), (200, {"state": "out", "name": "", "roles": [], "off": NOT_YET}))
+        self.assertEqual((status, said["sign_in"]), (200, {"state": "out", "name": "", "roles": [], "off": ""}))
         self.assertEqual(said["signer"], {"name": "", "role": "", "problem": "nobody is signed in"})
         self.assertEqual(self.app.ask("/")[0], 200)
 
@@ -601,7 +603,7 @@ class Requests(People):
             self.assertEqual(identity.identity_source(self.project).name, identity.WEB_SOURCE)
 
     def test_who_can_t_sign_is_told_why(self):
-        for who, words in (("viewer", "Viewer is a role that can't sign"), ("admin", "Admin is a role that can't sign"), ("both", "several roles that sign")):
+        for who, words in (("viewer", "Viewer is a role that can't sign"), ("admin", "Admin is a role that can't sign")):
             with self.subTest(who):
                 said = self.get("/api/session", self.enter(who)[0])[1]
                 self.assertIn(words, said["signer"]["problem"])
@@ -675,6 +677,7 @@ class Requests(People):
                  ("GET", "/api/lineage/tables/{which}/sources"): "/api/lineage/tables/TABLE/sources?place=x",
                  ("GET", "/api/lineage/tables/{which}/again"): "/api/lineage/tables/TABLE/again?decision=x", ("GET", "/api/lineage/map"): "/api/lineage/map",
                  ("GET", "/api/lineage/decisions"): "/api/lineage/decisions", ("POST", "/api/lineage/reviews"): "/api/lineage/reviews",
+                 ("POST", "/api/lineage/prove"): "/api/lineage/prove", ("GET", "/api/lineage/waiting"): "/api/lineage/waiting?which=x",
                  ("POST", "/api/lineage/reviews/look"): "/api/lineage/reviews/look", ("POST", "/api/lineage/sign"): "/api/lineage/sign",
                  ("POST", "/api/lineage/withdraw"): "/api/lineage/withdraw", ("GET", "/{path:path}"): "/"}
     OPEN = {"/auth/callback", "/auth/back.js", "/auth/out", "/"}         # the page itself, the way back to it, and signing out
@@ -710,8 +713,6 @@ class Requests(People):
                 with self.subTest(who, path=path):
                     if path in self.OPEN:
                         self.assertEqual(status, 200)
-                    elif path in guard.POSTS:
-                        self.assertEqual((status, json.loads(body)), (403, {"problem": NOT_YET}))    # refused even before anybody looks who it is
                     elif "/auth/out" not in path and status != 401:                                  # asked after signing out: nobody any more
                         own = {"name": PEOPLE[who].name} if path == "/api/session" else {}               # their own name, on the page itself only
                         self.assertEqual((status, json.loads(body)), (403, {**NO_ACCESS, **own}))
@@ -744,20 +745,26 @@ class Requests(People):
             cookie = self.enter(who)[0]
             self.assertEqual(self.get("/api/session", cookie)[1]["sign_in"]["roles"], [role])
             self.assertEqual(self.get("/api/lineage/models", cookie)[0], 200)
-            self.assertEqual({self.app.ask(p, "POST", self.own(Cookie=cookie), body="{}")[0] for p in guard.POSTS}, {403})
-
-    def test_nothing_can_be_signed_whatever_the_browser_sends(self):
-        ledger = (self.project.root / "governance/signoffs.jsonl").read_bytes()
-        for cookie in ("", *(self.enter(who)[0] for who in PEOPLE)):
+            body = json.dumps({"token": "x", "checked": True, "name": "x", "table": "x", "kind": "withdraw"})
             for path in guard.POSTS:
-                for body in ("{}", json.dumps({"token": "x", "checked": True, "name": "x"}), json.dumps({"table": "x", "kind": "withdraw"})):
-                    status, _, answer = self.app.ask(path, "POST", self.own(Cookie=cookie), body=body)
-                    self.assertEqual((status, json.loads(answer)), (403, {"problem": NOT_YET}), path)
+                sent = body if path.endswith(("sign", "withdraw", "prove")) else json.dumps({"token": "x"}) if path.endswith("look") else body
+                self.assertEqual(self.app.ask(path, "POST", self.own(Cookie=cookie), body=sent)[0], 403, path)
+
+    def test_without_a_role_that_signs_nothing_works_whatever_the_browser_sends(self):
+        ledger = (self.project.root / "governance/signoffs.jsonl").read_bytes()
+        for who in ("", "viewer", "admin", "mixed", "visitor", "stranger"):
+            cookie = self.enter(who)[0] if who else ""
+            for path in guard.POSTS:
+                for body in ({"token": "x", "checked": True, "name": "x"}, {"table": "x", "kind": "withdraw"}, {"token": "x"}):
+                    status, _, _ = self.app.ask(path, "POST", self.own(Cookie=cookie), body=json.dumps(body))
+                    self.assertIn(status, (401,) if not who else (400, 403), path)
         self.assertEqual((self.project.root / "governance/signoffs.jsonl").read_bytes(), ledger)
+        self.assertFalse([path for _, path, _, _ in self.there.asked if "max_age" in path])
 
     def test_nothing_can_be_signed_past_the_guard_either(self):
         with web_identity.during(web_identity.Person(self.there.issuer, "made-up-1", "Contoso Owner", ("Business Owner",), "contoso-owner")):
-            for call in (lambda: self.app.session.sign("x", True, "x"), lambda: self.app.session.withdraw("x", True, "x"), lambda: self.app.session.look("x")):
+            for call in (lambda: self.app.session.sign("x", True, "x"), lambda: self.app.session.withdraw("x", True, "x"), lambda: self.app.session.look("x"),
+                         lambda: self.app.session.prove("x", True, "x", "")):            # no session number: this isn't a request that came with one
                 with self.assertRaises(service.OnlyRead):
                     call()
             acting = identity.acting(self.project)
@@ -766,8 +773,14 @@ class Requests(People):
                 acting.entry_fields()
 
     def test_every_button_says_why(self):
-        for who in ("owner", "viewer"):
+        """For somebody who can't sign, and for somebody whose sign-in the service gave no time for."""
+        for who in ("viewer", "owner"):
+            if who == "owner":
+                self.there.claims = lambda c: {k: v for k, v in c.items() if k != "auth_time"}
             cookie = self.enter(who)[0]
+            words = CANT_SIGN if who == "viewer" else NO_TIME
+            self.assertEqual(self.app.ask(guard.PROVE, "POST", self.own(Cookie=cookie), body=json.dumps({"token": "x", "checked": True, "name": "x"}))[2].decode(),
+                             json.dumps({"problem": words}, ensure_ascii=False, separators=(",", ":")))
             models = self.get("/api/lineage/models", cookie)[1]["items"]
             seen = 0
             for m in models:
@@ -775,13 +788,14 @@ class Requests(People):
                     page = self.get(f"/api/lineage/tables/{row['id']}", cookie)[1]
                     self.assertIsNone(page["form"])
                     for a in page["actions"]:
-                        self.assertEqual((a["why_not"][-1], a["ready"]), (NOT_YET, False))
+                        self.assertFalse(a["ready"])
+                        self.assertTrue(who == "viewer" or a["why_not"][-1] == NO_TIME or a["why_not"][0].startswith("Not available"), a)
                         seen += 1
             for g in self.get("/api/lineage/decisions", cookie)[1]["groups"]:
                 for d in g["items"]:
                     for why in (d["withdraw"], d["again"]):
                         if why is not None:
-                            self.assertEqual(why[-1], NOT_YET)
+                            self.assertTrue(who == "viewer" or why, d)
                             seen += 1
                     self.assertFalse(d["here"])
             self.assertGreater(seen, 20)
@@ -847,12 +861,13 @@ class NeverCommitted(unittest.TestCase):
         shutil.copy2(ROOT / ".githooks/pre-commit", folder / "hooks/pre-commit")
         os.chmod(folder / "hooks/pre-commit", 0o755)
         git("config", "core.hooksPath", "hooks")
-        for path, code in (("a.txt", 0), (web_identity.PEOPLE, 1)):
+        for path, code in (("a.txt", 0), (web_identity.PEOPLE, 1), (f"{proofs.FOLDER}/{'a' * 64}.json", 1)):
             (folder / path).parent.mkdir(parents=True, exist_ok=True)
             (folder / path).write_text("made up", encoding="utf-8")
             git("add", "-f", path)
             done = git("hook", "run", "pre-commit")
             self.assertEqual(done.returncode, code, done.stderr)
+            git("rm", "-q", "--cached", path)                             # so the next one is refused for itself
         self.assertIn("who signed in", done.stdout + done.stderr)
 
 

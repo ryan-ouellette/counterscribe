@@ -7,7 +7,7 @@ run_web.ps1 builds the pages first and then starts this. It listens on 127.0.0.1
 browser's cache and loads nothing from the internet. It never starts on pages that don't match their source (scripts/build_web.py).
 
 With --people as well, made-up people sign in to the practice copy through Keycloak, which this starts in Docker and removes at the end
-(countersign_core/practice_people.py). Nothing can be signed there yet.
+(countersign_core/practice_people.py). Each signature then needs a new sign-in for that very decision (POST /api/lineage/prove, which writes nothing).
 
 Two calls write: POST /api/lineage/sign, which signs one decision, and POST /api/lineage/withdraw, which takes one back, and only in a practice copy
 that this same process made. guard.py refuses them anywhere else before anything here sees them, and session.py asks again.
@@ -40,9 +40,9 @@ from countersign_core.product import NAME as PRODUCT  # noqa: E402
 from countersign_core.project import DEFAULT_ROOT, Project  # noqa: E402
 from countersign_core.settings import MissingSettings, SettingsError, UnreadableSettings, load_setting, load_settings  # noqa: E402
 from countersign_core.practice_people import NotStarted, PracticePeople  # noqa: E402
-from guard import BACK, HOST, PORT, SIGN, SIGN_IN, SIGN_OUT, WITHDRAW, Guard  # noqa: E402
+from guard import BACK, HOST, PORT, PROVE, SIGN, SIGN_IN, SIGN_OUT, WITHDRAW, Guard  # noqa: E402
 from oidc_client import Client, NotReachable, Provider, port_taken  # noqa: E402
-from session import NOT_YET, CantRead, Form, OnlyRead, Reading, Session  # noqa: E402
+from session import CantRead, Form, OnlyRead, Reading, Session  # noqa: E402
 from sign_in import SESSION, TRIP, TRIP_MINUTES, UNREACHABLE, SignIn, cookie  # noqa: E402
 
 KINDS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
@@ -106,16 +106,20 @@ def make_app(session: Session, pages: dict[str, bytes], port: int = PORT) -> Gua
     @app.post(SIGN_IN)
     def go(request: Request, back: str = Body("", max_length=200, embed=True)):
         address, trip = people().start(back, cookie(request.scope["headers"], SESSION))
-        answer = JSONResponse({"to": address})
+        return with_trip(JSONResponse({"to": address}), trip)
+
+    def with_trip(answer: Response, trip: str) -> Response:
         answer.set_cookie(TRIP, trip, max_age=TRIP_MINUTES * 60, path=BACK, httponly=True, samesite="lax")
         return answer
 
     @app.get(BACK)
     def come_back(request: Request):
         """Not a redirect: that would still count as coming from the other site. This page is our own, and its one script opens the next."""
-        found = people().come_back(request.query_params.multi_items(), cookie(request.scope["headers"], TRIP))
+        trip = cookie(request.scope["headers"], TRIP)
+        found = people().come_back(request.query_params.multi_items(), trip)
         answer = Response(RETURN_PAGE.replace("PLACE", html.escape(found.to, quote=True)), media_type=KINDS[".html"])
-        answer.delete_cookie(TRIP, path=BACK, httponly=True, samesite="lax")
+        if not people().still_away(trip):
+            answer.delete_cookie(TRIP, path=BACK, httponly=True, samesite="lax")
         if found.sid:
             answer.set_cookie(SESSION, found.sid, path="/", httponly=True, samesite="strict")
         return answer
@@ -171,17 +175,27 @@ def make_app(session: Session, pages: dict[str, bytes], port: int = PORT) -> Gua
         now = session.reading(again)
         return {**about_reading(now), **session.decisions(now)}
 
-    # ---- signing and withdrawing. A form checked writes nothing; only the last two calls do
+    # ---- signing and withdrawing. A form checked writes nothing, and neither does going to prove who you are; only the last two calls do
 
     @app.post("/api/lineage/reviews")
     def review(table: str = Body(max_length=40), kind: str = Body(max_length=40), place: str = Body("", max_length=40),
                sources: list[str] = Body([], max_length=50), words: str = Body("", max_length=2000), source_kind: str = Body("", max_length=200),
-               team: str = Body("", max_length=200), until: str = Body("", max_length=40), decision: str = Body("", max_length=40)):
-        return session.review(Form(table, kind, place, tuple(sources), words, source_kind, team, until, decision))
+               team: str = Body("", max_length=200), until: str = Body("", max_length=40), decision: str = Body("", max_length=40),
+               role: str = Body("", max_length=40)):
+        return session.review(Form(table, kind, place, tuple(sources), words, source_kind, team, until, decision, role))
 
     @app.post("/api/lineage/reviews/look")
     def look(token: str = Body(max_length=100, embed=True)):
         return session.look(token)
+
+    @app.post(PROVE)
+    def prove(token: str = Body(max_length=100), checked: bool = Body(strict=True), name: str = Body(max_length=400), opened: str = Body("", max_length=100)):
+        found, trip = session.prove(token, checked, name, opened)
+        return with_trip(JSONResponse(found), trip) if trip else found
+
+    @app.get("/api/lineage/waiting")
+    def waiting(which: str = Query(max_length=40)):
+        return session.waiting(which)
 
     @app.post(SIGN)
     def sign(token: str = Body(max_length=100), checked: bool = Body(strict=True), name: str = Body(max_length=400)):
@@ -200,9 +214,7 @@ def make_app(session: Session, pages: dict[str, bytes], port: int = PORT) -> Gua
 
     session.open = frozenset({"/", *(f"/{name}" for name in pages), BACK, RETURN_SCRIPT, SIGN_OUT})
     session.signed_out = frozenset({"/api/session", SIGN_IN})
-    if session.sign_in is None:
-        return Guard(app, port, lambda: not session.only_read())
-    return Guard(app, port, lambda: not session.only_read(), session.during, NOT_YET)
+    return Guard(app, port, session.signs_here, session.during if session.sign_in else None)
 
 
 class CantServe(RuntimeError):
@@ -224,7 +236,8 @@ def why_not_real(project: Project) -> str:
 
 def signing_in(project: Project, secret: str) -> SignIn:
     found = load_settings(project).get("sign_in")
-    provider = Provider(found["issuer"], found["client_id"], secret, found["subject_claim"], found["roles_claim"], found["fresh"]["clock_difference_seconds"])
+    provider = Provider(found["issuer"], found["client_id"], secret, found["subject_claim"], found["roles_claim"], found["fresh"]["clock_difference_seconds"],
+                        found["fresh"]["ask"], found["fresh"]["context"])
     return SignIn(project, Client(provider), found, f"http://{HOST}:{PORT}", lambda said: print(said, flush=True))
 
 
@@ -241,7 +254,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--practice", action="store_true", help="serve a throwaway copy with made-up data instead of this project")
     parser.add_argument("--with-examples", action="store_true", help="with --practice: start with four made-up decisions already signed")
-    parser.add_argument("--people", action="store_true", help="with --practice: made-up people sign in, through Keycloak in Docker. Nothing can be signed yet")
+    parser.add_argument("--people", action="store_true", help="with --practice: made-up people sign in, through Keycloak in Docker, and sign in again for each signature")
     args = parser.parse_args(argv)
     if args.with_examples and not args.practice:
         parser.error("--with-examples goes with --practice")
@@ -275,6 +288,7 @@ def main(argv: list[str] | None = None) -> int:
                 print("Starting Keycloak. This takes up to two minutes.", flush=True)
                 with people.running(sign_in.client.reachable):
                     print(people.said(), flush=True)
+                    print(f"To check this copy's ledger and its proofs, in a second window:\n  .\\.venv\\Scripts\\python.exe scripts\\sign.py verify --in \"{copy.project.root}\"", flush=True)
                     serve(copy.project, pages, practice.BANNER, sign_in)
     except practice.PracticeError as e:
         print(f"No practice copy: {e}")

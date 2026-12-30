@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { asProblem, ask, isStopped, useNewest, type Place, type Places, type TablePage } from './api'
 import type { Deciding } from './deciding'
 import { Blocked, day, plural, upper } from './parts'
-import { AfterForm, fieldOf, Step, Wrong } from './Steps'
+import { Above, AfterForm, fieldOf, Roles, Step, Told, Wrong } from './Steps'
 
 // Making a decision about a table: the buttons, and the form of each kind. The steps after a form are in Steps.tsx.
 
@@ -14,7 +14,7 @@ export function Decide({ t, on, nobody }: { t: TablePage; on: Deciding; nobody: 
   const ready = t.actions.filter((a) => a.ready)
   return (
     <>
-      {on.failed && <p role="alert" className="notice">{on.failed}</p>}
+      {on.failed && <Told calm={on.calm}>{on.failed}</Told>}
       {(!action || step.is === 'form') && ready.length > 0 && (
         <p className="buttons">
           {ready.map((a) => (
@@ -44,16 +44,16 @@ const HINTS: Record<string, string> = {
 function Form({ t, on, step, cancel }: { t: TablePage; on: Deciding; step: Extract<Deciding['step'], { is: 'form' }>; cancel: () => void }) {
   const id = useId()
   const { draft, write, busy, old } = on
-  const { problems, said } = step
+  const { problems, said, calm } = step
   const action = on.action!
-  const labels = LABELS[action.kind]!
+  const labels: Record<string, string> = { ...LABELS[action.kind], role: 'Sign as' }
 
   const { field, beside } = fieldOf(id, problems)
   const place = action.places.find((p) => p.id === draft.place)
 
   return (
     <Step on={on} title={on.title}>
-      {said && <p role="alert" className="notice">{said}</p>}
+      <Above said={said} calm={calm} />
       {old && <p>These are the answers signed on {old.signed_on}.{old.remarks.map((r) => ` ${upper(r)}.`)}</p>}
       <Wrong on={on} id={id} problems={problems} labels={labels} old={step.old} />
       <form className="fields" noValidate onSubmit={(e) => { e.preventDefault(); on.check() }}>
@@ -109,6 +109,7 @@ function Form({ t, on, step, cancel }: { t: TablePage; on: Deciding; step: Extra
             <input {...field('until')} type="date" min={t.form!.first_day} max={t.form!.last_day} value={draft.until} onChange={(e) => write({ until: e.target.value })} />
           </div>
         )}
+        <Roles id={id} roles={action.roles} picked={draft.role} pick={(role) => write({ role })} problems={problems} label={labels.role!} />
         <p className="buttons">
           <button type="submit" className="main" aria-disabled={busy}>{busy ? 'Checking…' : 'Continue'}</button>
           <button type="button" className="other" onClick={() => busy || cancel()}>Cancel</button>

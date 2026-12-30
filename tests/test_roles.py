@@ -84,8 +84,8 @@ class LedgerFormat(unittest.TestCase):
                       problems[0])
 
     def test_an_unknown_schema_number_fails(self):
-        problems = self.problems([entry("metric:a", schema=4, signer_role="Business Owner")])
-        self.assertEqual(problems, ["line 1: unknown schema 4 (known: 1, 2, 3)"])
+        problems = self.problems([entry("metric:a", schema=5, signer_role="Business Owner")])
+        self.assertEqual(problems, ["line 1: unknown schema 5 (known: 1, 2, 3, 4)"])
 
     def test_an_unknown_recorded_role_fails(self):
         problems = self.problems([entry("metric:a", schema=2, signer_role="Data Steward")])

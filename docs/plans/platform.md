@@ -1,6 +1,6 @@
 # Real sign-in, and a database for the ledger (N-001, N-002, N-004, N-006, N-007)
 
-Status: **approved on 2026-12-29 with the owner's seven changes, which are worked in below. Commit 1 is built,** with one more change of the owner's: no access without a role, and three kinds of role (sections 2.4 and 4.1). The answers are in section 13.
+Status: **approved on 2026-12-29 with the owner's seven changes, which are worked in below. Commits 1 and 2 are built,** commit 1 with one more change of the owner's: no access without a role, and three kinds of role (sections 2.4 and 4.1). The answers are in section 13.
 
 **In short:** a person signs in through the organization's own sign-in service, and proves who they are again for each signature. The ledger can live in PostgreSQL,
 where several people sign at once and the database itself refuses edits. Seven commits. The first shows a sign-in screen, the second a signature that needs a fresh
@@ -76,6 +76,7 @@ sign_in:                           # new, used when web_identity is sso
 | The provider's signature, issuer, audience and expiry | A forged token, or one for another app |
 | The nonce is the one made for this decision, unused | A proof made for one decision used for another, or used twice |
 | `auth_time` is there, and is after we sent you away (within the clock difference) | A provider that quietly used an old sign-in, or a browser that removed our request for a new one |
+| `auth_time` isn't later than `iat`, when the token was made. No clock difference is allowed: both times come from the provider's own clock | A token whose times can't be true |
 | `auth_time` is later than **every sign-in we already know of for you**: the one that opened this session, one in another window, and your last proof. No clock difference is allowed here, because all these times come from the provider's own clock | One sign-in used for two signatures, or the sign-in that opened the session used as a proof |
 | The token holds no name, email or username (below) | Personal details kept for as long as the ledger |
 | The same person as this session | Someone else finishing your signature |
@@ -89,9 +90,12 @@ sign_in:                           # new, used when web_identity is sso
 **The first sign-in is never a proof.** Without the "every sign-in we know of" row, someone who signs in and signs a decision within 30 seconds could pass with that same sign-in, because of the clock difference. Commit 2 tests exactly that, and the same with a second window. What is left: a
 sign-in to *another* app in the last 30 seconds, which we can't know of, could pass if the provider also ignored our request for a new one. A smaller `clock_difference_seconds` narrows that.
 
-**The proof is kept.** The ID token and the provider's public key are saved beside the ledger, and the entry holds the token's hash. The nonce covers what was signed, so anyone can check later that the
-**provider** vouched for this person, for this decision. Someone who takes over our server or database can't make that up. For a proof we ask for
-the `openid` scope only.
+**The proof is kept.** The ID token and the provider's public key are saved beside the ledger, and the entry holds the hash of all that is saved: the token, the key, the random part and the subject claim. So none
+of them can be changed later without a trace. The nonce covers what was signed, so anyone can check later that the holder of **that key** vouched for this person, for this decision. For a proof we ask for the `openid` scope only.
+
+**What `verify` can't know: whether the key is really the provider's.** It checks a token against the key saved beside it. Someone who can write our files could add a new entry, with a token and a key they made themselves, and it would hold. So `verify` lists each
+service and key it met, with the number of proofs and a short fingerprint of the key, and says that this last point is "not checked". Two later steps close most of that gap: the anchor also holds the keys' fingerprints (commit 5), and `check_sign_in.py` compares them with the keys the service publishes (commit 7). A service that
+has changed its keys since no longer publishes the old ones, so the earlier anchors matter there.
 
 **A saved proof never holds a name or an email.** Asking for little isn't enough, because a sign-in service can be set up to add them anyway. So before anything is saved, the server looks at every claim, nested ones included:
 
@@ -174,7 +178,7 @@ The format is chosen inside the write lock, from the ledger as it is at that mom
 | `identity` | `git_signers` | `sso` |
 | `git_name`, `git_email` | As today | **Not allowed** |
 | `proved_at` | Not allowed | When the person signed in, as the provider said it |
-| `proof` | Not allowed | The hash of the saved ID token |
+| `proof` | Not allowed | The hash of the whole saved proof (2.2) |
 | Everything else | As schema 3 | As schema 3 |
 
 So anyone can see how strong each signature is. A bulk sign-off's shared fields gain the new ones. Verifying a signed-in entry checks its saved proof as well; a missing proof is never "passed" (section 3.4 says what it is here and in CI).
@@ -315,7 +319,7 @@ So a crash can never leave a signature without its proof or its audit line. If s
 
 **The anchor.** The chain can't protect its newest entry, and someone with full database rights could rebuild all of it. So the newest hash must also be kept somewhere else.
 
-**Now, the simplest honest version:** a command writes one line to `governance/ledger_anchors.jsonl`: the number of entries, the newest hash and the date. You commit and push it. It holds no name and no item. `verify` then checks that the database still has that
+**Now, the simplest honest version:** a command writes one line to `governance/ledger_anchors.jsonl`: the number of entries, the newest hash, the fingerprints of the sign-in services' keys that the proofs were made with, and the date. You commit and push it. It holds no name and no item. `verify` then checks that the database still has that
 hash at that number.
 
 | It proves | It doesn't prove |
@@ -613,9 +617,9 @@ Checked on 2026-12-29 on PyPI, GitHub, Docker Hub and quay.io.
 | **2. Prove it at each signature** | The proof and its order of saving, schema 4, roles from the token, several roles. A Viewer or Admin can't sign or get a proof, whatever the browser sends. The practice ledger is still a file | **Sign with a fresh sign-in.** The table shows the result. Go back, or cancel the sign-in: nothing is signed |
 | **3. The database** | PostgreSQL store, definitions and proofs, permissions, comparing by decision, CI's database | **Two windows, two people, one table:** one signs, the other reads "Someone signed this decision in the meantime". Then two tables: both sign |
 | **4. Who sees what** | `access.py`, groups for teams, hidden models. Which models each person sees | The Analyst sees Stores only. The map shows "something you don't have access to" |
-| **5. Trail, backup, anchor** | The audit trail, which only an Admin reads, backup with the proofs, tested restore, anchor | Sign, back up, restore, compare. Change a line in a practice database as its owner: `verify` says which |
+| **5. Trail, backup, anchor** | The audit trail, which only an Admin reads, backup with the proofs, tested restore, anchor, which also holds the fingerprints of the keys | Sign, back up, restore, compare. Change a line in a practice database as its owner: `verify` says which |
 | **6. Your 114, on a copy** | Move, compare, export, go back | One command: the same 114 entries, the same hash, the same file. **Your ledger isn't touched** |
-| **7. The real project** | An outside provider, the check command, your signer ID, CLAUDE.md, the finished threat model | **You sign one real decision on a screen.** Only if 6.2 holds. FEC has no gap today, so it would need something to decide (question 6) |
+| **7. The real project** | An outside provider, the check command (`check_sign_in.py`, which also compares the saved keys' fingerprints with the keys the service publishes), your signer ID, CLAUDE.md, the finished threat model | **You sign one real decision on a screen.** Only if 6.2 holds. FEC has no gap today, so it would need something to decide (question 6) |
 
 **Safety checks and tests** (checks are exact today; the rest is my estimate, and reports will give the runner's number):
 

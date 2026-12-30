@@ -11,14 +11,25 @@ export const DECISIONS = '#/decisions'
 
 // The way back from the sign-in page, when nobody was signed in: why, and then the place that was wanted
 const NOT_IN = /^#\/sign-in\/(cancelled|unreachable|refused|again)(\/.*)$/
+// The way back from proving who you are for one decision: the ID of what waits, and then the page it started from
+const PROVING = /^#\/back\/([0-9a-f]{16})(\/.*)$/
 /** Why the last visit to the sign-in page signed nobody in, when the address says so. */
 export const whyNot = () => NOT_IN.exec(window.location.hash)?.[1] as Why | undefined
 /** The screen to go to once somebody is signed in. */
-export const wantedPlace = () => { const place = NOT_IN.exec(window.location.hash)?.[2]; return place ? `#${place}` : window.location.hash || COVERAGE }
+export const wantedPlace = () => { const place = NOT_IN.exec(window.location.hash)?.[2] ?? PROVING.exec(window.location.hash)?.[2]; return place ? `#${place}` : window.location.hash || COVERAGE }
 /** Just before the browser goes to the sign-in page: whoever comes back with the Back button didn't sign in. */
 export const leaving = () => window.history.replaceState(null, '', `#/sign-in/cancelled${wantedPlace().slice(1)}`)
 /** Somebody is signed in: the address says only where they are. */
 export const arrived = () => { if (whyNot()) window.history.replaceState(null, '', wantedPlace()) }
+
+/** Just before the browser goes to prove who somebody is: Back and the way back both find the same address. */
+export const leavingToProve = (which: string) => window.history.replaceState(null, '', `#/back/${which}${wantedPlace().slice(1)}`)
+/** The ID of what waited for a proof, when the address says so. It is given once, and the address then says only where they are. */
+export function takeProving(): string {
+  const which = PROVING.exec(window.location.hash)?.[1] ?? ''
+  if (which) window.history.replaceState(null, '', wantedPlace())
+  return which
+}
 
 function read(): Place {
   const [, screen, id = ''] = wantedPlace().split('/')

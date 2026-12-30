@@ -16,7 +16,7 @@ from tests.test_practice import not_a_test_run
 from tests.test_web_screens import LAPTOP, NARROW, ZOOMED, Browser, open_browser
 from tests.web_server import serving
 
-from session import NOT_YET  # noqa: E402  (scripts/web_app)
+from session import NO_TIME  # noqa: E402  (scripts/web_app)
 from sign_in import SESSION, TRIP  # noqa: E402
 
 from countersign_core import practice
@@ -73,7 +73,7 @@ class SignInScreens(SignInBrowser):
         self.choose(page, "Contoso Owner")
         expect(page.locator(".signer")).to_contain_text("Signing as: Contoso Owner, Business Owner")
         expect(page.get_by_role("table")).to_be_visible()
-        expect(page.get_by_text(NOT_YET)).to_have_count(1)
+        expect(page.locator(".reads-only")).to_have_count(0)                # they can sign, so nothing says they can't
         self.accessible(page)
         page.get_by_role("button", name="Sign out").click()
         page.get_by_role("link", name="Log out").click()                 # the service asks first, because no token is in the address
@@ -121,15 +121,17 @@ class SignInScreens(SignInBrowser):
         for value in (*self.there.tokens, "made-up-code", "state=", SECRET):
             self.assertNotIn(value, text)
 
-    def test_every_button_on_a_table_s_page_is_off_and_says_why(self):
+    def test_without_a_time_in_the_first_sign_in_every_button_is_off_and_says_why(self):
         for size in (LAPTOP, NARROW):
-            page = self.signed_in(size=size, where=self.a_table())
+            with mock.patch.object(self.there, "claims", lambda c: {k: v for k, v in c.items() if k != "auth_time"}):
+                page = self.signed_in(size=size, where=self.a_table())
+            expect(page.locator(".reads-only")).to_have_text(NO_TIME)
             decide = page.locator("section.card", has=page.get_by_role("heading", name="Decide", exact=True))
             decide.wait_for()
             buttons = page.locator("main button[aria-disabled=true]")
             self.assertGreaterEqual(buttons.count(), 4)
             for b in buttons.all():
-                expect(b).to_have_accessible_description(re.compile(re.escape(NOT_YET)))
+                expect(b).to_have_accessible_description(re.compile(re.escape(NO_TIME) + "|Not available"))
             self.assertEqual(page.locator("main button:not([aria-disabled=true])", has_text="ign").count(), 0)
             self.accessible(page)
             self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth"), size["width"])

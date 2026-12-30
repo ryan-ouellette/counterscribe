@@ -13,8 +13,9 @@ and findings never do (decision N11).
     store.location()                  # "governance/signoffs.jsonl", for messages and report.json
     store.read_lines()                # every stored line, oldest first, raw text kept (the chain hashes it)
     store.head()                      # hash of the newest line, or GENESIS: what an outside anchor records
-    store.append(raws, expected_head) # finished lines from ledger.append; refuses unless the head is still
-                                      # expected_head, and re-checks the chain and entry rules first
+    store.append(raws, expected_head) # finished lines from ledger.append, or what makes them from the ledger as it is once no other
+                                      # program can write; refuses unless the head is still expected_head, and re-checks the chain
+                                      # and entry rules first
 
 jsonl (governance/signoffs.jsonl, committed to git) is the only store. Git history is its anchor:
 append_only_problems() checks that every committed version, and the working file, only added lines.
@@ -30,6 +31,7 @@ import contextlib
 import os
 import subprocess
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
@@ -88,6 +90,9 @@ def _only_writer(handle):
         give_back()
 
 
+Lines = list[str] | Callable[[list[Line]], list[str]]
+
+
 class LedgerStore(Protocol):
     name: str
 
@@ -97,7 +102,7 @@ class LedgerStore(Protocol):
 
     def head(self) -> str: ...
 
-    def append(self, raws: list[str], expected_head: str) -> None: ...
+    def append(self, raws: Lines, expected_head: str) -> None: ...
 
 
 class JsonlLedgerStore:
@@ -127,20 +132,23 @@ class JsonlLedgerStore:
     def head(self) -> str:
         return ledger.head_of(self.read_lines())
 
-    def append(self, raws: list[str], expected_head: str) -> None:
+    def append(self, raws: Lines, expected_head: str) -> None:
         """Add finished lines at the end of the file. Refuses, writing nothing, unless the head is still
         expected_head, every new line is one JSON object on one line, and the whole ledger with the new lines
         passes the chain and entry rules. All of that is checked again while no other program can write. Opens
         the file only in append mode and writes raw bytes, so the existing bytes are never rewritten and Windows
-        never turns LF into CRLF."""
-        if not raws:
-            return
-        for i, raw in enumerate(raws, start=1):
-            if not isinstance(raw, str) or "\n" in raw or "\r" in raw:
-                raise ledger.LedgerError(f"New line {i} is not a single line of text. Nothing was written.")
-        self._check(raws, expected_head)             # before the file is opened, so a refusal never makes an empty one
+        never turns LF into CRLF.
+
+        raws can be a function: it gets the ledger's lines while no other program can write, and gives the new ones. What it saves on the
+        way is on disk before they are."""
+        if not callable(raws):
+            if not raws:
+                return
+            self._check(raws, expected_head)         # before the file is opened, so a refusal never makes an empty one
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with open(self.path, "ab") as f, _only_writer(f):
+            if callable(raws):
+                raws = raws(self.read_lines())
             self._check(raws, expected_head)         # another program may have written since
             start = b"\n" if self._needs_line_break() else b""
             f.write(start + b"".join(raw.encode("utf-8") + b"\n" for raw in raws))
@@ -148,6 +156,9 @@ class JsonlLedgerStore:
             os.fsync(f.fileno())
 
     def _check(self, raws: list[str], expected_head: str) -> None:
+        for i, raw in enumerate(raws, start=1):
+            if not isinstance(raw, str) or "\n" in raw or "\r" in raw:
+                raise ledger.LedgerError(f"New line {i} is not a single line of text. Nothing was written.")
         lines = self.read_lines()
         if ledger.head_of(lines) != expected_head:
             raise ledger.LedgerConflict("The ledger changed since this was planned (another entry was written). "
@@ -155,7 +166,7 @@ class JsonlLedgerStore:
         last = lines[-1].number if lines else 0
         new = [ledger.parse_line(last + i, raw) for i, raw in enumerate(raws, start=1)]
         bad = [f"line {line.number}: {line.error}" for line in new if line.entry is None]
-        problems = bad or (ledger.new_entry_problems([line.entry for line in new])
+        problems = bad or (ledger.new_entry_problems([line.entry for line in new], lines)
                            + ledger.lines_problems(lines + new))
         if problems:
             raise ledger.LedgerError("Not appended, nothing was written: " + "; ".join(problems))

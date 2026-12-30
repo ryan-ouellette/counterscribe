@@ -9,6 +9,9 @@ Usage (from the project root):
     python scripts/sign.py verify --strict             # same, but exit 1 on a broken chain or edited item
     python scripts/sign.py verify --strict-ledger      # exit 1 on a broken chain, invalid entry or damaged
                                                        # snapshot; edited items only warn (CI and run_pipeline)
+        --in "<folder>"                                # another project's ledger, such as a practice copy's. It is only read
+        --proofs-elsewhere                             # the proofs of signed-in signatures are never in git, so a copy from git
+                                                       # hasn't got them: not checked, and no failure. Only CI uses this
     python scripts/sign.py sign metric:total_independent_expenditures --signer <signer-id>
     python scripts/sign.py sign fct_independent_expenditures --signer <signer-id> --dry-run
     python scripts/sign.py status --kind pbi           # every Power BI item (Connectors C6)
@@ -60,6 +63,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from pathlib import Path
 
 import yaml
 
@@ -331,9 +335,9 @@ def cmd_status(args) -> int:
     return 0
 
 
-def _decision_report(project: Project) -> lineage_decision.Facts:
+def _decision_report(project: Project, proofs_elsewhere: bool = False) -> lineage_decision.Facts:
     try:
-        return lineage_signing.facts(project)
+        return lineage_signing.facts(project, proofs_elsewhere=proofs_elsewhere)
     except SettingsError as e:
         return lineage_decision.Facts(f"the settings can't be read: {e.problems[0] if e.problems else e}")
 
@@ -535,8 +539,11 @@ def _pbi_status(project: Project, model: str | None = None, also_known: list[str
 
 
 def cmd_verify(args) -> int:
-    project = Project()
-    result = verify(project)
+    project = Project(Path(args.folder).resolve()) if args.folder else Project()
+    if args.folder and not (project.governance_dir / "organization.yml").is_file():
+        print("There is no project in that folder.")
+        return 1
+    result = verify(project, args.proofs_elsewhere)
     print(f"Sign-off ledger: {ledger_store(project).location()} ({result.entry_count} entries)")
     if result.chain_problems:
         print("  Chain: BROKEN")
@@ -572,8 +579,9 @@ def cmd_verify(args) -> int:
         print(f"    {line}")
     for s in shells.missing:
         print(f"    NOT CHECKED {s.label}  ({s.reason}; {s.item})")
-    decided = _decision_report(project)
+    decided = _decision_report(project, args.proofs_elsewhere)
     _print_decisions(decided)
+    _print_proofs(result.proofs)
     for s in result.by_status(ledger.EDITED):
         print(f"    EDITED      {s.item.id}  (signed by {s.entry['signer']} on {s.entry['signed_on']}; "
               f"the signature no longer counts)")
@@ -598,7 +606,27 @@ def cmd_verify(args) -> int:
             print("Ledger check failed (--strict).")
             return 1
         print("Warning: the ledger needs attention (run with --strict to make this a failure).")
-    return 0
+    return 0 if result.proofs.ok else 1                  # a signature without its proof is never only a warning
+
+
+def _print_proofs(found) -> None:
+    """The saved proofs of signatures by somebody who signed in to the web app (proofs.py). Nothing when there are none."""
+    if found.needed or found.unused:
+        print(f"  Proofs: {found.checked} checked, each against the key that was saved with it")
+    for (service, key), n in sorted(found.keys.items()):
+        shown = "".join(c if c.isprintable() else "?" for c in service)
+        print(f"    {n} from {shown}, key {key.removeprefix('sha256:')[:16]}")
+    if found.keys:
+        print(f"    not checked: whether {'these keys really belong' if len(found.keys) > 1 else 'this key really belongs'} to the sign-in service. "
+              "Compare with what it publishes")
+    for where in found.missing:
+        print(f"    Proof missing: {where}. It doesn't count until the proof is back")
+    for where in found.wrong:
+        print(f"    Proof doesn't match: {where}. It doesn't count")
+    if found.elsewhere:
+        print(f"    not checked: {found.elsewhere} proof{'s' * (found.elsewhere != 1)} {'are' if found.elsewhere != 1 else 'is'}n't kept in git")
+    if found.unused:
+        print(f"    {found.unused} saved proof(s) that no signature uses (a signature that was stopped before it was written; not a problem)")
 
 
 def _strict_ledger_result(result, found, links, entries, shells, decided) -> int:
@@ -618,7 +646,7 @@ def _strict_ledger_result(result, found, links, entries, shells, decided) -> int
         for title, item_id in warnings:
             print(f"::warning title={title}::{item_id}")
     if not result.ledger_ok:
-        print("Ledger check failed (--strict-ledger): broken chain, invalid entry, or altered or missing snapshot.")
+        print("Ledger check failed (--strict-ledger): broken chain, invalid entry, altered or missing snapshot, or a proof that is missing or doesn't match.")
         return 1
     if warnings:
         print(f"Ledger intact. {len(warnings)} item(s) need attention (a warning, not a failure, with --strict-ledger).")
@@ -761,6 +789,9 @@ def main() -> None:
     mode.add_argument("--strict", action="store_true", help="Exit 1 on a broken chain or an edited item")
     mode.add_argument("--strict-ledger", action="store_true",
                       help="Exit 1 on a broken chain, invalid entry or damaged snapshot; edited items only warn")
+    p.add_argument("--in", dest="folder", metavar="FOLDER", help="Check the ledger of the project in this folder, such as an open practice copy. Only reads")
+    p.add_argument("--proofs-elsewhere", action="store_true",
+                   help="For GitHub Actions only: proofs are never in git, so a missing one is reported as not checked. One that is there is still checked")
     p.set_defaults(func=cmd_verify)
 
     p = sub.add_parser("sign", help="Check items and sign them into the ledger")

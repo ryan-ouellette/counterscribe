@@ -2,13 +2,17 @@
 
 Holds no rule about lineage or signing: it calls the core and keeps the answer. The real project is only ever read here. banner is what
 main.py hands over when it made a practice copy itself. sign_in is there when people sign in to use it (sign_in.py): then every request is one
-person's, or nobody's, and nothing can be signed yet (docs/plans/platform.md, commit 1). Signing needs more than that: the core is asked, each time, whether this process made the
-project's folder (lineage_signing.signs_on_a_screen). No setting, file or request can claim either.
+person's, or nobody's, and each signature needs a proof that this person signed in again for that very decision (docs/plans/platform.md, section 2.2).
+Signing needs more than that: the core is asked, each time, whether this process made the project's folder (lineage_signing.signs_on_a_screen). No setting,
+file or request can claim either.
 
     review(form)               a filled-in form checked: the problems beside their fields, or the confirm step with a one-time token
     sign(token, tick, name)    signs what that token stands for, when everything is still as it was shown
     withdraw(token, tick, name)
                                the same, for taking a decision back. These two are the only things here that write
+    prove(token, tick, name, opened)
+                               where people sign in: the same checks, and then the sign-in page's address, to sign in again for this decision. Writes nothing
+    waiting(which)             what was typed and how the proof went, for the page they come back to
     look(token)                whether that was written, for a page that never heard the answer
     again(table, decision)     a signed decision as a filled-in form, to sign again or change
 """
@@ -20,6 +24,7 @@ import datetime as dt
 import secrets
 import sys
 import threading
+from contextvars import ContextVar
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 
@@ -28,16 +33,18 @@ from countersign_core.lineage_decision import EXCEPTION, KINDS, LINK, LOAD, WITH
 from countersign_core.model_files import staged_or_tracked_data_files
 from countersign_core.project import Project
 from countersign_core.settings import SettingsError, UnreadableSettings, load_setting
-from reviews import MINUTES, NotUsable, Reviews
-from sign_in import SESSION, SignIn, cookie
+from reviews import MINUTES, NotUsable, Review, Reviews
+from sign_in import LATE, PROVED, SESSION, SignIn, Waiting, cookie
 
 READS_ONLY = "Signing on this screen works in a practice copy only. Use sign.py, or wait for sign-in."
-NOT_YET = "Signing with a real sign-in is not built yet."
+NO_TIME = "The sign-in service didn't say when you signed in, so nothing can be signed. Its admin has to add auth_time to the ID token."
+CANT_SIGN = "Your role can look, but it can't sign."
 SIGN_IN_FIRST = "Sign in first"
 ABOUT = "/api/session"                                  # what the page asks first: the one refusal that says whose session it is
 NO_ACCESS = {"problem": "You don't have access. Ask your administrator.", "why": "no access"}
 DONE = {False: "signed", True: "withdrawn"}
 WITHDRAW = "withdraw"                                    # the kind of a form that takes a decision back
+_SID: ContextVar[str] = ContextVar("session_number", default="")                   # the session this request came with
 NOT_SIGNED_NOW = "That decision isn't signed any more. Read again to see what is."
 
 
@@ -57,6 +64,7 @@ class Form:
     team: str = ""
     until: str = ""
     decision: str = ""
+    role: str = ""                                       # the one they picked, when several of theirs may decide this
 
 
 class CantRead(RuntimeError):
@@ -79,7 +87,6 @@ class Reading:
 class Session:
     def __init__(self, project: Project, banner: str = "", sign_in: SignIn | None = None):
         self.project, self.banner, self.sign_in = project, banner, sign_in
-        self.off = NOT_YET if sign_in else READS_ONLY    # why nothing can be signed, where that is so
         self.open: frozenset[str] = frozenset()          # what anybody may ask for: the page itself and signing out. main.py says which
         self.signed_out: frozenset[str] = frozenset()    # and what somebody who isn't signed in needs as well, to do so
         self._lock = threading.Lock()                    # requests run side by side: one works it out, the others wait for it
@@ -88,14 +95,25 @@ class Session:
         self._reviews = Reviews()
 
     def only_read(self) -> bool:
-        return self.sign_in is not None or not (self.banner and lineage_signing.signs_on_a_screen(self.project))
+        return not (self.banner and lineage_signing.signs_on_a_screen(self.project)) or self.sign_in is not None and not self.sign_in.can_prove(_SID.get())
+
+    def signs_here(self) -> bool:
+        """Whether anything may be sent here at all, asked before it is known whose request it is."""
+        with contextlib.nullcontext() if self.sign_in is None else web_identity.during(None):
+            return bool(self.banner) and lineage_signing.signs_on_a_screen(self.project)
+
+    def off(self) -> str:
+        """Why nothing can be signed, where that is so."""
+        return "" if not self.only_read() else NO_TIME if self.sign_in else READS_ONLY
 
     @contextlib.contextmanager
     def during(self, path: str, headers: list[tuple[bytes, bytes]]) -> Iterator[tuple[int, dict] | None]:
         """One request, as its own person's. Gives the answer it is refused with, or None. The only place that says who a request is from, and
         whether they get in. Every address is refused unless it is listed, so a new one is closed until somebody has a role."""
-        person, _ = self.sign_in.who(cookie(headers, SESSION))
+        sid = cookie(headers, SESSION)
+        person, _ = self.sign_in.who(sid)
         with web_identity.during(person):
+            _SID.set(sid if person else "")              # each request runs in a context of its own
             if web_identity.may_enter(person) or path in self.open or (person is None and path in self.signed_out):
                 yield None
             else:
@@ -103,13 +121,13 @@ class Session:
 
     def about(self, sid: str = "") -> dict:
         """The top of every screen. Worked out for each request, never once at the start."""
-        said = {"practice": bool(self.banner), "banner": self.banner, "reads_only": READS_ONLY if self.only_read() and not self.sign_in else "",
+        said = {"practice": bool(self.banner), "banner": self.banner, "reads_only": "" if self.sign_in else self.off(),
                 "signer": lineage_screens.who(self.project)}
         if self.sign_in is None:
             return said
         person = web_identity.current()
         state = self.sign_in.who(sid)[1]
-        return {**said, "sign_in": {"state": state, "name": person.name if person else "", "roles": list(person.roles) if person else [], "off": self.off}}
+        return {**said, "sign_in": {"state": state, "name": person.name if person else "", "roles": list(person.roles) if person else [], "off": self.off() if person else ""}}
 
     def reading(self, again: bool = False) -> Reading:
         """The newest reading. again: work it out now. When that fails there is none, so an old one is never shown as if it were current."""
@@ -127,7 +145,8 @@ class Session:
         by_kind = {a.kind: a for a in actions}
         shown = [(k, self._why_not(nobody, by_kind[k].why_not()), [(c.key, c.label) for c in by_kind[k].open]) for k in KINDS]
         return lineage_screens.a_table(now.view, which, nobody, shown, lambda f: self._asked(now, f, nobody), [c.label for c in by_kind[LOAD].open],
-                                       None if self.only_read() or nobody else self._offered(now, t.row.key))
+                                       None if self.only_read() or nobody else self._offered(now, t.row.key),
+                                       {k: lineage_signing.roles_to_decide(now.state, k) for k in KINDS})
 
     def _offered(self, now: Reading, key: str | None) -> lineage_screens.Offered:
         first, last = lineage_signing.days_to_accept(now.state)
@@ -153,10 +172,9 @@ class Session:
 
     def _why_not(self, nobody: str, refused: list[str]) -> list[str]:
         """The core's reason comes first, on the real project too: sign.py would refuse the same."""
-        off = [self.off] if self.sign_in else []
         if nobody:
-            return off                                   # why this person can't is said once, above
-        return [f"Not available: {why}" for why in refused] + off or ([self.off] if self.only_read() else [])
+            return []                                    # why this person can't is said once, above
+        return [f"Not available: {why}" for why in refused] or ([self.off()] if self.only_read() else [])
 
     def _asked(self, now: Reading, fact: Fact, nobody: str) -> lineage_screens.Asked:
         tables = lineage_signing.tables_of(now.state, fact.item)
@@ -164,7 +182,8 @@ class Session:
             return lineage_screens.Asked([], None, tables)
         withdraw, again = lineage_signing.about_decision(now.state, fact)
         return lineage_screens.Asked(self._why_not(nobody, [withdraw] if withdraw else []),
-                                     None if again is None else self._why_not(nobody, [again] if again else []), tables, not nobody and not self.only_read())
+                                     None if again is None else self._why_not(nobody, [again] if again else []), tables, not nobody and not self.only_read(),
+                                     lineage_signing.roles_to_withdraw(now.state, fact.item))
 
     def _decision(self, now: Reading, which: str) -> Fact:
         for f in now.state.report.decisions.found:
@@ -193,7 +212,7 @@ class Session:
         if form.kind not in KINDS:
             raise lineage_screens.Gone("That isn't something an owner can decide.")
         if form.kind == EXCEPTION:
-            place, sources = t.row.key or "", ()
+            place, sources, known = t.row.key or "", (), []
         else:
             place = self._place(now, t.row.key, form.kind, form.place)
             # one that was signed before may be gone since: the core says so beside its field
@@ -204,17 +223,18 @@ class Session:
             sources = tuple(keys[s] for s in form.sources) if form.kind == LINK else ()
         wish = lineage_signing.Wish(form.kind, place, sources, form.words, form.source_kind if form.kind == LOAD else "",
                                     form.team if form.kind == LOAD else "", form.until if form.kind == EXCEPTION else "")
-        return self._shown(self._check(wish), t.row.table)
+        names = {lineage_screens.place_id(key): name for key, name in known} if form.kind == LINK else {}
+        return self._shown(self._check(wish, form.role), t.row.table, form=form, picked=[{"id": s, "name": names[s]} for s in form.sources if s in names])
 
     def _review_withdrawal(self, now: Reading, form: Form) -> dict:
         """The name to type is the table's whose page it is, or the first table the decision is about. With no table left, the place's own."""
         signed = self._decision(now, form.decision)
         first = next(iter(lineage_signing.tables_of(now.state, signed.item)), None)
         name = lineage_screens.find_table(now.view, form.table)[1].row.table if form.table else now.state.rows[first].table if first else signed.label
-        return self._shown(self._check(lineage_signing.Withdrawal(signed.item, form.words)), name, "table" if form.table or first else "place")
+        return self._shown(self._check(lineage_signing.Withdrawal(signed.item, form.words), form.role), name, "table" if form.table or first else "place", form)
 
-    def _check(self, wish: lineage_signing.Wish | lineage_signing.Withdrawal) -> lineage_review.Checked:
-        return self._from_core(lambda: lineage_review.check(self.project, wish))
+    def _check(self, wish: lineage_signing.Wish | lineage_signing.Withdrawal, role: str) -> lineage_review.Checked:
+        return self._from_core(lambda: lineage_review.check(self.project, wish, role))
 
     def _from_core(self, ask: Callable):
         try:
@@ -222,26 +242,72 @@ class Session:
         except SettingsError as e:
             raise CantRead(e.words if isinstance(e, UnreadableSettings) else str(e), getattr(e, "details", "")) from None
 
-    def _shown(self, found: lineage_review.Checked, name: str, names: str = "table") -> dict:
+    def _whose(self) -> tuple[str, ...]:
+        person = web_identity.current() if self.sign_in else None
+        return (person.issuer, person.subject) if person else ()
+
+    def _shown(self, found: lineage_review.Checked, name: str, names: str = "table", form: Form | None = None, picked: list | None = None,
+               kept: dict | None = None) -> dict:
         """The problems, or the confirm step, and every signed decision as it is now, because the page around the form may be older. Only what can be
         written gets a token."""
         state = self._from_core(lambda: lineage_signing.load(self.project))
         name = lineage_screens.clean(name).strip()       # as the page shows it, so it can be typed
-        token = "" if found.problems else self._reviews.add(found, name, names)
-        return {**lineage_screens.confirm(found, name, token, MINUTES, names),
+        kept = kept or {**vars(form), "sources": picked or []}                      # what was typed, so nothing is lost on the way to the sign-in page
+        token = "" if found.problems else self._reviews.add(found, name, names, kept, self._whose())
+        return {**lineage_screens.confirm(found, name, token, MINUTES, names, self.sign_in is not None),
                 "decisions": lineage_screens.as_they_are([*state.report.decisions.found, *lineage_signing.withdrawn(state)])}
 
+    def prove(self, token: str, checked: bool, name: str, opened: str) -> tuple[dict, str]:
+        """(the answer, the trip cookie's number). The check can still be used after this. opened: which form was open on the page, for the way back."""
+        self._practice_only()
+        if self.sign_in is None:
+            raise lineage_screens.Gone("Nobody signs in here.")
+        with self._signing:
+            try:
+                review = self._reviews.peek(token, self._whose())
+            except NotUsable as e:
+                return {"result": e.why}, ""
+            if checked is not True or name.strip() != review.name:
+                return {"result": "not confirmed"}, ""
+            try:                                         # before anybody types a password for something that can't be signed any more
+                seen = self._from_core(lambda: lineage_review.still(self.project, review.seen))
+            except lineage_review.Changed as e:
+                self._reviews.look(token, self._whose())
+                return self._changed(e, review), ""
+        page = f"#/table/{review.kept['table']}" if review.kept["table"] else "#/decisions"
+        to, trip, which = self.sign_in.prove(_SID.get(), Waiting(token, seen.stands_for, {**review.kept, "open": opened}, page, self._reviews.left(review)))
+        return {"result": "prove", "to": to, "which": which}, trip
+
+    def waiting(self, which: str) -> dict:
+        """The page asks this when somebody comes back from the sign-in page. Once it was signed, or for anybody else's session, there is nothing."""
+        found = self.sign_in.waiting(_SID.get(), which) if self.sign_in else None
+        if found is None or not found.kept:
+            raise lineage_screens.Gone("Nothing is waiting here.")
+        with contextlib.suppress(NotUsable):
+            review = self._reviews.peek(found.token, self._whose())
+            confirm = lineage_screens.confirm(review.seen, review.name, found.token if found.state == PROVED else "", MINUTES, review.names, True)["confirm"]
+            return lineage_screens.came_back(found.state, found.claims, found.kept, confirm)
+        return lineage_screens.came_back(LATE if found.state == PROVED else found.state, found.claims, found.kept, None)
+
+    def _changed(self, e: lineage_review.Changed, review: Review) -> dict:
+        return {"result": "changed", "changed": lineage_screens.plain(e.said), "review": self._shown(e.now, review.name, review.names, kept=review.kept)}
+
     def sign(self, token: str, checked: bool, name: str) -> dict:
-        return self._write(token, checked, name, False, lambda seen: lineage_review.sign(self.project, seen))
+        return self._write(token, checked, name, False, lambda seen, proof: lineage_review.sign(self.project, seen, proof))
 
     def withdraw(self, token: str, checked: bool, name: str) -> dict:
-        return self._write(token, checked, name, True, lambda seen: lineage_review.withdraw(self.project, seen))
+        return self._write(token, checked, name, True, lambda seen, proof: lineage_review.withdraw(self.project, seen, proof))
 
     def _write(self, token: str, checked: bool, name: str, withdraws: bool, how: Callable) -> dict:
         self._practice_only()
         with self._signing:
+            proof = None
+            if self.sign_in:                             # first, so a check is still good when only the proof is missing
+                proof, why = self.sign_in.take_proof(_SID.get(), token)
+                if proof is None:
+                    return {"result": "proof too old" if why == LATE else "not proved"}
             try:
-                review = self._reviews.take(token)
+                review = self._reviews.take(token, self._whose())
             except NotUsable as e:
                 return {"result": e.why}
             if review.seen.withdraws != withdraws:       # a check for the one never does the other
@@ -249,20 +315,20 @@ class Session:
             if checked is not True or name.strip() != review.name:
                 return {"result": "not confirmed"}
             try:
-                how(review.seen)
+                how(review.seen, proof)
             except lineage_review.Changed as e:
-                return {"result": "changed", "changed": lineage_screens.plain(e.said), "review": self._shown(e.now, review.name, review.names)}
+                return self._changed(e, review)
             except lineage_review.NotWritten as e:
                 return {"result": "busy" if e.busy else "refused"}
             finally:
                 self._forget()
-        return {"result": DONE[withdraws]}
+        return {"result": DONE[withdraws], **({"decision": lineage_screens.decision_id(review.seen.writes[1])} if self.sign_in else {})}
 
     def look(self, token: str) -> dict:
         """Waits for one that is still being written, and ends the token: after "not signed" or "not withdrawn", a late request writes nothing."""
         self._practice_only()
         with self._signing:
-            review = self._reviews.look(token)
+            review = self._reviews.look(token, self._whose())
             if review is None:
                 return {"result": "unknown"}
             written, done = lineage_review.was_written(self.project, review.seen), DONE[review.seen.withdraws]
@@ -271,7 +337,9 @@ class Session:
 
     def _practice_only(self) -> None:
         if self.only_read():
-            raise OnlyRead(self.off)
+            raise OnlyRead(self.off())
+        if self.sign_in and not web_identity.current().signing:
+            raise OnlyRead(CANT_SIGN)
 
     def _forget(self) -> None:
         """The next screen works lineage out again, so none shows what was true before a signature."""

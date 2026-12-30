@@ -184,7 +184,7 @@ class SettingsTest(TempProject):
                 ("sign_in.issuer", "https://login.contoso.example/?x=1", "not a web address"), ("sign_in.issuer", 5, "must be the sign-in service's address"),
                 ("sign_in.client_id", " a", "1 to 200 characters"), ("sign_in.subject_claim", "email", "sub"), ("sign_in.roles_claim", "a b", "one claim"),
                 ("sign_in.roles", {"a": "Owner"}, "a role must be one of"), ("sign_in.roles", {"a": "viewer"}, "a role must be one of"), ("sign_in.roles", [], "must be a map"),
-                ("sign_in.fresh.ask", "prompt", "isn't built yet"), ("sign_in.fresh.context", "x", "isn't built yet"),
+                ("sign_in.fresh.ask", "prompt", "must be one of"), ("sign_in.fresh.context", "x y", "the name of one context"),
                 ("sign_in.fresh.clock_difference_seconds", 121, "0"), ("sign_in.session.hours", 25, "1"), ("sign_in.session.idle_minutes", 0, "1"),
                 ("adapters.web_identity", "saml", "unknown adapter")):
             with self.subTest(key, value=value):

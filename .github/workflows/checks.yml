@@ -101,7 +101,7 @@ jobs:
         run: python scripts/check_governance.py
 
       - name: Sign-off ledger (chain, entries, snapshots)
-        run: python scripts/sign.py verify --strict-ledger
+        run: python scripts/sign.py verify --strict-ledger --proofs-elsewhere   # who proved what is never in git
 
       - name: Sign-off ledger is append-only (every committed version)
         run: python scripts/sign.py check-append --rev ${{ github.event.pull_request.head.sha || github.sha }}

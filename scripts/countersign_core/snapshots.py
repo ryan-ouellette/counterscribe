@@ -8,7 +8,7 @@ Each file holds exactly the canonical JSON the fingerprint hashes, with no trail
 SHA-256 of the file's bytes equals its name. Canonical JSON has no line breaks, so git's line-ending
 conversion cannot alter it. Identical definitions share one file.
 
-Writing order: signing.commit() writes snapshots first and appends to the ledger second, so a ledger
+Writing order: signing writes snapshots first and appends to the ledger second, both under the ledger's lock, so a ledger
 entry never points at a missing snapshot. Revoke entries need no snapshot.
 
 The one-time backfill (plan_backfill / backfill) stores snapshots for the entries imported from the
@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -55,6 +56,14 @@ def snapshot_bytes(item: Item) -> bytes:
     return canonical(item.definition).encode("utf-8")
 
 
+def write_through(path: Path, data: bytes) -> None:
+    """Write a file and wait until it is on disk, so what comes after it never gets there first."""
+    with path.open("wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+
+
 def write_snapshot(project: Project, item: Item) -> Path:
     """Store the item's definition under its fingerprint. Safe to call again: an existing file is checked."""
     data = snapshot_bytes(item)
@@ -68,7 +77,7 @@ def write_snapshot(project: Project, item: Item) -> Path:
         return path
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    tmp.write_bytes(data)
+    write_through(tmp, data)
     tmp.replace(path)
     if _bytes_hash(path.read_bytes()) != fp:
         path.unlink()

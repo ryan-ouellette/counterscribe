@@ -41,10 +41,10 @@ import datetime as dt
 from dataclasses import dataclass, field
 
 from . import (catalog_entries, catalog_entry, catalog_shells, ledger, lineage_decision, lineage_signing, metric_link, pbi_items, pbi_links,
-               rules, snapshots)
+               proofs, rules, snapshots)
 from .ledger_store import LedgerStore, ledger_store
 from .dbt_state import DbtAccess, dbt_access, tests_result
-from .identity import Acting, GitIdentity, Identity, IdentitySource, Signer, acting, signer_for  # noqa: F401
+from .identity import Acting, GitIdentity, Identity, IdentityError, IdentitySource, Signer, acting, signer_for  # noqa: F401
 from .items import Item, load_items, resolve
 from .project import Project
 from .rubric import load_rubric, rubric_hash, rubric_version, rubric_results
@@ -431,12 +431,33 @@ def _now() -> str:
     return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
 
 
-def commit(plan: SignPlan) -> list[dict]:
-    """Write one ledger entry per item in the plan. Refuses unless every check passed."""
+def _record(project: Project, new: list[dict], head: str, items: list = (), proof: proofs.Proof | None = None) -> list[dict]:
+    """The one place that writes to the ledger. What an entry points at comes first, all while no other program can write, and each on disk before the
+    next: the proof, the signed definitions, the entries. So a stop at any point never leaves an entry without its proof or its definition."""
+    if proof is not None:
+        if len(new) != 1 or (why := proofs.problems(project, new[0], proof)):
+            raise ledger.LedgerError("Nothing was written: the proof isn't one for this decision" + (f" ({why[0]})" if len(new) == 1 else ""))
+        if new[0]["proved_at"] <= proofs.last(project, new[0]["signer"]):
+            raise ledger.LedgerError("Nothing was written: that sign-in isn't later than the one of the last signature")
+
+    def first() -> None:
+        if proof is not None:
+            proofs.save(project, proof)
+        for item in items:
+            snapshots.write_snapshot(project, item)
+    return ledger.append(ledger_store(project), new, head, first)
+
+
+def _schema(who: dict) -> int:
+    return ledger.SCHEMA_WITH_IDENTITY if "identity" in who else ledger.SCHEMA
+
+
+def commit(plan: SignPlan, proof: proofs.Proof | None = None) -> list[dict]:
+    """Write one ledger entry per item in the plan. Refuses unless every check passed. proof: for somebody who signed in, that they did so again for this."""
     if not plan.ok or plan.acting is None or not plan.acting.ok or plan.acting.signer.id != plan.signer:
         raise ledger.LedgerError("Not signed: the plan has problems or checks that weren't run "
                                  "(not checked blocks signing like a failure). Fix them and plan again.")
-    who = plan.acting.entry_fields()                     # signer, signer_role and the source's fields
+    who = _fields(plan.acting, proof)                    # signer, signer_role and the source's fields
     store = ledger_store(plan.project)
     if plan.ledger_head is None or store.head() != plan.ledger_head:
         raise ledger.LedgerConflict("Not signed: the ledger changed since this sign-off was planned (another "
@@ -469,11 +490,15 @@ def commit(plan: SignPlan) -> list[dict]:
         if any(_to_sign_catalog(state, c.item.id, plan.signer, known) != c.catalog for c in entries):
             raise ledger.LedgerConflict("Not signed: an entry's file, its source, the model or the catalog's metric changed since it "
                                         "was shown. Look at it again. Nothing was written.")
-    # Snapshots first, ledger second, so an entry never points at a missing snapshot.
-    for check in plan.checks:
-        snapshots.write_snapshot(plan.project, check.item)
     signed_at = _now()
-    return ledger.append(store, [_sign_entry(plan, check, who, signed_at) for check in plan.checks], plan.ledger_head)
+    return _record(plan.project, [_sign_entry(plan, check, who, signed_at) for check in plan.checks], plan.ledger_head, [c.item for c in plan.checks], proof)
+
+
+def _fields(who: Acting, proof: proofs.Proof | None = None) -> dict:
+    try:
+        return who.entry_fields(proof)
+    except IdentityError as e:
+        raise ledger.LedgerError(f"Nothing was written: {e}") from None
 
 
 def _sign_entry(plan: SignPlan, check: ItemCheck, who: dict, signed_at: str) -> dict:
@@ -481,7 +506,7 @@ def _sign_entry(plan: SignPlan, check: ItemCheck, who: dict, signed_at: str) -> 
         "item": check.item.id,
         "kind": check.item.kind,
         "action": "sign",
-        "schema": ledger.SCHEMA,
+        "schema": _schema(who),
         "section": ledger.METADATA,
         "method": plan.method,
         "fingerprint": check.item.fingerprint,
@@ -893,17 +918,14 @@ def commit_batch(batch: BatchPlan, *, reviewed: bool, count: int) -> BatchResult
     result = BatchResult([], [LeftOut(key, why) for key, why in dropped.items()], None)
     if not signing:
         return result
-    # Snapshots first, ledger second, so an entry never points at a missing snapshot.
-    for check, _ in signing:
-        snapshots.write_snapshot(plan.project, check.item)
-    signed_at, who = _now(), now.who.entry_fields()
+    signed_at, who = _now(), _fields(now.who)
     new = [_sign_entry(plan, check, who, signed_at) for check, _ in signing]
     result.batch_id = ledger.batch_id(now.head, new)
     for entry, (_, exception) in zip(new, signing):
         entry.update(batch_id=result.batch_id, batch_size=len(new))
         if exception:
             entry["batch_exception"] = True
-    result.written = ledger.append(ledger_store(plan.project), new, now.head)
+    result.written = _record(plan.project, new, now.head, [check.item for check, _ in signing])
     return result
 
 
@@ -970,15 +992,17 @@ def sign_reviewed(project: Project | None, refs: list[str], expected: dict[str, 
 
 def revoke(project: Project | None, ref: str, signer: str, reason: str, *,
            identity: Identity | None = None, role: str | None = None,
-           source: IdentitySource | None = None, seen: str | None = None) -> dict:
+           source: IdentitySource | None = None, seen: str | None = None, proof: proofs.Proof | None = None) -> dict:
     """Withdraw a signature without editing the item. Only the owner (or, for reviews, a listed signer).
-    seen: the ledger's head when the person was shown what this changes. Another entry since then refuses it with LedgerConflict."""
+    seen: the ledger's head when the person was shown what this changes. Another entry since then refuses it with LedgerConflict.
+    proof: for somebody who signed in, that they did so again for this."""
     project = project or Project()
     store = ledger_store(project)
     head = store.head()                       # the ledger the status below is read from
     if seen is not None and head != seen:
         raise ledger.LedgerConflict("Not revoked: the ledger changed since this was shown. Look at it again. Nothing was written.")
     section, more = ledger.METADATA, {}
+    who = acting(project, signer, role, identity=identity, source=source)
     if pbi_items.is_pbi(ref) or metric_link.is_link(ref):     # works for an item that is gone from the model too
         source_of = pbi_links if metric_link.is_link(ref) else pbi_items
         item_id, latest = ref, source_of.latest_entries(project).get(ref)
@@ -1007,7 +1031,7 @@ def revoke(project: Project | None, ref: str, signer: str, reason: str, *,
         kind, signed_fingerprint = (latest["kind"], latest["fingerprint"]) if latest else ("", "")
         has_signature = latest is not None and latest.get("action") == "sign"
         owner = None
-        if has_signature and not lineage_signing.may_withdraw(project, latest, signer):
+        if has_signature and not lineage_signing.may_withdraw(project, latest, signer, role=who.signer.role if who.signer else None):
             owner = "whoever signed it, or a signer listed for its team (lineage.decisions.teams)"
         if kind == lineage_decision.EXCEPTION:
             section, more = ledger.WAIVERS, {"rule": lineage_decision.RULE}
@@ -1018,7 +1042,6 @@ def revoke(project: Project | None, ref: str, signer: str, reason: str, *,
         owner, kind, signed_fingerprint = item.owner, item.kind, item.fingerprint
         status = item_statuses(project, items)[item_id]
         has_signature = status.entry is not None and status.status != ledger.REVOKED
-    who = acting(project, signer, role, identity=identity, source=source)
     problems = list(who.problems)
     if owner and owner != signer:
         problems.append(f"the owner is {owner}; only the owner can revoke it")
@@ -1030,15 +1053,15 @@ def revoke(project: Project | None, ref: str, signer: str, reason: str, *,
         problems.append("it has no signature to revoke")
     if problems:
         raise ledger.LedgerError("Not revoked: " + "; ".join(problems))
-    rubric = load_rubric(project)
+    rubric, fields = load_rubric(project), _fields(who, proof)
     entry = {
-        "item": item_id, "kind": kind, "action": "revoke", "schema": ledger.SCHEMA, "section": section, "method": "revoke",
-        "fingerprint": signed_fingerprint, **who.entry_fields(),
+        "item": item_id, "kind": kind, "action": "revoke", "schema": _schema(fields), "section": section, "method": "revoke",
+        "fingerprint": signed_fingerprint, **fields,
         "signed_on": dt.date.today().isoformat(), "signed_at": _now(),
         "rubric_version": rubric_version(rubric), "rubric_hash": rubric_hash(rubric),
         "reason": reason.strip(), **more,
     }
-    return ledger.append(store, [entry], head)[0]
+    return _record(project, [entry], head, proof=proof)[0]
 
 
 # ---------------------------------------------------------------- verify
@@ -1050,27 +1073,30 @@ class VerifyResult:
     entry_count: int
     snapshots: snapshots.SnapshotReport
     entry_problems: list[str] = field(default_factory=list)   # schema and signer_role (ledger.verify_entries)
+    proofs: proofs.ProofReport = field(default_factory=proofs.ProofReport)      # each saved proof checked again (proofs.py)
 
     def by_status(self, status: str) -> list[ItemStatus]:
         return [s for s in self.statuses.values() if s.status == status]
 
     @property
     def ledger_ok(self) -> bool:
-        """What --strict-ledger (CI) fails on: a broken chain, an invalid entry, or an altered or missing snapshot.
-        An item edited since signing is only a warning here."""
-        return not self.chain_problems and not self.entry_problems and self.snapshots.ok
+        """What --strict-ledger (CI) fails on: a broken chain, an invalid entry, an altered or missing snapshot, or a proof
+        that is missing or doesn't match. An item edited since signing is only a warning here."""
+        return not self.chain_problems and not self.entry_problems and self.snapshots.ok and self.proofs.ok
 
     @property
     def strict_ok(self) -> bool:
-        """What --strict fails on: a broken chain, an invalid entry, an altered or missing snapshot, or an item
-        edited since signing."""
-        return (not self.chain_problems and not self.entry_problems and self.snapshots.ok
-                and not self.by_status(ledger.EDITED))
+        """What --strict fails on: the same, or an item edited since signing."""
+        return (self.ledger_ok and not self.by_status(ledger.EDITED))
 
 
-def verify(project: Project | None = None) -> VerifyResult:
+def verify(project: Project | None = None, proofs_elsewhere: bool = False) -> VerifyResult:
+    """proofs_elsewhere: this is a copy from git, which never has the proofs. A missing one is then not checked, and never counts as passed."""
     project = project or Project()
+    kept = proofs.verify(project)
+    if proofs_elsewhere:
+        kept.elsewhere, kept.missing = len(kept.missing), []
     store = ledger_store(project)
     return VerifyResult(ledger.verify_chain(store), item_statuses(project),
                         len(store.read_lines()), snapshots.verify_snapshots(project),
-                        ledger.verify_entries(store) + lineage_signing.entry_problems(project))
+                        ledger.verify_entries(store) + lineage_signing.entry_problems(project), kept)

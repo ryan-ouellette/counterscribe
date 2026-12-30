@@ -116,6 +116,9 @@ NETWORK = {"urllib.request", "http.client", "socket", "ssl", "requests", "httpx"
 COOKIES = {"SESSION": ("'strict'", "'/'"), "TRIP": ("'lax'", "BACK")}          # by the name of its constant in sign_in.py: SameSite, and where it is sent
 
 
+CHOOSES = {"countersign_core/lineage_review.py", "countersign_core/lineage_signing.py"}           # where the role a person picked is used
+
+
 def sign_in_problems(scripts: Path) -> list[str]:
     problems, said_who, opened = [], [], []
     for path in sorted(p for p in scripts.rglob("*.py") if "__pycache__" not in p.parts and p.name != "check_ai_safety.py"):
@@ -127,8 +130,10 @@ def sign_in_problems(scripts: Path) -> list[str]:
         for f in [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]:
             for node in [n for n in ast.walk(f) if isinstance(n, ast.Call)]:
                 called = ast.unparse(node.func)
-                if called == "web_identity.during":
+                if called == "web_identity.during" and (f.name != "signs_here" or [ast.unparse(a) for a in node.args] != ["None"]):     # nobody: it claims nothing
                     said_who.append(f"{rel}:{f.name}")
+                if called == "web_identity.using" and rel not in CHOOSES:
+                    problems.append(f"{rel}:{node.lineno} picks the role somebody signs in")
                 if rel == f"{APP_DIR}/oidc_client.py" and called.endswith("_opener.open"):
                     opened.append(f.name)
         for node in [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ("set_cookie", "delete_cookie")]:

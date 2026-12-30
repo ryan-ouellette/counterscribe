@@ -25,8 +25,8 @@ folder. Nothing in it can sign any more, and you can delete it.
 
 ## Let made-up people sign in
 
-This needs Docker Desktop and about 3 GB of free memory. It starts Keycloak, a sign-in service, on this computer only. **Nothing can be signed this way yet:** every
-Sign and Withdraw button says so. Without `-People`, practice works as above and needs no Docker.
+This needs Docker Desktop and about 3 GB of free memory. It starts Keycloak, a sign-in service, on this computer only. **Each signature then needs a new
+sign-in for that very decision** ("Prove it's you", below). Without `-People`, practice works as above and needs no Docker.
 
 1. **Once, download the image** (about 265 MB). The app never does this by itself:
 
@@ -46,7 +46,8 @@ Sign and Withdraw button says so. Without `-People`, practice works as above and
 
 | Who | Role | What they get |
 | --- | --- | --- |
-| owner, analyst, product | Business Owner, Business Analyst, Product Owner | Every screen, and "Signing as" with their name and role |
+| owner, product | Business Owner, Product Owner | Every screen, and "Signing as" with their name and role |
+| analyst | Business Analyst and Product Owner | The same, for the Stores team only. With two roles that may sign, each form asks which one |
 | viewer, admin | Viewer, Admin | Every screen, and "Signed in as". Neither role ever signs |
 | visitor | None | "You don't have access. Ask your administrator.", their own name, in case it is the wrong account, and Sign out. The service gives them nothing else, whatever address they ask for |
 
@@ -61,6 +62,59 @@ Sign and Withdraw button says so. Without `-People`, practice works as above and
 
 The settings are `adapters.web_identity` and `sign_in` in `governance/organization.yml`. **This project itself refuses to start with real sign-in** until it is built for it.
 Which role or group gives which role is in `sign_in.roles`: Viewer, a role that signs, or Admin. One that isn't listed gives nothing.
+
+## Prove it's you
+
+Only with `-People`. It is the same for signing and for withdrawing. The form and the checks are the ones under "Sign a decision".
+
+1. **Fill in the form and press Continue.** If more than one of your roles may make this decision, choose one under **Sign as**. Nothing is chosen for you, and the ledger keeps your choice.
+2. **Read what would change.** Tick, and type the table's name. The line above the button names the decision you are about to prove.
+3. **Press Prove it's me and sign,** and sign in again on the sign-in page. That page can't show the decision, so read ours first.
+4. **You come back to the table.** It says what was signed and the new status, and has **Withdraw what you just signed**.
+
+You have 10 minutes from Continue, the time on the sign-in page included. **Nothing you typed is lost** if you cancel, press Back or are refused: the form comes back filled in. It is kept
+in the app's memory, never in the address or the browser.
+
+| What the page may say (nothing was signed) | What it means, and what to do |
+| --- | --- |
+| You came back without signing in | You cancelled, or pressed Back. Press Continue when you are ready |
+| A different person signed in on the way | The sign-in page had somebody else's account. The app doesn't say whose. Try again as yourself |
+| The sign-in service used your earlier sign-in | It didn't ask you again, so it proves nothing new. Try again. If it happens twice, its admin has to look at `sign_in.fresh.ask` |
+| The sign-in service didn't say when you signed in | Its admin has to add `auth_time` to the ID token. If your first sign-in had none, you can look, but not sign |
+| Your sign-in service adds `email` (or another claim) to the proof | A proof is kept, so it may not say who you are. Nothing was saved. Its admin has to stop sending that claim to this app. The page says where, for Keycloak and Entra |
+| That sign-in wasn't as strong as your organization asks for | `sign_in.fresh.context` names a stronger way to sign in |
+| The role you chose is no longer yours | It was taken away since you signed in |
+| The time for this check ran out | More than 10 minutes passed. Press **Check again** |
+| Your proof wasn't used in time | A proof is good for one minute after you come back. Press **Check again** |
+| You went to the sign-in page again from another window | One proof at a time for each session. The newer one counts |
+| Nothing was signed, because the facts changed | It says what changed. Read, tick, type and prove it again |
+| The answer couldn't be trusted, or the service can't be reached | As when signing in: the window you started the app from says why |
+
+**What is kept.** The ledger entry says that a sign-in stands behind it, when you proved it, and the hash of the whole proof. The proof itself is a file in `governance/private/proofs/`: the token, the
+service's public key, a random part and the name of the claim that says who you are. It holds no name and no email, and git ignores it. It is saved before the entry, so a crash never leaves a signature without its proof.
+
+**Check it later.** This needs no network. The window shows the command with the practice copy's folder filled in:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\sign.py verify --in "<the practice copy's folder>"
+```
+
+| It says | What it means |
+| --- | --- |
+| Proofs: 3 checked, each against the key that was saved with it | The number depends on what you signed. Under it is each sign-in service, a short fingerprint of its key, and how many proofs it is behind |
+| not checked: whether this key really belongs to the sign-in service | This command uses no network, so it can't know. Compare the fingerprint with the keys that the service publishes |
+| Proof missing | The entry's proof isn't there. That decision stops counting, and the check fails |
+| Proof doesn't match | The file was changed in any part, belongs to something else, or uses the sign-in of another entry. The same |
+| Proofs that no entry uses | A signature that was stopped halfway. Harmless, and never deleted |
+
+**A short demo,** with `-Practice -WithExamples -People`:
+
+1. **Sign in as owner.** On Coverage, pick **Contoso Stores** and open **Postcodes**. Press **Explain how it's loaded**, type "The stores send these files every week", type **file upload**, pick **Stores team**,
+   and press **Continue**. Tick, type **Postcodes**, press **Prove it's me and sign**, and sign in again. The page says Signed.
+2. **Cancel one.** Open **Staff Uploads**, accept it as an exception, and press **Prove it's me and sign**. On the sign-in page, press the browser's Back button. The form is still filled in.
+3. **Take it back.** On Postcodes, press **Withdraw**, give a reason and prove it again.
+4. **Choose a role.** Sign out, sign in as **analyst**, and open **Footfall**. The form asks for a role. On Staff Uploads it doesn't, because only a Product Owner may accept an exception.
+5. **Try the Viewer.** Sign out and sign in as **viewer**. Every button says why it can't be used.
 
 ## Coverage
 
@@ -191,6 +245,7 @@ they could repeat something from the file.
 
 - It listens on 127.0.0.1 only. The address is fixed in the code, with no option for it.
 - It refuses a request that names another address or comes from another site.
+- Where people sign in, Sign and Withdraw also need a proof: a new sign-in by the same person, for that very decision, used once.
 - Two calls write, one for Sign and one for Withdraw, and only in a practice copy that this same start of the app made. Anywhere else the app refuses them before looking at them, whatever the browser sends.
 - Each needs a check that works once, for 10 minutes, for that one decision. A check made for signing can't withdraw. Everything is worked out again at the last press, and any difference stops it.
 - Its pages load nothing from the internet, and nothing is kept in the browser's cache.
@@ -209,10 +264,10 @@ Where people sign in:
 - No token, code, secret or name is in a log, an error, an address or the browser's storage. The list of people holds no names, and git ignores it.
 - **One gap:** a browser sends a cookie for 127.0.0.1 to every port on it, so another local server you open could read screens as you. It can't sign.
 
-Twelve safety checks prove these on every run.
+Fifteen safety checks prove these on every run.
 
-**It can't tell a person from a program.** Another program on this computer, or an AI that controls the browser, could tick, type and press Sign or Withdraw. That is why
-the real project is only read here until there is real sign-in.
+**It can't tell a person from a program.** Another program on this computer, or an AI that controls the browser, could tick, type and press Sign or Withdraw. A proof stops that,
+as long as only you can sign in: a password that the browser fills in by itself is no help. The real project is only read here until real sign-in is built for it.
 
 ## Colors and accessibility
 
