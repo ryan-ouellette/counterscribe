@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import yaml  # noqa: E402
 
-from countersign_core import dbt_state, ledger, runtime  # noqa: E402
+from countersign_core import dbt_state, ledger, model_files, runtime  # noqa: E402
 from countersign_core.dbt_state import STAND_IN_LABEL  # noqa: E402
 
 # This program is a test run. Stand-in build results still need CI plus COUNTERSIGN_OFFLINE=1 and a temporary
@@ -42,6 +42,24 @@ USES_STAND_INS = not HAS_REAL_BUILD and HAS_MANIFEST and runtime.stand_ins_allow
 HAS_DBT_STATE = HAS_REAL_BUILD or USES_STAND_INS
 needs_dbt_state = unittest.skipUnless(HAS_DBT_STATE, "needs a dbt build (fec_semantic/target)")
 needs_real_build = unittest.skipUnless(HAS_REAL_BUILD, "needs real dbt build results, not CI stand-ins")
+
+
+_model_files: dict[tuple, bytes] = {}
+_read_model_bytes = model_files.read_model_bytes
+
+
+def read_once(folder: Path, rel: str, max_bytes: int, report: bool = False) -> bytes:
+    """model_files.read_model_bytes, opening each file once in a test run for as long as it is the same file with the same size and time of its last
+    change. Every refusal is still worked out each time: links, paths, the allow-list and the size. The writer keeps the real one."""
+    here = model_files.checked_path(folder, rel, report)
+    info = os.lstat(here)
+    key = (str(here), info.st_ino, info.st_size, info.st_mtime_ns)
+    if key not in _model_files or info.st_size > max_bytes:
+        _model_files[key] = _read_model_bytes(folder, rel, max_bytes, report)
+    return _model_files[key]
+
+
+model_files.read_model_bytes = read_once
 
 
 class StandInRefused(RuntimeError):

@@ -97,6 +97,28 @@ class Jobs(unittest.TestCase):
         found["jobs"]["checks"]["steps"].append(found["jobs"]["checks"]["steps"][-1])                                                 # twice in one job
         self.assertIn("CI runs more than once", ci_rules.problems(found, self.checks, self.files)[0])
 
+    def test_the_full_run_here_has_the_same_two_groups_and_leaves_nothing_out(self):
+        script = (ROOT / "run_pipeline.ps1").read_text(encoding="utf-8").replace("\r\n", "\n")
+        def ask(text: str = script, files=self.files, **more) -> str:
+            return " | ".join(ci_rules.pipeline_problems(text, self.workflow, files, **more))
+        self.assertEqual(ask(), "")
+        step = next(line for line in script.splitlines() if ci_rules.RUNNER in line)
+        for name, text in {"gone": script.replace(step, ""), "a comment": script.replace(step, "# " + step), "twice": script.replace(step, f"{step}\n{step}"), "in a block comment": script.replace(step, f"<#\n{step}\n#>"),
+                           "one more": f"{script}\n& $venvPython -m unittest discover -s tests -t .", "a failure hidden": script.replace(step, step.replace(" }", "; exit 0 }")),
+                           "with more in it": script.replace(step, step.replace(ci_rules.RUNNER, f"{ci_rules.RUNNER} --some"))}.items():
+            with self.subTest(name):
+                self.assertIn("in exactly one step", ask(text))
+        self.assertIn("may leave the unit tests out: their step is inside try and if", ask(script.replace(step, f"    if (-not $NoDatabase) {{\n{step}\n    }}")))
+        self.assertIn("leaves out 1 test file: test_2nd_try.py", ask(files={**self.files, "test_2nd_try.py": True}))
+        first, second = ci_rules.GROUPS.items()
+        self.assertIn("the full run leaves out", ask(groups=dict([first])))
+        self.assertIn("the full run runs more than once", ask(groups=dict([first, ("m to z", "test_[m-z]*.py")])))
+        self.assertIn("it must be two", ask(groups=dict([first, ("n to s", "test_[n-s]*.py"), ("t to z", "test_[t-z]*.py")])))
+        found = copy.deepcopy(self.workflow)
+        found["jobs"]["checks"]["steps"][-1]["run"] = f'{TESTS} -p "test_[a-l]*.py"'
+        self.assertIn("and CI's are ['test_[a-l]*.py', 'test_[n-z]*.py']", " ".join(ci_rules.pipeline_problems(script, found, self.files)))
+        self.assertIn("nothing was compared", ask(files={}))
+
     def test_a_file_with_tests_is_found_whatever_its_name_or_folder(self):
         case = "import unittest\nclass A(unittest.TestCase):\n    def test_a(self): pass\n"
         with tempfile.TemporaryDirectory() as made:

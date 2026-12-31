@@ -13,6 +13,9 @@ locally broke them. These helpers find a key by its dotted path in the parsed YA
 
 Each refuses to write inside the real project folder: only copies in temporary folders are ever edited (a safety
 check keeps every other caller out). Plain YAML only: no network, nothing from the AI side.
+
+It reads with LibYAML, PyYAML's own faster reader, which is about ten times as fast. tests/test_settings_edit.py proves that it finds
+every key and value at the same place as the slow one, for every settings file the tests use.
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ from typing import Any
 import yaml
 
 REAL_ROOT = Path(__file__).resolve().parents[2]
+LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)          # the slow one where PyYAML came without LibYAML
 
 
 class SettingsEditError(Exception):
@@ -43,8 +47,23 @@ def _flow(value: Any) -> str:
 
 
 def _find(text: str, dotted: str) -> tuple[yaml.Node, yaml.Node, yaml.Node]:
-    """(parent mapping node, key node, value node) for a dotted path."""
-    node = yaml.compose(text, Loader=yaml.SafeLoader)
+    """(parent mapping node, key node, value node) for a dotted path. The two readers disagree in two cases only, and then the slow one is asked:
+    a file that starts with a byte-order mark, and a value that is, or ends with, nothing at all ({c: })."""
+    if not text.startswith("\ufeff"):
+        found = _found(text, dotted, LOADER)
+        if not _ends_empty(found[2]):
+            return found
+    return _found(text, dotted, yaml.SafeLoader)
+
+
+def _ends_empty(node: yaml.Node) -> bool:
+    while isinstance(node, (yaml.MappingNode, yaml.SequenceNode)) and node.value:
+        node = node.value[-1][1] if isinstance(node, yaml.MappingNode) else node.value[-1]
+    return isinstance(node, yaml.ScalarNode) and node.value == "" and not node.style
+
+
+def _found(text: str, dotted: str, loader) -> tuple[yaml.Node, yaml.Node, yaml.Node]:
+    node = yaml.compose(text, Loader=loader)
     parent = key = None
     for part in dotted.split("."):
         if not isinstance(node, yaml.MappingNode):
@@ -95,7 +114,7 @@ def set_value(path: Path, dotted: str, value: Any) -> None:
     else:
         new = _flow(value)
     changed = text[:start] + new + text[end:]
-    if _get(yaml.safe_load(changed), dotted) != value:
+    if _get(yaml.load(changed, Loader=LOADER), dotted) != value:
         raise SettingsEditError(f"{dotted}: the edit didn't give the value asked for")
     _write(path, changed)
 
@@ -125,7 +144,7 @@ def repeat_key(path: Path, dotted: str) -> None:
 def remove_key(path: Path, dotted: str) -> None:
     """Remove one key. The file is written back by PyYAML (comments are lost; layout becomes PyYAML's)."""
     path = _guard(path)
-    data = yaml.safe_load(_read(path))
+    data = yaml.load(_read(path), Loader=LOADER)
     *parents, last = dotted.split(".")
     holder = _get(data, ".".join(parents)) if parents else data
     if last not in holder:
@@ -146,7 +165,7 @@ def reformat(path: Path) -> None:
     for small blocks, comments on their own lines. For tests that prove nothing depends on the file's layout."""
     path = _guard(path)
     text = _read(path)
-    data = yaml.safe_load(text)
+    data = yaml.load(text, Loader=LOADER)
     comments = [line.split("#", 1)[1].strip() for line in text.splitlines() if "#" in line]
     body = yaml.safe_dump({k: v for k, v in data.items() if k not in ("service_scan", "notices")}, sort_keys=False,
                           default_flow_style=False, indent=4, allow_unicode=True)

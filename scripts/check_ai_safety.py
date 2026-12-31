@@ -751,9 +751,10 @@ def _():
     # Read from this file: the checks below this one aren't registered yet while it runs
     checks = ci_rules.safety_checks(Path(__file__))
     _, doc = _workflow()
-    problems = ci_rules.problems(doc, checks)
+    problems = ci_rules.problems(doc, checks) + ci_rules.pipeline_problems((PROJECT_ROOT / "run_pipeline.ps1").read_text(encoding="utf-8"), doc)
     assert not problems, "; ".join(problems)
-    return f"{len(set(checks.values()))} groups, every check in them and every unit test, over {len(doc['jobs'])} jobs"
+    return (f"{len(set(checks.values()))} groups, every check in them and every unit test, over {len(doc['jobs'])} jobs; run_pipeline.ps1 runs every test file "
+            f"once too, in the same {len(ci_rules.GROUPS)} groups")
 
 
 @check("ci", "CI runs the gateway offline: no real model call, no .env, no provider key")

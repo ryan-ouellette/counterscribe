@@ -20,6 +20,9 @@ file runs in no job or more than once, or when a job or step could be skipped or
 `tests/test_ci_jobs.py` in the `checks` job. So if any one job goes away, another one fails. A file that holds tests counts whatever it is called: `ledger_test.py`, or one in a folder
 unittest doesn't look in, is a failure that names it, never left out silently.
 
+**`run_pipeline.ps1` uses the same two groups, side by side on this computer** (`scripts/run_unit_tests.py`), never more than two processes. Each shows its own result and count. If one fails, the
+other is stopped and the run ends there. Nothing is left running after Ctrl+C. `ci_rules.py` reads the pipeline too, so no test file is left out or run twice there either.
+
 ## What runs, in order
 
 | Step | Command | Why it can run without data |
@@ -126,7 +129,7 @@ still run, `tests/support.py` writes **stand-in** results into each temporary te
   summary (`OK (skipped=N)`).
 
 CI therefore checks structure, signatures and safety, not data. The real `dbt build` still runs locally in
-`run_pipeline.ps1`, which runs the unit tests and safety checks with `CI=true` and `COUNTERSIGN_OFFLINE=1`, as CI does, so
+`run_pipeline.ps1`, which runs the unit tests in the same two groups, side by side (`scripts/run_unit_tests.py`), and then the safety checks, with `CI=true` and `COUNTERSIGN_OFFLINE=1`, as CI does, so
 a test that passes only on a laptop fails there first. A local run still uses the real build results, because whether a
 test gets stand-ins depends on the build being there, not on `CI`. A test that drives a real-catalog adapter through a fake
 transport takes `CI` and `TF_BUILD` out of its own environment (`tests/fake_openmetadata.without_ci`), as the tests that

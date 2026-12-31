@@ -78,7 +78,8 @@ $savedCi, $savedOffline, $savedDatabase = $env:CI, $env:COUNTERSIGN_OFFLINE, $en
 $env:CI = "true"; $env:COUNTERSIGN_OFFLINE = "1"
 $env:COUNTERSIGN_DATABASE_TESTS = if ($NoDatabase) { "off" } else { "must" }   # must: no Docker is a failure, never a skip
 try {
-    Invoke-Step "Unit tests (ledger, fingerprints, signing; as in CI)" { & $venvPython -m unittest discover -s tests -t . }
+    # Two processes side by side, never more, with CI's two groups. The safety checks start only after both.
+    Invoke-Step "Unit tests (ledger, fingerprints, signing; as in CI)" { & $venvPython scripts\run_unit_tests.py }
     Invoke-Step "AI safety checks (planted sensitive data must never reach a model or agent; as in CI)" { & $venvPython scripts\check_ai_safety.py }
 }
 finally { $env:CI = $savedCi; $env:COUNTERSIGN_OFFLINE = $savedOffline; $env:COUNTERSIGN_DATABASE_TESTS = $savedDatabase }
