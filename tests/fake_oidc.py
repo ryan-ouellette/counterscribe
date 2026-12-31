@@ -34,9 +34,10 @@ from tests.web_server import service as _  # noqa: F401  (puts scripts/web_app o
 import oidc_client  # noqa: E402
 from sign_in import SignIn  # noqa: E402
 
-from countersign_core import practice, settings  # noqa: E402
+from countersign_core import practice, settings, settings_edit  # noqa: E402
 
 ROLES = {"cs-viewers": "Viewer", "cs-admins": "Admin", "cs-owners": "Business Owner", "cs-analysts": "Business Analyst", "cs-product": "Product Owner"}
+EVERYBODY = [{"match": "*", "see": list(ROLES), "sign": list(ROLES)}]
 SECRET = "made-up-secret-of-the-app"
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)              # once for all tests: making one takes a while
 OTHER_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)        # never published
@@ -54,6 +55,7 @@ class Someone:
 
 
 PEOPLE = {"owner": Someone("made-up-1", "Contoso Owner", ("cs-owners",)), "analyst": Someone("made-up-2", "Contoso Analyst", ("cs-analysts",)),
+          "product": Someone("made-up-3", "Contoso Product", ("cs-product",)),
           "viewer": Someone("made-up-7", "Contoso Viewer", ("cs-viewers",)), "admin": Someone("made-up-8", "Contoso Admin", ("cs-admins",)),
           "mixed": Someone("made-up-10", "Contoso Mixed", ("cs-somebody-else", "cs-viewers", "Admin")),
           "visitor": Someone("made-up-4", "Contoso Visitor"), "stranger": Someone("made-up-5", "Contoso Stranger", ("cs-somebody-else",)),
@@ -130,10 +132,11 @@ class FakeOidc:
     def provider(self) -> oidc_client.Provider:
         return oidc_client.Provider(self.issuer, self.client, SECRET)
 
-    def sign_in(self, copy: practice.Copy, home: str, **more) -> SignIn:
-        """People sign in to this practice copy, at this service."""
+    def sign_in(self, copy: practice.Copy, home: str, access: list[dict] = EVERYBODY, **more) -> SignIn:
+        """People sign in to this practice copy, at this service. access: who sees what. Everybody with a role sees everything, unless a test is about that."""
         if not practice.has_people(copy.project):
             practice.people_sign_in(copy, self.issuer, self.client, ROLES, LINKS)
+            settings_edit.set_value(copy.project.settings, "access.models", access)
         return SignIn(copy.project, oidc_client.Client(self.provider()), settings.load_settings(copy.project).get("sign_in"), home, **more)
 
     def visit(self, address: str, who: str = "owner") -> list[tuple[str, str]]:

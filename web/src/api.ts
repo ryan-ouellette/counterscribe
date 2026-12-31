@@ -60,8 +60,9 @@ export interface Box {
 
 export interface Drawn { scene: Scene; columns: { heading: string; boxes: Box[] }[]; empty: boolean }
 
-/** Which reading an answer is from. Every answer about lineage has it. */
-export interface Read { read: string; read_at: string; decisions: number | null }
+/** Which reading an answer is from. Every answer about lineage has it. only_yours: said where something is left out for this person. no_models: said when
+ *  they have access to no model at all. Both are '' otherwise, and neither says how much there is. */
+export interface Read { read: string; read_at: string; decisions: number | null; only_yours: string; no_models: string }
 
 export interface MapAnswer extends Read {
   choices: { id: string; group: string; name: string }[]

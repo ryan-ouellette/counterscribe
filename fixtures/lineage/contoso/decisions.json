@@ -6,6 +6,7 @@
   "contoso-product": {"name": "Contoso Product", "email": "product@contoso.example", "role": "Product Owner"}
  },
  "teams": {"Supply team": ["contoso-owner"], "Stores team": ["contoso-owner", "contoso-analyst"], "Sales team": ["contoso-owner"]},
+ "groups": {"Supply team": ["group:cs-supply"]},
  "owners": [{"match": "pbi:contoso-sales", "owner": "Sales team"}],
  "accepted": [
   {"id": "price-list", "kind": "lineage_link", "place": "MART.PRICE_LIST", "sources": ["RAW.POS_SALES"],

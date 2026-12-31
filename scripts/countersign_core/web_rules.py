@@ -4,6 +4,7 @@
     listen_problems(scripts)         one fixed address, 127.0.0.1, with no option or setting for it
     write_problems(scripts)          only the calls guard.py names may be sent; one place in the service signs and one withdraws, each through one place in the core
     sign_in_problems(scripts)        one file reaches the sign-in service, one place says who a request is from, and every cookie is out of a script's reach
+    access_problems(scripts)         whatever a screen shows was first cut down to what this person may see (access.py), in one place
     page_problems(built files)       the built pages load nothing from another address, and run no text as code
     source_problems(web)             the pages' own source gives every name to the browser as text, and links only inside the app
     package_problems(root)           browser packages: exact versions, checksums, one registry, and no package runs code of its own
@@ -145,6 +146,46 @@ def sign_in_problems(scripts: Path) -> list[str]:
     if opened != ["_send"]:
         problems.append(f"oidc_client.py opens an address in {opened}, not once in _send")
     return problems
+
+
+# In the web app, what gives everything there is, and the only functions that may use it. main.py's one only names patterns, in the window it was started from
+EVERYTHING = {"lineage_view.build": ["session.py:_seen"], "lineage_seen.limited": ["session.py:_seen"], "lineage_signing.seen_by": ["session.py:_seen"],
+              "access.asking": ["session.py:_asking"], "lineage_signing.load": ["main.py:who_sees_what", "session.py:_read", "session.py:_shown", "session.py:again"],
+              "self._newest": ["session.py:__init__", "session.py:_forget", "session.py:reading"], "lineage_seen.models_of": ["main.py:who_sees_what"]}
+NOT_LOADED = {"lineage_rules", "lineage_graph", "lineage_readers", "lineage_store", "lineage_service", "lineage_usage", "lineage_outside", "lineage_scene", "lineage_layout",
+              "lineage_draw", "warehouse_store", "scan_store"}       # each would be a second way to a model, a table or a count
+
+
+def access_problems(scripts: Path) -> list[str]:
+    problems, used = [], {name: set() for name in EVERYTHING}
+    for path in sorted((scripts / APP_DIR).glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        problems += [f"{path.name} imports {n}, which knows nothing of who is asking" for n in sorted({n.split(".")[-1] for n in _named(tree)} & NOT_LOADED)]
+        inside = {id(n): f.name for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) for n in ast.walk(f)}      # the innermost comes last
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute) and ast.unparse(node) in used:
+                used[ast.unparse(node)].add(f"{path.name}:{inside.get(id(node), '')}")
+        for route in [f for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) and any(_is_about_lineage(d) for d in f.decorator_list)]:
+            for node in ast.walk(route):
+                if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "session" and node.attr.startswith("_") \
+                        or isinstance(node, ast.Name) and node.id in ("lineage_signing", "lineage_seen", "lineage_review"):
+                    problems.append(f"{path.name}:{node.lineno} asks the core past session.py")
+    problems += [f"{name} is used in {sorted(places)}, not only in {EVERYTHING[name]}" for name, places in used.items() if sorted(places) != EVERYTHING[name]]
+    signing = ast.parse((scripts / "countersign_core" / "lineage_signing.py").read_text(encoding="utf-8"))
+    load = next(f for f in signing.body if isinstance(f, ast.FunctionDef) and f.name == "load")
+    if not {"access.asking", "seen_by"} <= {ast.unparse(n.func) for n in ast.walk(load) if isinstance(n, ast.Call)}:
+        problems.append("lineage_signing.load doesn't ask who is asking")
+    return problems
+
+
+def _named(tree: ast.AST) -> list[str]:
+    return [a.name for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names] + \
+           [n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module]
+
+
+def _is_about_lineage(node: ast.expr) -> bool:
+    return isinstance(node, ast.Call) and bool(node.args) and ast.unparse(node.func).startswith("app.") \
+        and (isinstance(node.args[0], ast.Name) or "/api/lineage" in ast.unparse(node.args[0]))
 
 
 def page_problems(files: dict[str, bytes]) -> list[str]:

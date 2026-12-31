@@ -215,7 +215,7 @@ class SignIn:
         issuer, roles = self.client.provider.issuer, self._known_roles(found)
         if not roles:
             self._say("Somebody signed in who has no access: " + ("none of their roles is listed in sign_in.roles." if found.roles else "the sign-in service gives them no role here."))
-        person = web_identity.Person(issuer, found.subject, found.name, roles)
+        person = web_identity.Person(issuer, found.subject, found.name, roles, given=found.roles)
         find = web_identity.signer_for if person.signing else web_identity.find
         return replace(person, signer=find(self.project, issuer, found.subject) or "")
 
@@ -326,7 +326,7 @@ class SignIn:
             return WEAKER, "the sign-in wasn't as strong as sign_in.fresh.context asks"
         roles = self._known_roles(found)
         with self._lock:
-            opened.person = replace(opened.person, roles=roles)          # what they may do here follows what the service says now
+            opened.person = replace(opened.person, roles=roles, given=found.roles)       # what they may see and do here follows what the service says now
         if w.stands_for["signer_role"] not in roles:
             return ROLE_GONE, "the person doesn't have that role any more"
         w.proof = proofs.Proof(token, key, w.part, self.client.provider.subject_claim)

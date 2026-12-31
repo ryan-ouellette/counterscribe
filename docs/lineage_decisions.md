@@ -58,7 +58,7 @@ Settings are in `governance/organization.yml`, under `lineage.decisions`:
 | --- | --- | --- |
 | `enabled` | `false`: nothing can be signed, and nothing signed counts | `false` in the template |
 | `roles` | who may make each kind: `link`, `load` (an explanation), `exception`. When decisions are on, each must also be in `signing.allowed_roles` | exceptions: Business Owner and Product Owner |
-| `teams` | the signers who may decide for each team | `{}`: nobody |
+| `teams` | who may decide for each team: signer IDs, or a directory group as `group:NAME` for people who sign in ([web_app.md](web_app.md)) | `{}`: nobody |
 | `exception_max_days` | the longest exception, 1 to 365 | 90 |
 | `confirm_after_days` | when a link or explanation asks to be confirmed again, 30 to 1095 | 365 |
 | `due_soon_days` | an exception that ends this soon is pointed out | 14 |

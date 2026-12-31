@@ -547,7 +547,8 @@ class Rules(unittest.TestCase):
         shutil.copytree(ROOT / "scripts" / "web_app", self.root / "scripts" / "web_app", ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copy2(ROOT / "scripts" / "build_web.py", self.root / "scripts")
         (self.root / "scripts" / "countersign_core").mkdir()
-        shutil.copy2(ROOT / "scripts" / "countersign_core" / "lineage_review.py", self.root / "scripts" / "countersign_core")
+        for name in ("lineage_review.py", "lineage_signing.py"):
+            shutil.copy2(ROOT / "scripts" / "countersign_core" / name, self.root / "scripts" / "countersign_core")
         (self.root / ".github" / "workflows").mkdir(parents=True)
         shutil.copy2(ROOT / ".github" / "workflows" / "checks.yml", self.root / ".github" / "workflows")
         (self.root / "web").mkdir()
@@ -600,6 +601,16 @@ class Rules(unittest.TestCase):
         self.finds(rule, main, 'answer.set_cookie(SESSION, found.sid, path="/", httponly=True, samesite="strict")', 'answer.set_cookie(SESSION, found.sid, path="/", httponly=True, samesite="lax")', "sets a cookie")
         self.finds(rule, main, 'answer.set_cookie(SESSION, found.sid, path="/", httponly=True,', 'answer.set_cookie(SESSION, found.sid, path="/", httponly=False,', "sets a cookie")
         self.finds(web_rules.write_problems, "scripts/web_app/guard.py", "SIGN_POSTS = (SIGN_IN, SIGN_OUT)", "SIGN_POSTS = (SIGN_IN,)", "lets .* through")
+
+    def test_another_way_to_a_model_is_found(self):
+        rule, main, session = web_rules.access_problems, "scripts/web_app/main.py", "scripts/web_app/session.py"
+        self.assertEqual(rule(self.root / "scripts"), [])
+        self.finds(rule, session, "    def decisions(self", "    def other(self):\n        return self._newest.state\n\n    def decisions(self", "_newest is used in .*other")
+        self.finds(rule, session, "import threading", "import threading\nfrom countersign_core import lineage_rules", "imports lineage_rules")
+        self.finds(rule, session, "    def decisions(self", "    def other(self):\n        return lineage_view.build(None)\n\n    def decisions(self", "lineage_view.build is used in")
+        self.finds(rule, main, "        return session.look(token)", "        return session._newest", "past session.py")
+        self.finds(rule, main, "        return session.look(token)", "        return lineage_signing.load(session.project)", "past session.py")
+        self.finds(rule, "scripts/countersign_core/lineage_signing.py", "access.asking(", "print(", "who is asking")
 
     def test_a_web_framework_elsewhere_and_the_ai_side_here_are_found(self):
         (self.root / "scripts" / "other.py").write_text("from fastapi import FastAPI\nimport uvicorn\n", encoding="utf-8")

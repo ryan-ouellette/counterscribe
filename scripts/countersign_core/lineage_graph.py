@@ -27,6 +27,7 @@ STATUSES = (TRACED, PARTLY, DECLARED, BROKEN, NO_SOURCE, COULDNT)
 
 # How an edge is known
 BY_RECORD, BY_QUERY, BY_DECLARATION = "recorded", "read from the query", "declared"
+HIDDEN = "hidden"                                 # the kind of a box for whatever somebody may not see (lineage_seen.py)
 BY_OWNER = SAID = "declared by an owner"          # a signed decision (R-099): the edge, and the kind of node an explanation is
 
 

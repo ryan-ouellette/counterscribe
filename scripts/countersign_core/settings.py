@@ -1470,11 +1470,38 @@ def _same_model(key: str, value: Any, _: Project | None) -> list[str]:
     return problems
 
 
+GROUP = "group:"                                         # before the name of a directory group, where a signer ID could stand too
+
+
+def _access_models(key: str, value: Any, _: Project | None) -> list[str]:
+    """[{match, see, sign}]: who sees which model once people sign in. A message names the place, never a group."""
+    good, problems = _entries(key, value, {"match", "see", "sign"})
+    seen: set[str] = set()
+    for where, entry in good:
+        match = entry["match"]
+        if not isinstance(match, str) or not match.strip() or match != match.strip() or len(match) > MAX_PATTERN or not match.isprintable():
+            problems.append(f"{where}.match: must be a model or a pattern of one, for example \"contoso-stores*\" for a model file or "
+                            f"\"svc:Sales / *\" for a scanned one, found {_kind(match)}")
+        elif match.lower() in seen:
+            problems.append(f"{where}.match: this pattern is listed twice. Put its groups in one entry")
+        else:
+            seen.add(match.lower())
+        for part in ("see", "sign"):
+            names = entry[part]
+            if not isinstance(names, list) or not all(isinstance(n, str) and not _service_name("", n, None) for n in names):
+                problems.append(f"{where}.{part}: must be a list of directory groups or roles, as the sign-in service names them ([] is nobody)")
+            elif len(set(names)) != len(names):
+                problems.append(f"{where}.{part}: lists a name twice")
+        if entry["see"] == [] and entry["sign"]:
+            problems.append(f"{where}: nobody may see it, so nobody could sign for it either. Name who may see it")
+    return problems
+
+
 ON_CERTIFIED_CHOICES = ("refuse",)                    # until a second approver is built
 
 
 def _decision_teams(key: str, value: Any, project: Project | None) -> list[str]:
-    """{team: [signer ID, ...]}: who may decide for each team. A message names the team's place, never a person."""
+    """{team: [signer ID or group:NAME, ...]}: who may decide for each team. A message names the team's place, never a person."""
     if not isinstance(value, dict):
         return [f"{key}: must be a map from a team to its signer IDs, such as {{Sales team: [signer-id]}}, or {{}}, found {_kind(value)}"]
     try:
@@ -1484,12 +1511,15 @@ def _decision_teams(key: str, value: Any, project: Project | None) -> list[str]:
     problems = []
     for i, (team, signers) in enumerate(value.items()):
         problems += _short_text(f"{key}[{i}]", team)
-        if not isinstance(signers, list) or not signers or not all(isinstance(s, str) and _SIGNER_ID.fullmatch(s) for s in signers):
-            problems.append(f"{key}[{i}]: must list at least one signer ID")
-        elif len(set(signers)) != len(signers):
+        if not isinstance(signers, list) or not signers or not all(isinstance(s, str) and (
+                _SIGNER_ID.fullmatch(s) or s.startswith(GROUP) and not _service_name("", s.removeprefix(GROUP), None)) for s in signers):
+            problems.append(f"{key}[{i}]: must list at least one signer ID, or a directory group as {GROUP}its-name")
+            continue
+        ids = {s for s in signers if not s.startswith(GROUP)}
+        if len(set(signers)) != len(signers):
             problems.append(f"{key}[{i}]: lists a signer twice")
-        elif listed is not None and set(signers) - listed:
-            problems.append(f"{key}[{i}]: {len(set(signers) - listed)} not listed in governance/signers.yml")
+        elif listed is not None and ids - listed:
+            problems.append(f"{key}[{i}]: {len(ids - listed)} not listed in governance/signers.yml")
     return problems
 
 
@@ -1652,6 +1682,9 @@ SHAPE: dict = {
             "idle_minutes": Leaf(_whole_number(1, 480), "built; signed out after this long without a request"),
         },
     },
+    "access": {
+        "models": Leaf(_access_models, "built; which directory groups or roles see each model, and may decide about it, once people sign in. No rule: nobody"),
+    },
     "sensitivity": {
         "max_sensitivity_sent": Leaf(_ceiling_level, "built; read by the AI gateway: ceiling for model providers"),
         "unclassified_as": Leaf(_unclassified, "built; read by the AI gateway: confidential or restricted only"),
@@ -1737,7 +1770,7 @@ SHAPE: dict = {
                 "load": Leaf(_bulk_roles, "built; who may explain how something is loaded"),
                 "exception": Leaf(_bulk_roles, "built; who may accept a failed table until a date"),
             },
-            "teams": Leaf(_decision_teams, "built; the signers who may decide for each team"),
+            "teams": Leaf(_decision_teams, "built; the signers, or directory groups (group:NAME, for people who sign in), who may decide for each team"),
             "exception_max_days": Leaf(_whole_number(1, 365), "built; the longest exception"),
             "confirm_after_days": Leaf(_whole_number(30, 1095), "built; when a link or explanation asks to be confirmed again"),
             "due_soon_days": Leaf(_whole_number(1, 60), "built; an exception that ends within this many days ends soon"),

@@ -99,10 +99,16 @@ _RISK = Template("""
 """)
 RISK_CSS = _RISK.substitute(PALETTE)
 
+# A box for something this person may not see. The web app's maps only: nobody signs in to a file
+_CLOSED = Template("""
+.lin .closed rect{fill:$page;stroke:$muted;stroke-width:1.4;stroke-dasharray:2 4}
+.lin .closed .n{fill:$muted;font-weight:400}
+""")
+
 
 def map_css(colors: dict[str, str]) -> str:
     """The style of a map with these colors by name: the web app gives the names of its own (scripts/build_web.py)."""
-    return "".join(part.substitute(colors) for part in (_SVG, _DECIDED, _RISK))
+    return "".join(part.substitute(colors) for part in (_SVG, _DECIDED, _RISK, _CLOSED))
 
 
 PAGE_CSS = SVG_CSS + DECIDED_CSS + RISK_CSS + Template(f"""

@@ -28,6 +28,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from .ledger import ROLES
+from .settings import ADMIN, VIEWER
 
 IMAGE = "quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165"
 REALM = "counterscribe-practice"
@@ -69,9 +70,10 @@ class PracticePeople:
         realm = json.loads(REALM_FILE.read_text(encoding="utf-8"))
         client, = realm["clients"]
         self.issuer, self.client_id = f"{AT}/realms/{REALM}", client["clientId"]
-        self.roles = {r["name"]: r["description"] for r in realm["roles"]["client"][self.client_id]}
+        # the others in the list only open models (practice.ACCESS): they are no role here, and nobody gets in with one alone
+        self.roles = {r["name"]: r["description"] for r in realm["roles"]["client"][self.client_id] if r["description"] in (*ROLES, VIEWER, ADMIN)}
         self.links = {u["id"]: f"contoso-{u['username']}" for u in realm["users"]
-                      if any(self.roles[r] in ROLES for r in u["clientRoles"].get(self.client_id, []))}     # the made-up signers of a practice copy
+                      if any(self.roles.get(r) in ROLES for r in u["clientRoles"].get(self.client_id, []))}     # the made-up signers of a practice copy
         self._people = [(f"{u['firstName']} {u['lastName']}", u["username"], u["credentials"][0]["value"][2:-1]) for u in realm["users"]]
         self.secret = secrets.token_urlsafe(32)
         self._given = {"CS_CLIENT_SECRET": self.secret, "CS_HOME": home, "KC_BOOTSTRAP_ADMIN_USERNAME": "practice-admin",

@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 from tests.support import ROOT
 
-from countersign_core import practice_people as pp
+from countersign_core import practice, practice_people as pp
 from countersign_core.ledger import ROLES
 
 
@@ -209,10 +209,21 @@ class Realm(PeopleCase):
         planned = json.loads((ROOT / "fixtures/lineage/contoso/decisions.json").read_text(encoding="utf-8"))["signers"]
         by_id = {u["id"]: u for u in self.realm["users"]}
         for subject, signer in self.people.links.items():
-            role, *more = by_id[subject]["clientRoles"]["counterscribe"]
+            role, *more = [r for r in by_id[subject]["clientRoles"]["counterscribe"] if r in self.people.roles]
             self.assertEqual(more, ["cs-product"] if signer == "contoso-analyst" else [])
             self.assertEqual(self.people.roles[role], planned[signer]["role"])
             self.assertEqual(f"{by_id[subject]['firstName']} {by_id[subject]['lastName']}", planned[signer]["name"])
+
+    def test_who_sees_what_is_the_same_here_as_in_the_guide(self):
+        """The other roles in the app only open models (practice.ACCESS). An Admin has none, so there is somebody with a role and an empty view."""
+        opens = {name for r in practice.ACCESS for name in r["see"]}
+        models = {"contoso-stores": "Stores", "contoso-supply": "Supply", "contoso-sales": "Sales"}
+        sees = {}
+        for u in self.realm["users"]:
+            given = set(u.get("clientRoles", {}).get("counterscribe", []))
+            self.assertLessEqual(given, opens | set(self.people.roles))
+            sees[u["username"]] = [name for key, name in models.items() if any(r["match"].startswith(key) and given & set(r["see"]) for r in practice.ACCESS)]
+        self.assertEqual(sees, {"owner": ["Stores", "Supply", "Sales"], "analyst": ["Stores"], "product": ["Supply"], "viewer": ["Stores", "Supply"], "admin": [], "visitor": []})
 
     def test_the_file_holds_no_password_or_secret(self):
         given = [c["value"] for u in self.realm["users"] for c in u["credentials"]] + [c["secret"] for c in self.realm["clients"]]

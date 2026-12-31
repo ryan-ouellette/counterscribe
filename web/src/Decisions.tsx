@@ -3,7 +3,7 @@ import { useRead, type DecisionsAnswer } from './api'
 import { cardOf, NOTHING_WRITTEN, useDeciding, type Forms } from './deciding'
 import { DecisionCard } from './DecisionCard'
 import { COVERAGE, signAgain, takeProving } from './go'
-import { Failed, Nobody, Title, Working } from './parts'
+import { Failed, Nobody, Title, Working, Yours } from './parts'
 import { Result, Told } from './Steps'
 
 export function Decisions() {
@@ -17,7 +17,8 @@ export function Decisions() {
       {gone && <Result title="Withdrawn.">{gone}</Result>}
       <Working on={!answer && !problem} />
       {problem && <Failed title="Lineage couldn't be worked out" problem={problem} again={readAgain} />}
-      {answer && <Groups answer={answer} forms={forms} setForms={setForms} started={() => setGone('')} done={(what) => { setForms(NOTHING_WRITTEN); setGone(what); readAgain() }} />}
+      <Yours of={answer} />
+      {answer && !answer.no_models && <Groups answer={answer} forms={forms} setForms={setForms} started={() => setGone('')} done={(what) => { setForms(NOTHING_WRITTEN); setGone(what); readAgain() }} />}
     </>
   )
 }

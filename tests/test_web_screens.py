@@ -480,7 +480,7 @@ class Screens(Browser):
 
     def test_a_table_that_is_gone(self):
         page = self.page(url=f"{self.app.url}/#/table/0123456789ab", ready=False)
-        expect(page.get_by_role("alert")).to_contain_text("This table is no longer in the model.")
+        expect(page.get_by_role("alert")).to_contain_text("This table isn't in the model any more, or you don't have access to it.")
         self.accessible(page)
         page.get_by_role("link", name="Back to Coverage").click()
         page.get_by_role("table").wait_for()

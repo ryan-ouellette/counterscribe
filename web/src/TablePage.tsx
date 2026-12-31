@@ -6,7 +6,7 @@ import { DecisionCard } from './DecisionCard'
 import { COVERAGE, takeProving, takeWanted, toMap } from './go'
 import { ACCEPTED_ICON } from './generated/core'
 import { Unread } from './Map'
-import { Failed, Icon, Nobody, Status, Title, upper, Working } from './parts'
+import { Failed, Icon, Nobody, Status, Title, upper, Working, Yours } from './parts'
 import { Picture } from './Picture'
 import { Result } from './Steps'
 
@@ -27,7 +27,8 @@ export function TablePage({ id }: { id: string }) {
         </Result>
       )}
       <Working on={!t && !problem} />
-      {problem && <Failed title={problem.gone ? 'This table is gone' : "Lineage couldn't be worked out"} problem={problem} again={readAgain} />}
+      {problem && <Failed title={problem.gone ? "This table isn't here" : "Lineage couldn't be worked out"} problem={problem} again={readAgain} />}
+      <Yours of={t} />
       {t && <Shown t={t} forms={forms} setForms={setForms} started={() => setWritten(undefined)} written={about ? about.id : ''}
         done={(way, decision) => { setForms(NOTHING_WRITTEN); setWritten({ way, decision }); readAgain() }} />}
     </>

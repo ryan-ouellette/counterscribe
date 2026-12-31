@@ -41,6 +41,7 @@ class Person:
     name: str = field(repr=False)
     roles: tuple[str, ...] = ()                          # the ones this organization's settings know, in their order. Any other gives nothing
     signer: str = ""                                     # empty while no role that signs was ever given
+    given: tuple[str, ...] = field(default=(), repr=False)                        # every group and role the service named, as it names them: for access.py only
 
     @property
     def signing(self) -> tuple[str, ...]:

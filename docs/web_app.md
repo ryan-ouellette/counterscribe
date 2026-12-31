@@ -49,9 +49,11 @@ sign-in for that very decision** ("Prove it's you", below). Without `-People`, p
 
 | Who | Role | What they get |
 | --- | --- | --- |
-| owner, product | Business Owner, Product Owner | Every screen, and "Signing as" with their name and role |
-| analyst | Business Analyst and Product Owner | The same, for the Stores team only. With two roles that may sign, each form asks which one |
-| viewer, admin | Viewer, Admin | Every screen, and "Signed in as". Neither role ever signs |
+| owner | Business Owner | Every model, and "Signing as" with their name and role |
+| analyst | Business Analyst and Product Owner | Contoso Stores only, for the Stores team. With two roles that may sign, each form asks which one |
+| product | Product Owner | Contoso Supply only, for the Supply team |
+| viewer | Viewer | Contoso Stores and Contoso Supply, and "Signed in as". A Viewer never signs |
+| admin | Admin | No model: "You don't have access to any models yet. Ask your administrator." An Admin never signs |
 | visitor | None | "You don't have access. Ask your administrator.", their own name, in case it is the wrong account, and Sign out. The service gives them nothing else, whatever address they ask for |
 
 | What the page may say | What it means |
@@ -108,14 +110,46 @@ database's password is only in that one's memory. For a ledger in a file, the co
 | Proof doesn't match | The file was changed in any part, belongs to something else, or uses the sign-in of another entry. The same |
 | Proofs that no entry uses | A signature that was stopped halfway. Harmless, and never deleted |
 
-**A short demo,** with `-Practice -WithExamples -People`:
+## Who sees what
 
-1. **Sign in as owner.** On Coverage, pick **Contoso Stores** and open **Postcodes**. Press **Explain how it's loaded**, type "The stores send these files every week", type **file upload**, pick **Stores team**,
-   and press **Continue**. Tick, type **Postcodes**, press **Prove it's me and sign**, and sign in again. The page says Signed.
-2. **Cancel one.** Open **Staff Uploads**, accept it as an exception, and press **Prove it's me and sign**. On the sign-in page, press the browser's Back button. The form is still filled in.
-3. **Take it back.** On Postcodes, press **Withdraw**, give a reason and prove it again.
-4. **Choose a role.** Sign out, sign in as **analyst**, and open **Footfall**. The form asks for a role. On Staff Uploads it doesn't, because only a Product Owner may accept an exception.
-5. **Try the Viewer.** Sign out and sign in as **viewer**. Every button says why it can't be used.
+Only where people sign in. With git, and in every command, report and the ledger, all of it is there as before.
+
+**Nobody sees a model that no setting gives them,** a Viewer and an Admin included. The setting is `access.models` in `governance/organization.yml`:
+
+```yaml
+access:
+  models:
+    - {match: "contoso-stores*", see: [cs-owners, cs-stores], sign: [cs-owners]}
+    - {match: "svc:Sales Analytics / *", see: [cs-owners], sign: []}
+```
+
+| Part | What to write |
+| --- | --- |
+| `match` | A model file by its folder's name, in lower case with dashes. A scanned model as `svc:Workspace / Model`, or by its ID. `*` and `?` stand for anything |
+| `see` | The groups or roles that may look at it, exactly as the sign-in service names them |
+| `sign` | The ones that may also decide about it. They need `see` as well, and a role and a team that may decide: this setting never gives either |
+
+- **When several lines match one model, every one of them has to let you in.** So a second line can only take access away, never add it, and their order doesn't matter.
+- **A mistake stops the app at the start** and says where it is. A line that matches no model is a warning in the window, and so is a model that no line or more than one matches.
+- **It is asked at every click,** on the service and not in the browser. If access is taken away, or the settings can't be read, the next click shows nothing. That is also so between
+  Continue and Sign. A change of somebody's groups in the directory counts from their next sign-in, or their next proof.
+- **A team can name a group:** `Supply team: [contoso-owner, "group:cs-supply"]` under `lineage.decisions.teams`.
+
+**What you see when something is hidden.** Each screen says "This shows only what you have access to." It never says how much is missing. All counts are of what you see. The address of a
+hidden table answers exactly like one that doesn't exist.
+
+| Where | What it shows |
+| --- | --- |
+| A chain that passes through a hidden table | One box, "Something you don't have access to", and the last places you may know. The table keeps its real status |
+| Used by | "Something you don't have access to uses it too." Without a name or a number |
+| A decision that also changes or rests on something hidden | Its state, and on each button "Part of this is something you don't have access to, so you can't decide about it here." **You can't sign or withdraw it,** not even one you signed yourself before |
+| What a person typed (reasons and explanations) | Shown when you see every table that the decision is about, and the text names nothing hidden. Otherwise a fixed sentence says that it isn't shown |
+
+**Two known limits:**
+
+1. **Typed text can still name something hidden.** The app looks for the names it knows: models, tables, reports and sources. It doesn't notice a name that is misspelled, a name that is a single common word (such as "Orders"),
+   or a hidden table described in other words. So don't write in a reason what the readers of that table shouldn't know.
+2. **Some warehouse table names are seen by everybody who may add a link.** Tables that no model reads belong to no model, so no line of `access.models` covers them. They stay in the list of tables to link to.
 
 ## Two people at once
 
@@ -139,17 +173,6 @@ are exactly the ones it expects.
 | Another program uses port 5433 | Stop that program. `docker ps` shows whether it is a container |
 | A practice database from an earlier start is still there | If no other window uses it, run the command it gives |
 | The PostgreSQL image isn't on this computer | Run the command it gives. The app never downloads an image itself |
-
-### To test by hand
-
-It needs 3 GB of free memory, and OpenMetadata stopped. Start the app with the command in "Let made-up people sign in", above.
-
-1. **Two windows.** Open the address in a normal window and sign in as **owner**. Open it in a private window and sign in as **analyst**.
-2. **The same table.** In both, open **Contoso Stores**, **Postcodes**, press **Explain how it's loaded**, fill it in for the **Stores team** (the analyst also picks a role under **Sign as**), press **Continue**, tick, and type **Postcodes**.
-3. **Both prove it.** In both, press **Prove it's me and sign**, so that both are at the sign-in page. Sign in as owner first: it says Signed. Then as analyst: "Someone signed this decision in the meantime. Nothing was signed for you," and then what changed.
-4. **Different tables.** As owner, accept **Staff Uploads** as an exception, up to the sign-in page. As analyst, change the explanation of **Postcodes** and sign it. Then finish as owner. Both are signed.
-5. **Check the ledger.** Press Enter in the window you started the app from. It says the chain is intact.
-6. **Stop.** Press Ctrl+C in that window. It says that Keycloak, the database and the practice copy are gone.
 
 ## Coverage
 
@@ -309,3 +332,49 @@ as long as only you can sign in: a password that the browser fills in by itself 
 Every color is in `lineage_draw.PALETTE`, once. After a change there, run `python scripts/build_web.py --generate`. A status always has an icon and its words. Tests check
 every text color's contrast, the keyboard order, a narrow window, 400% zoom, and each state with axe-core. Nobody has done a full check by hand with a screen reader yet, so
 this makes no claim of WCAG AA. [The checklist for it](web_app_accessibility.md) uses Narrator, which is part of Windows.
+
+## To test by hand
+
+Everything that needs a person, in one place: signing in, proving it, two people, and who sees what. It needs Docker, 3 GB of free memory, and OpenMetadata stopped. Do them in this order, in one run.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\run_web.ps1 -Practice -WithExamples -People
+```
+
+**A. Signing in**
+
+1. **Look before you sign in.** Open http://127.0.0.1:8510. You see "Sign in" and no menu.
+2. **Sign in as owner.** You come back to Coverage. The top says "Signing as: Contoso Owner, Business Owner".
+3. **Sign out.** Keycloak asks "Do you want to log out?". Confirm. You see "You are signed out."
+4. **Sign in as visitor.** You see "You don't have access. Ask your administrator.", their name and Sign out, and nothing else.
+
+**B. Proving it's you**
+
+1. **Sign in as owner.** On Coverage, pick **Contoso Stores** and open **Postcodes**. Press **Explain how it's loaded**, type "The stores send these files every week", type **file upload**, pick **Stores team**,
+   and press **Continue**. Tick, type **Postcodes**, press **Prove it's me and sign**, and sign in again. The page says Signed.
+2. **Cancel one.** Open **Staff Uploads**, accept it as an exception, and press **Prove it's me and sign**. On the sign-in page, press the browser's Back button. The form is still filled in.
+3. **Take it back.** On Postcodes, press **Withdraw**, give a reason and prove it again.
+4. **Choose a role.** Sign out, sign in as **analyst**, and open **Footfall**. The form asks for a role. On Staff Uploads it doesn't, because only a Product Owner may accept an exception.
+5. **Try the Viewer.** Sign out and sign in as **viewer**. Every button says why it can't be used.
+
+**C. Two people**
+
+1. **Two windows.** Open the address in a normal window and sign in as **owner**. Open it in a private window and sign in as **analyst**.
+2. **The same table.** In both, open **Contoso Stores**, **Postcodes**, press **Explain how it's loaded**, fill it in for the **Stores team** (the analyst also picks a role under **Sign as**), press **Continue**, tick, and type **Postcodes**.
+3. **Both prove it.** In both, press **Prove it's me and sign**, so that both are at the sign-in page. Sign in as owner first: it says Signed. Then as analyst: "Someone signed this decision in the meantime. Nothing was signed for you," and then what changed.
+4. **Different tables.** As owner, accept **Staff Uploads** as an exception, up to the sign-in page. As analyst, change the explanation of **Postcodes** and sign it. Then finish as owner. Both are signed.
+5. **Check the ledger.** Press Enter in the window you started the app from. It says the chain is intact.
+
+**D. Who sees what**
+
+1. **Owner.** Sign in as **owner**. Coverage lists every model. On Map, pick **Contoso Stores** and remember it. No line says that something is left out.
+2. **Analyst.** In the private window, sign in as **analyst**. Coverage lists **Contoso Stores** and nothing else, and says "This shows only what you have access to." On Map, only that model and what feeds or uses it can be picked.
+3. **A hidden address.** As owner, open **Contoso Supply**, **Supplier Scorecard**, and copy its address into the analyst's window. It says "This table isn't here". Change a few letters at the end of the address: the same words.
+4. **Something hidden in a chain.** Sign out and sign in as **product**. Open **Sales Customers**. The map has a dotted box, "Something you don't have access to". Under Decide, no button works, and each says "Part of this is something you don't have access to".
+5. **Decisions.** Still as product, open Decisions. The number in the menu is smaller than the owner's, and no decision names a table of another model.
+6. **No models.** Sign in as **admin**. Coverage, Map and Decisions each say "You don't have access to any models yet. Ask your administrator."
+7. **Viewer.** Sign in as **viewer**. Two models are listed. You can open everything in them, and no button signs.
+
+**E. Stop.** Press Ctrl+C in the window you started the app from. It says that Keycloak, the database and the practice copy are gone.
+
+The check with only the keyboard and with Narrator has a page of its own: [web_app_accessibility.md](web_app_accessibility.md).

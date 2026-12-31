@@ -103,6 +103,9 @@ def table_id(scanned: bool, row: Any) -> str:
     return short_id("table", scanned, row.model_key, row.key or row.table)
 
 
+NO_TABLE = "This table isn't in the model any more, or you don't have access to it."      # the same for both, so nobody can tell which
+
+
 def model_id(m: ModelView) -> str:
     return short_id("model", m.scanned, m.tables[0].row.model_key if m.tables else m.name)
 
@@ -251,7 +254,7 @@ def find_table(view: View, which: str) -> tuple[ModelView, TableView]:
         for t in m.tables:
             if table_id(m.scanned, t.row) == which:
                 return m, t
-    raise Gone("This table is no longer in the model.")
+    raise Gone(NO_TABLE)
 
 
 @dataclass(frozen=True)

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useId, useRef, type ReactNode } from 'react'
-import { asProblem, type Problem } from './api'
+import { asProblem, type Problem, type Read } from './api'
 import { hasMoved } from './go'
 import { LOOKS, NAME } from './generated/core'
 
@@ -40,6 +40,12 @@ export function Title({ page, readAt, readAgain, children }: { page: string; rea
       )}
     </div>
   )
+}
+
+/** What a screen says to somebody who can't see everything. */
+export function Yours({ of }: { of?: Read }) {
+  if (of?.no_models) return <p className="card">{of.no_models}</p>
+  return of?.only_yours ? <p className="muted small">{of.only_yours}</p> : null
 }
 
 /** Said once, while lineage is worked out. */

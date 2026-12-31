@@ -38,7 +38,7 @@ from fastapi.responses import JSONResponse, Response  # noqa: E402
 from starlette.exceptions import HTTPException  # noqa: E402
 
 import build_web  # noqa: E402
-from countersign_core import lineage_review, lineage_screens, practice  # noqa: E402
+from countersign_core import access, lineage_review, lineage_screens, lineage_seen, lineage_signing, practice  # noqa: E402
 from countersign_core.product import NAME as PRODUCT  # noqa: E402
 from countersign_core.project import DEFAULT_ROOT, Project  # noqa: E402
 from countersign_core.settings import MissingSettings, SettingsError, UnreadableSettings, load_setting, load_settings  # noqa: E402
@@ -152,9 +152,9 @@ def make_app(session: Session, pages: dict[str, bytes], port: int = PORT) -> Gua
         return answer
 
     def about_reading(now: Reading) -> dict:
-        """Which reading an answer is from, and how many decisions are signed: the menu shows it. None when that couldn't be looked up."""
-        facts = now.state.report.decisions
-        return {"read": now.id, "read_at": now.at, "decisions": None if facts.problem else len(facts.found)}
+        """Which reading an answer is from, how many of the decisions this person may see are signed (the menu shows it; None when that couldn't be looked up),
+        and whether something is left out for them."""
+        return {"read": now.id, "read_at": now.at, "decisions": None if now.state.report.decisions.problem else len(now.facts), **now.access}
 
     @app.get("/api/lineage/models")
     def models(again: bool = False):
@@ -257,6 +257,14 @@ def signing_in(project: Project, secret: str) -> SignIn:
     return SignIn(project, Client(provider), found, f"http://{HOST}:{PORT}", lambda said: print(said, flush=True))
 
 
+def who_sees_what(project: Project) -> list[str]:
+    """Said once at the start, where people sign in: the patterns of access.models that match nothing, or overlap. Raises CantServe on a mistake in the settings."""
+    try:
+        return access.warnings(access.rules(project), lineage_seen.models_of(lineage_signing.load(project).report).values())
+    except SettingsError as e:
+        raise CantServe(f"the settings that say who sees what can't be used. {e}") from None
+
+
 def serve(project: Project, pages: dict[str, bytes], banner: str = "", sign_in: SignIn | None = None) -> None:
     print(f"Open http://{HOST}:{PORT} in a browser. Ctrl+C here stops {PRODUCT}.", flush=True)
     try:
@@ -338,6 +346,8 @@ def main(argv: list[str] | None = None) -> int:
             with practice_database.running() as database, practice.make(Project(DEFAULT_ROOT), examples=args.with_examples, database=database) as copy:
                 print(practice.BANNER)
                 practice.people_sign_in(copy, people.issuer, people.client_id, people.roles, people.links)
+                for line in who_sees_what(copy.project):
+                    print(line, flush=True)
                 sign_in = signing_in(copy.project, people.secret)
                 print("Starting Keycloak. This takes up to two minutes.", flush=True)
                 with people.running(sign_in.client.reachable):

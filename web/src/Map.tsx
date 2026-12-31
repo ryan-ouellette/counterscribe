@@ -1,7 +1,7 @@
 import { useRead, type MapAnswer } from './api'
 import { toMap } from './go'
 import { LOOKS } from './generated/core'
-import { Failed, Icon, Title, Working } from './parts'
+import { Failed, Icon, Title, Working, Yours } from './parts'
 import { Picture } from './Picture'
 
 const UNREAD = "Couldn't check"
@@ -27,7 +27,8 @@ export function Map({ id }: { id: string }) {
       )}
       {problem && <Failed title={problem.gone ? "This map isn't here" : "Lineage couldn't be worked out"} problem={problem} again={readAgain} />}
       {problem?.gone && <p><a href={toMap()}>Show the first model</a></p>}
-      {answer && !answer.choices.length && <p className="card">No models are set up for lineage. Add one under <code>model_source.folders</code>.</p>}
+      <Yours of={answer} />
+      {answer && !answer.choices.length && !answer.no_models && <p className="card">No models are set up for lineage. Add one under <code>model_source.folders</code>.</p>}
       {answer?.unread && <Unread name={answer.name} why={answer.unread} />}
       {answer?.picture && (answer.picture.empty
         ? <p className="card">{answer.name}: Nothing feeds or uses this.</p>

@@ -17,7 +17,7 @@ import math
 import unicodedata
 from dataclasses import dataclass
 
-from .lineage_graph import BROKEN, COULDNT, DECLARED, NO_SOURCE, PARTLY, TRACED
+from .lineage_graph import BROKEN, COULDNT, DECLARED, HIDDEN, NO_SOURCE, PARTLY, TRACED
 from .lineage_layout import BETWEEN, BOX, Placed, lay_out
 from .lineage_view import DASHED, DOTTED, GAP, GAPS, STEPS, WAVY, Box, Picture, Story, plural
 
@@ -217,11 +217,13 @@ def _head(p: Picture, column: int, main: int, kinds: set[str]) -> str:
     """Every column has a heading. A column of one kind of thing is called that."""
     if column == main:
         return p.heads[2]
+    if column < main and kinds == {HIDDEN}:              # it may be a source, or not
+        return "Not shown"
     if column == 0:
         return p.heads[0]
     if column == main + 1:
         return p.used_by
-    kinds = kinds - {GAP}
+    kinds = kinds - {GAP, HIDDEN}
     return next(iter(kinds)) if len(kinds) == 1 and kinds != {STEPS} else p.heads[1] if column < main else p.used_by
 
 

@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-30T18:58:16",
+  "checked_at": "2026-12-30T23:32:56",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 242,
+  "passed": 244,
   "failed": 0,
   "not_checked": 0,
-  "total": 242,
+  "total": 244,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "109 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "111 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -193,7 +193,7 @@
       "check": "every safety check group and every unit test runs in a CI job, and no job or step may be skipped or fail unseen",
       "status": "passed",
       "passed": true,
-      "detail": "22 groups, every check in them and every unit test, over 3 jobs"
+      "detail": "22 groups, every check in them and every unit test, over 3 jobs; run_pipeline.ps1 runs every test file once too, in the same 2 groups"
     },
     {
       "group": "ci",
@@ -319,7 +319,7 @@
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "228 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "229 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -417,7 +417,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "654 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "662 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -1390,7 +1390,7 @@
       "check": "a second organization works from settings alone, and no organization's names are in the code",
       "status": "passed",
       "passed": true,
-      "detail": "4 tables, 4 statuses from its own settings; 50 warehouse, source and team names looked for in 146 scripts"
+      "detail": "4 tables, 4 statuses from its own settings; 50 warehouse, source and team names looked for in 149 scripts"
     },
     {
       "group": "lineage",
@@ -1607,7 +1607,7 @@
       "check": "only the web app's folder loads a web framework, and it loads nothing from the AI side",
       "status": "passed",
       "passed": true,
-      "detail": "109 core modules load no web framework; the web app's service loads none of the AI side (ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server)"
+      "detail": "111 core modules load no web framework; the web app's service loads none of the AI side (ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server)"
     },
     {
       "group": "web app",
@@ -1692,6 +1692,20 @@
       "status": "passed",
       "passed": true,
       "detail": "114 earlier entries are valid and none is new; 4 claims that could name a person stop the signature before anything is saved; only the workflow says proofs are elsewhere"
+    },
+    {
+      "group": "web app",
+      "check": "every call asks who may see it, and nobody sees a model that no setting gives them",
+      "status": "passed",
+      "passed": true,
+      "detail": "8 addresses, each tried by a Viewer, an Admin and an Analyst that no setting gives a model"
+    },
+    {
+      "group": "web app",
+      "check": "nothing somebody can't see shows in a count, a search, a map, a decision or an error",
+      "status": "passed",
+      "passed": true,
+      "detail": "18 hidden names on none of 23 answers; 27 hidden tables answer like one that isn't there"
     },
     {
       "group": "web app",

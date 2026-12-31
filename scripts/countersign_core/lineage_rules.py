@@ -72,6 +72,7 @@ class Row:
     by_owner: bool = False              # it passes, and a step on the way rests on an owner's signed decision
     accepted_until: str = ""            # it failed, and its owner signed an exception that counts until this day
     decisions: list[ld.Fact] = field(default_factory=list)          # every signed decision about it or a place behind it
+    hidden: bool = False                # part of its chain was taken out for whoever looks (lineage_seen.py). Never in a file
 
     @property
     def subject(self) -> str:
@@ -110,6 +111,7 @@ class LineageReport:
     scan_rows: list[Row] = field(default_factory=list)            # the scanned models' tables, counted apart
     usage: dict[str, Usage] = field(default_factory=dict)         # pbi:<model> or svc:model:<ID> -> what uses it
     decisions: ld.Facts = ld.Facts(ld.NOT_LOOKED_UP.problem)      # every signed decision, and whether it counts today
+    whole: bool = True                  # False: what somebody may not see was taken out (lineage_seen.py)
 
     @staticmethod
     def counts(rows: list[Row]) -> dict[str, int]:

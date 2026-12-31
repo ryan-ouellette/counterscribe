@@ -3,6 +3,8 @@
 Holds no rule about lineage or signing: it calls the core and keeps the answer. The real project is only ever read here. banner is what
 main.py hands over when it made a practice copy itself. sign_in is there when people sign in to use it (sign_in.py): then every request is one
 person's, or nobody's, and each signature needs a proof that this person signed in again for that very decision (docs/plans/platform.md, section 2.2).
+What each person may see comes from access.py, asked again at every request: everybody shares one run of the lineage rules, and each screen is made
+from what _seen leaves of it for whoever is asking.
 Signing needs more than that: the core is asked, each time, whether this process made the project's folder (lineage_signing.signs_on_a_screen). No setting,
 file or request can claim either.
 
@@ -21,15 +23,17 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import hashlib
+import json
 import secrets
 import sys
 import threading
 from contextvars import ContextVar
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, fields, is_dataclass, replace
 
-from countersign_core import lineage_review, lineage_screens, lineage_signing, lineage_view, web_identity
-from countersign_core.lineage_decision import EXCEPTION, KINDS, LINK, LOAD, WITHDRAWN, Fact
+from countersign_core import access, lineage_review, lineage_screens, lineage_seen, lineage_signing, lineage_view, web_identity
+from countersign_core.lineage_decision import EXCEPTION, KINDS, LINK, LOAD, WITHDRAWN, Fact, about
 from countersign_core.model_files import staged_or_tracked_data_files
 from countersign_core.project import Project
 from countersign_core.settings import SettingsError, UnreadableSettings, load_setting
@@ -45,7 +49,19 @@ NO_ACCESS = {"problem": "You don't have access. Ask your administrator.", "why":
 DONE = {False: "signed", True: "withdrawn"}
 WITHDRAW = "withdraw"                                    # the kind of a form that takes a decision back
 _SID: ContextVar[str] = ContextVar("session_number", default="")                   # the session this request came with
+NOT_THERE = lineage_screens.NO_TABLE
 NOT_SIGNED_NOW = "That decision isn't signed any more. Read again to see what is."
+
+
+def _flat(value):
+    """Plain values that say the same whenever they hold the same: a set in one order."""
+    if is_dataclass(value):
+        return [_flat(getattr(value, f.name)) for f in fields(value)]
+    if isinstance(value, dict):
+        return sorted([repr(k), _flat(v)] for k, v in value.items())
+    if isinstance(value, (set, frozenset)):
+        return sorted(map(repr, value))
+    return [_flat(v) for v in value] if isinstance(value, (list, tuple)) else repr(value)
 
 
 class OnlyRead(RuntimeError):
@@ -77,12 +93,29 @@ class CantRead(RuntimeError):
 
 @dataclass(frozen=True)
 class Reading:
-    """One run of the lineage rules. Every list a screen shows comes from the same one, so its numbers agree."""
+    """One run of the lineage rules, as one person may see it. Every list a screen shows comes from the same one, so its numbers agree."""
     id: str
     at: str
     view: lineage_view.View
     state: lineage_signing.State                         # what the core needs to say which decisions are allowed
-    moves: str = ""                                     # what the ledger was at, where others can sign as well (lineage_review.moves)
+    facts: list[Fact]                                    # what is signed now
+    withdrawn: list[Fact]
+
+    @property
+    def access(self) -> dict:
+        """What every screen says about it. Never how much is left out."""
+        sight = self.state.sight
+        return {"only_yours": "" if sight.full else access.ONLY_YOURS, "no_models": "" if sight.full or sight.seen else access.NO_MODELS}
+
+
+@dataclass
+class Run:
+    """One run, with everything in it. It never leaves this module: Session._seen makes a Reading of it for each person."""
+    id: str
+    at: str
+    state: lineage_signing.State
+    moves: str = ""                                      # what the ledger was at, where others can sign as well (lineage_review.moves)
+    seen: dict[access.Asking, Reading] = field(default_factory=dict)
 
 
 class Session:
@@ -91,7 +124,8 @@ class Session:
         self.open: frozenset[str] = frozenset()          # what anybody may ask for: the page itself and signing out. main.py says which
         self.signed_out: frozenset[str] = frozenset()    # and what somebody who isn't signed in needs as well, to do so
         self._lock = threading.Lock()                    # requests run side by side: one works it out, the others wait for it
-        self._newest: Reading | None = None
+        self._newest: Run | None = None
+        self._shown_as: dict[access.Asking, tuple[str, str, str]] = {}       # what somebody who can't see everything was shown last: its hash, ID and time
         self._signing = threading.Lock()                 # one signature or withdrawal at a time, from the last check until it is written
         self._reviews = Reviews()
 
@@ -133,13 +167,45 @@ class Session:
     def reading(self, again: bool = False) -> Reading:
         """The newest reading. again: work it out now. When that fails there is none, so an old one is never shown as if it were current. With a database, it is
         asked each time whether somebody signed since, and when it doesn't answer, nothing is shown."""
+        who = self._asking()
         with self._lock:
-            if self._newest and self._newest.moves:
-                again = again or lineage_review.moves(self.project) != self._newest.moves
-            if again or self._newest is None:
+            newer = bool(self._newest and self._newest.moves) and lineage_review.moves(self.project) != self._newest.moves
+            if again or newer or self._newest is None:
                 self._newest = None
                 self._newest = self._read()
-            return self._newest
+            return self._seen(self._newest, who, again)
+
+    def _asking(self) -> access.Asking:
+        """Raises CantRead when the settings that say who sees what can't be read: then nobody sees anything."""
+        try:
+            return access.asking(self.project)
+        except SettingsError:
+            raise CantRead(access.CANT_TELL) from None
+
+    def _seen(self, run: Run, who: access.Asking, again: bool) -> Reading:
+        """The run as this person may see it. Its number and time are the run's own, except for somebody who can't see everything: theirs stay as they were
+        while what they see stays the same, so nobody can tell from them that something hidden changed."""
+        if who in run.seen and not again:
+            return run.seen[who]
+        state = lineage_signing.seen_by(run.state, who)
+        report = lineage_seen.limited(state.report, state.sight)
+        # nothing set up is not an error: the screen says so, and what the core said about it is its note
+        if state.report.problem and load_setting(self.project, "model_source.folders"):
+            raise CantRead(report.problem)
+        view = lineage_view.build(report, most=sys.maxsize)
+        if state.report.problem:
+            view = replace(view, notes=[*view.notes, report.problem])
+        now = Reading(run.id, run.at, view, state, lineage_signing.decided(state), lineage_signing.withdrawn(state))
+        if not state.sight.full:
+            what = hashlib.sha256(json.dumps([_flat(replace(view, checked_at="")), _flat(now.facts), _flat(now.withdrawn)]).encode()).hexdigest()
+            last = self._shown_as.get(who)
+            if last and last[0] == what and not again:
+                now = replace(now, id=last[1], at=last[2])
+            elif not last or last[0] != what:
+                now = replace(now, id=secrets.token_hex(6))
+            self._shown_as[who] = (what, now.id, now.at)
+        run.seen[who] = now
+        return now
 
     # ---- what the screens show, with what the core allows
 
@@ -171,7 +237,9 @@ class Session:
 
     def decisions(self, now: Reading) -> dict:
         nobody, _ = lineage_signing.actions(now.state, None)
-        return lineage_screens.decisions(now.view, now.state.report.decisions, lineage_signing.withdrawn(now.state), nobody,
+        facts = now.state.report.decisions
+        facts = replace(facts, found=tuple(now.facts), ignored=facts.ignored if now.state.sight.full else 0)
+        return lineage_screens.decisions(now.view, facts, now.withdrawn, nobody,
                                          lambda f: self._asked(now, f, nobody))
 
     def _why_not(self, nobody: str, refused: list[str]) -> list[str]:
@@ -190,7 +258,7 @@ class Session:
                                      lineage_signing.roles_to_withdraw(now.state, fact.item))
 
     def _decision(self, now: Reading, which: str) -> Fact:
-        for f in now.state.report.decisions.found:
+        for f in now.facts:
             if lineage_screens.decision_id(f.item) == which:
                 return f
         raise lineage_screens.Gone(NOT_SIGNED_NOW)
@@ -243,6 +311,8 @@ class Session:
     def _from_core(self, ask: Callable):
         try:
             return ask()
+        except lineage_review.NotSeen:                   # gone, or not theirs to see any more: the same words as for a table that isn't there
+            raise lineage_screens.Gone(NOT_THERE) from None
         except SettingsError as e:
             raise CantRead(e.words if isinstance(e, UnreadableSettings) else str(e), getattr(e, "details", "")) from None
 
@@ -254,12 +324,12 @@ class Session:
                kept: dict | None = None) -> dict:
         """The problems, or the confirm step, and every signed decision as it is now, because the page around the form may be older. Only what can be
         written gets a token."""
-        state = self._from_core(lambda: lineage_signing.load(self.project))
+        state = self._from_core(lambda: lineage_signing.load(self.project))          # as this person may see it
         name = lineage_screens.clean(name).strip()       # as the page shows it, so it can be typed
         kept = kept or {**vars(form), "sources": picked or []}                      # what was typed, so nothing is lost on the way to the sign-in page
         token = "" if found.problems else self._reviews.add(found, name, names, kept, self._whose())
         return {**lineage_screens.confirm(found, name, token, MINUTES, names, self.sign_in is not None),
-                "decisions": lineage_screens.as_they_are([*state.report.decisions.found, *lineage_signing.withdrawn(state)])}
+                "decisions": lineage_screens.as_they_are([*lineage_signing.decided(state), *lineage_signing.withdrawn(state)])}
 
     def prove(self, token: str, checked: bool, name: str, opened: str) -> tuple[dict, str]:
         """(the answer, the trip cookie's number). The check can still be used after this. opened: which form was open on the page, for the way back."""
@@ -289,9 +359,17 @@ class Session:
             raise lineage_screens.Gone("Nothing is waiting here.")
         with contextlib.suppress(NotUsable):
             review = self._reviews.peek(found.token, self._whose())
+            if not self._still_theirs(review):
+                raise lineage_screens.Gone("Nothing is waiting here.")
             confirm = lineage_screens.confirm(review.seen, review.name, found.token if found.state == PROVED else "", MINUTES, review.names, True)["confirm"]
             return lineage_screens.came_back(found.state, found.claims, found.kept, confirm)
+        if found.kept.get("table"):                      # what was typed can name a table that isn't theirs to see any more
+            lineage_screens.find_table(self.reading().view, found.kept["table"])
         return lineage_screens.came_back(LATE if found.state == PROVED else found.state, found.claims, found.kept, None)
+
+    def _still_theirs(self, review: Review) -> bool:
+        """Whether this person may still see what they were about to decide. Their access can be taken away while they are on the sign-in page."""
+        return self.reading().state.sight.node(about(review.seen.writes[1]))
 
     def _changed(self, e: lineage_review.Changed, review: Review) -> dict:
         return {"result": "changed", "changed": lineage_screens.plain(e.said), "review": self._shown(e.now, review.name, review.names, kept=review.kept)}
@@ -319,7 +397,7 @@ class Session:
             if checked is not True or name.strip() != review.name:
                 return {"result": "not confirmed"}
             try:
-                how(review.seen, proof)
+                self._from_core(lambda: how(review.seen, proof))
             except lineage_review.Changed as e:
                 return self._changed(e, review)
             except lineage_review.NotWritten as e:
@@ -350,7 +428,7 @@ class Session:
         with self._lock:
             self._newest = None
 
-    def _read(self) -> Reading:
+    def _read(self) -> Run:
         found, _ = staged_or_tracked_data_files(self.project.root)
         if found:
             raise CantRead("a Power BI data file is tracked or staged in git. Run python scripts/scan_lineage.py: it says which, and what to do")
@@ -361,10 +439,4 @@ class Session:
             raise CantRead(e.words, e.details) from None
         except SettingsError as e:
             raise CantRead(str(e)) from None
-        report = state.report
-        # nothing set up is not an error: the screen says so, and what the core said about it is its note
-        if report.problem and load_setting(self.project, "model_source.folders"):
-            raise CantRead(report.problem)
-        view = lineage_view.build(report, most=sys.maxsize)
-        view = replace(view, notes=[*view.notes, report.problem]) if report.problem else view
-        return Reading(secrets.token_hex(6), dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), view, state, moves)
+        return Run(secrets.token_hex(6), dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), state, moves)

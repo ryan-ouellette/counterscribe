@@ -33,6 +33,14 @@
     {
      "name": "cs-admins",
      "description": "Admin"
+    },
+    {
+     "name": "cs-stores",
+     "description": "Opens Contoso Stores. Not a role in the app"
+    },
+    {
+     "name": "cs-supply",
+     "description": "Opens Contoso Supply. Not a role in the app"
     }
    ]
   }
@@ -182,7 +190,8 @@
    "clientRoles": {
     "counterscribe": [
      "cs-analysts",
-     "cs-product"
+     "cs-product",
+     "cs-stores"
     ]
    }
   },
@@ -204,7 +213,8 @@
    "requiredActions": [],
    "clientRoles": {
     "counterscribe": [
-     "cs-product"
+     "cs-product",
+     "cs-supply"
     ]
    }
   },
@@ -226,7 +236,9 @@
    "requiredActions": [],
    "clientRoles": {
     "counterscribe": [
-     "cs-viewers"
+     "cs-viewers",
+     "cs-stores",
+     "cs-supply"
     ]
    }
   },

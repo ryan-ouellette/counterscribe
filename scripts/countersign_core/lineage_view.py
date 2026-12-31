@@ -21,7 +21,7 @@ import re
 from dataclasses import dataclass, field
 
 from . import lineage_decision as ld, rules
-from .lineage_graph import (BROKEN, BROKEN_END, BY_DECLARATION, BY_OWNER, COULDNT, DECLARED, NO_SOURCE, PARTLY, SAID, STATUSES, TRACED, TYPED,
+from .lineage_graph import (BROKEN, BROKEN_END, BY_DECLARATION, BY_OWNER, COULDNT, DECLARED, HIDDEN, NO_SOURCE, PARTLY, SAID, STATUSES, TRACED, TYPED,
                             UNKNOWN_END, End, Graph)
 from .lineage_rules import LineageReport, Row
 from .lineage_service import SCAN_TABLE
@@ -51,7 +51,7 @@ class Box:
     key: str
     lines: list[str]                                     # its name; one per step, in order, when a chain is folded into one box
     sub: str
-    look: str = "plain"                                  # plain, table, focus, used, risk, accepted, broken, none, unknown
+    look: str = "plain"                                  # plain, table, focus, used, risk, accepted, broken, none, unknown, or closed: something this person may not see
     full: str = ""                                       # everything, for the tooltip
     status: str | None = None                            # a table's, one of STATUSES
     native: bool = False
@@ -93,6 +93,7 @@ class TableView:
     users: dict[str, int] = field(default_factory=dict)  # kind -> how many are known to use this table
     loose: list[str] = field(default_factory=list)       # what uses the model, with no word on which tables
     empty: dict[str, int] = field(default_factory=dict)  # kind -> reports and pages on the model that have no visuals yet
+    more: bool = False                                   # something this person may not see uses it as well
     why: str = ""
 
 
@@ -263,6 +264,8 @@ class _Maker:
 
     def box(self, key: str, look: str = "") -> Box:
         n = self.g.nodes[key]
+        if n.kind == HIDDEN:
+            return Box(key, [n.label], "", "closed", n.label, kind=HIDDEN)
         row = self.rows.get(key)
         look = look or ("table" if n.kind in TABLES else "broken" if n.kind == "personal location" else "plain")
         sub = "masked: it holds a name, or is on a local drive" if n.kind == "personal location" else \
@@ -444,6 +447,8 @@ class _Maker:
             for up in self.up.get(waiting.pop(), ()):
                 if up in self.rows:
                     found += [self.rows[up].accepted_until] if self.bad(up) else []
+                elif self.g.nodes[up].kind == HIDDEN:    # nobody can say that all of it is accepted
+                    return ""
                 elif up not in seen and self.g.nodes[up].kind in DOWNSTREAM and self.g.nodes[up].kind != MODEL:
                     seen.add(up)
                     waiting.append(up)
@@ -601,8 +606,8 @@ def _table(maker: _Maker, table_id: str, row: Row, usage: Usage | None, looked: 
     bad = [w for w in ways if w[0].look in ("broken", "unknown")]
     starts = [w[0].lines[0] for w in ways if w[0].look not in GAPS.values()]
     traced = {TRACED: _listed(starts), DECLARED: _listed(starts), NO_SOURCE: "No source", COULDNT: "Couldn't be followed",
-              PARTLY: f"{len(ways) - len(bad)} of {len(ways)} branches",
-              BROKEN: "Personal location, masked" if row.personal else
+              PARTLY: "Not all of it is shown" if row.hidden else f"{len(ways) - len(bad)} of {len(ways)} branches",
+              BROKEN: "Personal location, masked" if row.personal else "Something you don't have access to" if row.hidden and not bad else
               "Stops at " + _listed(list(dict.fromkeys(w[1].lines[0] for w in bad if len(w) > 1)) or ["the table itself"])}
     readers = {e.reader for e in maker.g.edges if e.target == row.key}
     typed = bool(row.ends) and all(e.state == TYPED for e in row.ends)
@@ -612,7 +617,7 @@ def _table(maker: _Maker, table_id: str, row: Row, usage: Usage | None, looked: 
                      [[(b.lines[0], b.sub or "Power BI table", b.look) for b in w] for w in ways], picture=fold(p), good=len(ways) - len(bad))
     # the places that have the gap, whatever kind they are; a branch that ends well only when no branch is bad
     stops = [(w[1] if len(w) > 1 else w[0], w) for w in bad]
-    found = [(b, w) for w in ways if not bad for b in [next((b for b in w if b.key in looked), None)] if b is not None]
+    found = [(b, w) for w in ways if not bad and not row.hidden for b in [next((b for b in w if b.key in looked), None)] if b is not None]
     first: dict[str, tuple[Box, list[Box]]] = {}
     for at, way in stops + found:
         first.setdefault(at.key, (at, way))
@@ -625,6 +630,9 @@ def _table(maker: _Maker, table_id: str, row: Row, usage: Usage | None, looked: 
     for k in sorted(exact, key=lambda k: (maker.g.nodes[k].kind, k)):
         kind = maker.g.nodes[k].kind
         if kind == QUERY:                                # only a step on the way to the other model's table
+            continue
+        if kind == HIDDEN:
+            view.more = True
             continue
         kind = "table" if kind in TABLES else kind
         view.users[kind] = view.users.get(kind, 0) + 1
@@ -649,12 +657,13 @@ def _tables_unknown(u: Use) -> bool:
 
 def _why(row: Row, view: TableView) -> str:
     n = len(view.loose)
-    unread = f" {n} more use{'s' if n == 1 else ''} the model, but which tables isn't known." if n else ""
+    unread = (f" {n} more use{'s' if n == 1 else ''} the model, but which tables isn't known." if n else "") \
+        + (" Something you don't have access to uses it too." if view.more else "")
     used = _users_words(view.users)
     if row.status == rules.PASSED and not row.personal:
         return (f"{used} {'uses' if sum(view.users.values()) == 1 else 'use'} it. No known risk from this table."
                 if used else "Nothing found uses it directly.") + unread
-    trouble = {PARTLY: "part of its data can't be traced", BROKEN: "nobody can say where its data comes from",
+    trouble = {PARTLY: "part of its data can't be traced", BROKEN: "its chain is broken" if row.hidden else "nobody can say where its data comes from",
                COULDNT: "where its data comes from couldn't be checked"}.get(row.lineage, "its data comes from a personal location")
     if row.personal:
         trouble = "its data comes from a personal location"
@@ -738,7 +747,7 @@ def build(report: LineageReport, only: str | None = None, most: int | None = Non
     scan = "no Service scan was looked for" if s is None else f"Service models: not checked: {s.problem}" if s.problem else \
  f"Service scan of {str(s.as_of)[:16].replace('T', ' ')} UTC" + (" (made up)" if s.stand_in else "")
     return View(models, sources, consumers, left_out, list(report.notes), report.checked_at,
-                [] if only or report.built is None else count(report.built, report.scanned), scan, [report.decisions.counts_line()],
+                [] if only or report.built is None or not report.whole else count(report.built, report.scanned), scan if report.whole or report.scan_rows else "", [report.decisions.counts_line()],
                 [f for f in report.decisions.found if not only or any(f in t.row.decisions for m in models for t in m.tables)])
 
 

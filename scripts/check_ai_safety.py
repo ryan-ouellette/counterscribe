@@ -9306,6 +9306,84 @@ def _():
     return f"{len(real)} earlier entries are valid and none is new; 4 claims that could name a person stop the signature before anything is saved; only the workflow says proofs are elsewhere"
 
 
+HIDES = [{"match": "contoso-stores*", "see": ["cs-owners", "cs-stores"], "sign": ["cs-owners", "cs-stores"]},
+         {"match": "contoso-s[au]*", "see": ["cs-owners"], "sign": ["cs-owners"]}, {"match": "svc:*", "see": ["cs-owners"], "sign": ["cs-owners"]}]
+
+
+@check("web app", "every call asks who may see it, and nobody sees a model that no setting gives them")
+def _():
+    from countersign_core import access, settings_edit, web_rules
+    problems = web_rules.access_problems(SCRIPTS)
+    assert not problems, "; ".join(problems)
+    with _people() as (project, there, app, ours, enter, _):
+        settings_edit.set_value(project.settings, "access.models", HIDES)
+        owner, nothing = enter("owner")[0], [enter(who)[0] for who in ("viewer", "admin", "analyst")]
+        now = app.session.reading()
+        table = next(iter(json.loads(app.ask(f"/api/lineage/tables?model={m['id']}", headers={"Cookie": owner})[2])["items"][0]["id"]
+                                          for m in json.loads(app.ask("/api/lineage/models", headers={"Cookie": owner})[2])["items"] if m["tables"]))
+        model = json.loads(app.ask("/api/lineage/models", headers={"Cookie": owner})[2])["items"][0]["id"]
+        # every address there is about lineage, and what it answers somebody who has a role and no model
+        asked = {"/api/lineage/models": ("", 200), "/api/lineage/map": ("", 200), "/api/lineage/decisions": ("", 200), "/api/lineage/tables": (f"?model={model}", 404),
+                 "/api/lineage/tables/{which}": ("", 404), "/api/lineage/tables/{which}/sources": ("?place=x", 404), "/api/lineage/tables/{which}/again": ("?decision=x", 404),
+                 "/api/lineage/waiting": ("?which=x", 404)}
+        routes = {r.path for r in app.app.app.routes if r.path.startswith("/api/lineage") and "GET" in (r.methods or ())}
+        assert routes == set(asked), f"addresses that this check doesn't know: {sorted(routes ^ set(asked))}"
+        names = {m.name for m in now.view.models} | {t.row.table for m in now.view.models for t in m.tables if re.search(r"[a-z][ _][A-Za-z]", t.row.table)}
+        for cookie in nothing:
+            for path, (more, status) in asked.items():
+                got, _, body = app.ask(path.replace("{which}", table) + more, headers={"Cookie": cookie})
+                assert got in (status, 403), f"{path} answers {got} to somebody without a model"
+                said = json.loads(body)
+                assert not any(n in body.decode() for n in names) and not any(said.get(k) for k in ("items", "total", "choices", "groups", "decisions", "notes")), f"{path} gives something"
+                assert got != 200 or said["no_models"] == access.NO_MODELS, f"{path} doesn't say why it is empty"
+    return f"{len(asked)} addresses, each tried by a Viewer, an Admin and an Analyst that no setting gives a model"
+
+
+@check("web app", "nothing somebody can't see shows in a count, a search, a map, a decision or an error")
+def _():
+    import dataclasses
+    from countersign_core import lineage_screens, settings_edit
+    with _people() as (project, there, app, ours, enter, _):
+        settings_edit.set_value(project.settings, "access.models", HIDES)
+        before = there.people["analyst"]
+        there.people["analyst"] = dataclasses.replace(before, roles=(*before.roles, "cs-stores"))
+        try:
+            owner, theirs = enter("owner")[0], enter("analyst")[0]
+        finally:
+            there.people["analyst"] = before
+
+        def ask(path, cookie):
+            status, headers, body = app.ask(path, headers={"Cookie": cookie})
+            return status, {k: v for k, v in headers.items() if k != "date"}, body
+        view = app.session.reading().view
+        hidden = [(m, t) for m in view.models if m.name != "Contoso Stores" for t in m.tables]
+        mine = {t.row.table for m in view.models if m.name == "Contoso Stores" for t in m.tables}
+        names = {m.name for m, _ in hidden} | {t.row.table for _, t in hidden if re.search(r"[a-z][ _][A-Za-z]", t.row.table)} - mine
+        listed = json.loads(ask("/api/lineage/models", theirs)[2])
+        assert [m["name"] for m in listed["items"]] == ["Contoso Stores"] and listed["total"] == 1, "another model is listed or counted"
+        model = listed["items"][0]
+        tables = json.loads(ask(f"/api/lineage/tables?model={model['id']}", theirs)[2])
+        assert tables["total"] == model["tables"] == len(mine), "a count includes something hidden"
+        maps = json.loads(ask("/api/lineage/map", theirs)[2])["choices"]
+        said = [ask(p, theirs)[2].decode() for p in ("/api/lineage/models", "/api/lineage/decisions", *(f"/api/lineage/map?which={c['id']}" for c in maps),
+                                                    *(f"/api/lineage/tables/{t['id']}" for t in tables["items"]))]
+        shown = sorted(n for n in names if any(n in one for one in said))
+        assert not shown, f"{len(shown)} hidden names are shown"
+        assert all(any(n in ask(p, owner)[2].decode() for p in ("/api/lineage/models", *(f"/api/lineage/tables?model={lineage_screens.model_id(m)}" for m, _ in hidden)))
+                   for n in names), "somebody who sees everything doesn't find these names either, so this proves nothing"
+        for text in sorted(names)[:5]:
+            found = json.loads(ask(f"/api/lineage/tables?model={model['id']}&text={text.replace(' ', '%20')}", theirs)[2])
+            assert found["total"] == 0, "a search finds something hidden"
+        for m, t in hidden:                              # the same answer, to the byte, as an address that never existed
+            for path in (f"/api/lineage/tables/{lineage_screens.table_id(m.scanned, t.row)}", f"/api/lineage/tables?model={lineage_screens.model_id(m)}",
+                         f"/api/lineage/map?which={lineage_screens.model_id(m)}"):
+                none = re.sub(r"[0-9a-f]{12}", "0" * 12, path)
+                assert none != path and ask(path, theirs) == ask(none, theirs), "a hidden address answers differently from one that doesn't exist"
+        count = json.loads(ask("/api/lineage/decisions", theirs)[2])["decisions"]
+        assert 0 < count < json.loads(ask("/api/lineage/decisions", owner)[2])["decisions"], "the decisions aren't counted for this person"
+    return f"{len(names)} hidden names on none of {len(said)} answers; {len(hidden)} hidden tables answer like one that isn't there"
+
+
 @check("web app", "browser packages are pinned to exact versions and run no install scripts")
 def _():
     from countersign_core import web_rules

@@ -316,7 +316,7 @@ class Saving(unittest.TestCase):
     def person(self, who: str = "owner"):
         p = PEOPLE[who]
         signer = web_identity.find(self.project, self.there.issuer, p.subject)
-        return web_identity.during(web_identity.Person(self.there.issuer, p.subject, p.name, tuple(self.there_roles[r] for r in p.roles), signer))
+        return web_identity.during(web_identity.Person(self.there.issuer, p.subject, p.name, tuple(self.there_roles[r] for r in p.roles), signer, given=p.roles))
 
     there_roles = {"cs-owners": "Business Owner", "cs-analysts": "Business Analyst"}
 

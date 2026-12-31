@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { asProblem, isStopped, read, useNewest, type List, type Model, type Models, type Problem, type Table } from './api'
 import { ACCEPTED_ICON, FILTERS } from './generated/core'
 import { toMap, toTable } from './go'
-import { Failed, Icon, plural, Status, Title, upper, Working } from './parts'
+import { Failed, Icon, plural, Status, Title, upper, Working, Yours } from './parts'
 
 const FILTER_WORDS: Record<string, string> = { all: 'All', attention: 'Needs attention', accepted: 'Accepted as an exception' }
 
@@ -36,7 +36,8 @@ export function Coverage({ wanted, setWanted }: { wanted: Wanted; setWanted: (w:
       <p className="muted">Where each Power BI table's data comes from, and where the trail stops.</p>
       <Working on={!models && !problem} />
       {problem && <Failed title="Lineage couldn't be worked out" problem={problem} again={readAgain} />}
-      {models && !model && <p className="card">No models are set up for lineage. Add one under <code>model_source.folders</code>.</p>}
+      <Yours of={models} />
+      {models && !model && !models.no_models && <p className="card">No models are set up for lineage. Add one under <code>model_source.folders</code>.</p>}
       {models && model && (
         <>
           <form className="filters" onSubmit={(e) => e.preventDefault()}>

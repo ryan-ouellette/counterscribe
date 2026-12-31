@@ -14,6 +14,7 @@
     withdrawn(...)         the decisions somebody took back
     tables_to_link(...), teams_to_name(...), days_to_accept(...)
                            what a form on a screen offers. to_sign judges what was filled in all the same
+    seen_by(state, who)    the same for one person: State.sight says what of it they may see. load() works it out for whoever is asking (access.py)
     signs_on_a_screen(...) whether a screen may sign here: only in a practice copy that this same process made. Where people sign in to it, only somebody
                            who did, and each signature needs its own proof (signing.commit and revoke ask for it)
     roles_to_decide(...), roles_to_withdraw(...)
@@ -23,8 +24,8 @@ Lineage and AI code never load this module: it reads the ledger. What a decision
 lineage_decided.py, which gets the signed text handed in.
 
 A decision is signed only when all of this holds, checked in this order: decisions are switched on; the person's role may make this kind;
-the place is one a person can speak for (never a personal location, never a query that couldn't be read); they may decide for its team;
-the table can be read in full right now; and every model that reaches it is public and real. Signed text is kept in git, so a model that
+they may see all that it is about; the place is one a person can speak for (never a personal location, never a query that couldn't be read); they may
+decide about its models and for its team; the table can be read in full right now; and every model that reaches it is public and real. Signed text is kept in git, so a model that
 isn't public can't have one. Made-up data is accepted in two places only (_made_up_accepted): a test run in a temporary project, and a
 practice copy that this same process made (practice.py).
 
@@ -38,7 +39,7 @@ import datetime as dt
 import re
 from dataclasses import dataclass, field, replace
 
-from . import ledger, lineage_decision as ld, lineage_rules, model_levels, pbi_links, practice, proofs, rules, scan_store, snapshots, web_identity
+from . import access, ledger, lineage_decision as ld, lineage_rules, lineage_seen, model_levels, pbi_links, practice, proofs, rules, scan_store, snapshots, web_identity
 from .identity import IdentityError, Signer, acting, identity_source, roles_to_sign_in
 from .items import Item
 from .ledger_store import ledger_store
@@ -174,6 +175,7 @@ class Action:
 
 @dataclass
 class State:
+    """report, rows, ends and reached_by hold everything there is, because a decision is judged on all of it. What may be shown is what sight lets through."""
     project: Project
     report: LineageReport
     today: dt.date
@@ -186,6 +188,7 @@ class State:
     ends: dict[str, list[dict[str, str]]] = field(default_factory=dict)  # the same -> every place its chain stops
     reached_by: dict[str, list[Row]] = field(default_factory=dict)       # a node -> the tables that reach it
     places: Places | None = None
+    sight: lineage_seen.Sight = field(default_factory=lambda: lineage_seen.Sight(access.Asking(), False))      # nothing, until load() says what
 
     @property
     def graph(self):
@@ -200,12 +203,13 @@ class State:
 
 def load(project: Project, now: dt.datetime | None = None) -> State:
     """Raises SettingsError on a broken setting. Reads files on disk only."""
+    who = access.asking(project)
     block = load_setting(project, "lineage")
     report = lineage_rules.run(project, now.astimezone(dt.timezone.utc) if now else None, decisions=signatures(project))
     state = State(project, report, this_day(now), block["decisions"], block["owners"], _people(project), identity_patterns_for(project))
     if report.built is None:
         state.problem = report.problem or "lineage couldn't be worked out"
-        return state
+        return seen_by(state, who)
     state.places = Places(report.built)
     for row in report.rows + report.scan_rows:
         if row.key is None:
@@ -214,7 +218,11 @@ def load(project: Project, now: dt.datetime | None = None) -> State:
         state.ends[row.key] = stops(state.graph, row.key, block["max_hops"])
         for node in state.places.behind(row.key):
             state.reached_by.setdefault(node, []).append(row)
-    return state
+    return seen_by(state, who)
+
+
+def seen_by(state: State, who: access.Asking) -> State:
+    return replace(state, sight=lineage_seen.look(state.report, who))
 
 
 def _people(project: Project) -> dict[str, Signer]:
@@ -236,13 +244,18 @@ def _teams(state: State, key: str, rows: list[Row]) -> list[str]:
 
 
 def _listed(state: State, team: str) -> set[str]:
-    """The signers settings list for an owner. Two declared sources can give a table two teams, shown with a comma between."""
+    """The signers and the groups that settings list for an owner. Two declared sources can give a table two teams, shown with a comma between."""
     teams = state.settings["teams"]
     return {s for name in {team, *team.split(", ")} for s in teams.get(name, ())}
 
 
+def _on_the_list(state: State, signer: str, team: str) -> bool:
+    """By their signer ID, or by a directory group that the sign-in service says they are in."""
+    return any(signer == member or access.in_group(member, web_identity.current()) for member in _listed(state, team))
+
+
 def _speaks_for(state: State, signer: str, key: str, rows: list[Row]) -> bool:
-    if any(signer in _listed(state, team) for team in _teams(state, key, rows)):
+    if any(_on_the_list(state, signer, team) for team in _teams(state, key, rows)):
         return True
     if key not in state.rows and lineage_rules.named_owner(key, state.owners):
         return False                                 # a warehouse table with an owner of its own: only that team
@@ -265,6 +278,16 @@ def _team_problem(state: State, signer: str, key: str, rows: list[Row]) -> str |
     empty = not any(_listed(state, t) for t in teams)
     return f"it belongs to {' or '.join(teams)}, and " + ("no signer is listed for it" if empty else "you aren't listed for it") \
         + " (lineage.decisions.teams)"
+
+
+def _all_shown(state: State, key: str) -> bool:
+    """Whether this person can see all that a decision about this place rests on and changes, and all that is signed about it now."""
+    return state.sight.full or state.sight.whole(key) and all(lineage_seen.all_shown(f, state.sight) for f in state.report.decisions.found if ld.about(f.item) == key)
+
+
+def _access_no(state: State, key: str, team=lambda: None) -> str:
+    """Why this person may not decide about this place, from access.may_sign: seeing all of it, then its models, then its team."""
+    return access.may_sign(state.sight.who, state.sight.place(key, team=team)) if _all_shown(state, key) else access.PART_HIDDEN
 
 
 def roles_to_decide(state: State, kind: str) -> list[str]:
@@ -307,7 +330,7 @@ def _may_withdraw(state: State, entry: dict, signer: str, role: str | None = Non
     definition, _ = _signed_text(state.project, entry)
     teams = [lineage_rules.named_owner(key, state.owners) or (definition or {}).get("team") or ""]
     model = (state.report.built.entries.get(key.split(":")[1]) or {}).get("owner") if entry["kind"] == ld.EXCEPTION else None
-    return signer == model or any(signer in _listed(state, t) for t in teams)
+    return signer == model or any(_on_the_list(state, signer, t) for t in teams)
 
 
 # ---------------------------------------------------------------- the text a person types
@@ -415,16 +438,20 @@ def tables_to_link(state: State, place: str, text: str = "") -> tuple[list[tuple
     if wh.reader != "none" and wh.read is None:
         return [], f"{wh.label} couldn't be read: {wh.read_problem}"
     words = text.casefold().split()
-    named = ((key, state.places.label(key)) for key in state.places.tables[wh.name] if key != place and _source_no(state, wh, key, "") is None)
+    named = ((key, state.places.label(key)) for key in state.places.tables[wh.name]
+             if key != place and state.sight.offers(key) and _source_no(state, wh, key, "") is None)
     found = sorted(((key, name) for key, name in named if all(w in name.casefold() for w in words)), key=lambda f: (f[1].casefold(), f[0]))
     short = wh.read is not None and any(wh.read.part(d, OBJECTS).state != PRESENT for d in wh.databases)
     return found, f"The list of tables in {wh.label} wasn't read in full" if short else ""
 
 
 def teams_to_name(state: State, key: str) -> list[str]:
-    """The teams an explanation could name: the table's own first."""
-    row = state.rows.get(key)
-    return list(dict.fromkeys([*([row.owner] if row and row.owner in state.settings["teams"] else []), *sorted(state.settings["teams"])]))
+    """The teams an explanation could name: the table's own first. Somebody who can't see everything gets the ones of the tables they do see."""
+    row, teams = state.rows.get(key), state.settings["teams"]
+    seen = [r for r in state.rows.values() if state.sight.row(r) and (state.sight.full or state.sight.whole(r.key))]
+    known = {name for r in seen for name in (*r.owner.split(", "), *(f.team for f in r.decisions if _all_shown(state, ld.about(f.item))))}
+    return list(dict.fromkeys([*([row.owner] if row and row.owner in teams and (state.sight.full or row.owner in known) else []),
+                               *sorted(t for t in teams if state.sight.full or t in known)]))
 
 
 def days_to_accept(state: State) -> tuple[dt.date, dt.date]:
@@ -519,13 +546,15 @@ def _anyone_no(state: State, kind: str, signer: Signer | None) -> No | None:
 def _gap_no(state: State, node: Node, signer: Signer) -> No | None:
     """What stops a link or an explanation for this place."""
     stop, rows = stop_at(state.graph, node), state.reached_by[node.key]
+    if not _all_shown(state, node.key):                  # before anything else is said about it
+        return No(access.PART_HIDDEN)
     if stop.personal:
         return No(PERSONAL)
     if stop.recorded or stop.declared:
         return No("nothing is missing there: " + ("a system records what fills it" if stop.recorded else "settings declare it"))
     if stop.gap is None:
         return No(f"it can't be read in full now: {stop.why}", unread=True)
-    said = _team_problem(state, signer.id, node.key, rows) or _content_problem(state, rows, _scanned(state, rows))
+    said = _access_no(state, node.key, lambda: _team_problem(state, signer.id, node.key, rows)) or _content_problem(state, rows, _scanned(state, rows))
     return No(said) if said else None
 
 
@@ -537,8 +566,8 @@ def _link_no(state: State, node: Node) -> No | None:
 
 
 def _exception_no(state: State, row: Row, signer: Signer) -> No | None:
-    if team := _team_problem(state, signer.id, row.key, [row]):
-        return No(team)
+    if no := _access_no(state, row.key, lambda: _team_problem(state, signer.id, row.key, [row])):
+        return No(no)
     if row.status == rules.PASSED:
         return No("it passes, so there is nothing to accept")
     if row.status == rules.NOT_CHECKED:
@@ -602,7 +631,10 @@ def _about_places(state: State, kind: str, row: Row, signer: Signer) -> Action:
         return Action(kind, no="nothing is missing: no branch of its chain stops")
     if set(places) == {row.key}:
         return Action(kind, no="its own query couldn't be followed, so no other place is missing a source")
-    return Action(kind, tuple(Choice(state.places.label(p), _place_no(state, kind, p, signer), p) for p in dict.fromkeys(places) if p != row.key))
+    shown = [p for p in dict.fromkeys(places) if p != row.key and state.sight.node(p)]
+    if not shown:                                    # every one of them is behind something this person can't see
+        return Action(kind, no=access.PART_HIDDEN)
+    return Action(kind, tuple(Choice(state.places.label(p), _place_no(state, kind, p, signer), p) for p in shown))
 
 
 def _withdraw_no(state: State, entry: dict | None, signer: Signer | None, nobody: str) -> str:
@@ -611,6 +643,8 @@ def _withdraw_no(state: State, entry: dict | None, signer: Signer | None, nobody
         return nobody
     if entry is None or entry["action"] != "sign":
         return "it was withdrawn since this was read"
+    if no := _access_no(state, ld.about(entry["item"])):
+        return no
     return "" if _may_withdraw(state, entry, signer.id, signer.role) else "only the person who signed it, or a signer listed for its team, can (lineage.decisions.teams)"
 
 
@@ -688,6 +722,8 @@ def _link(state: State, wish: Wish, node: Node, gap: str, result: ToSign) -> dic
     sources = []
     for typed in wish.sources[:ld.MAX_SOURCES]:
         key, why, unread = _find_source(state, wh, typed)
+        if key is not None and not state.sight.offers(key):      # as if the warehouse didn't have it
+            key, why, unread = None, f"{wh.label} has no table called that", False
         if key is None:
             result.not_checked += [why] if unread else []
             result.refuse("sources", [] if unread else [why])
@@ -786,7 +822,7 @@ def to_withdraw(state: State, wish: Withdrawal, signer: Signer | None) -> ToWith
 
 def signed_sources(state: State, place: str) -> list[tuple[str, str]]:
     """The node and name of each table that the link signed for this place names, also one the warehouse doesn't have any more."""
-    return [(key, state.places.label(key)) for key in _links_signed(state.project, "").get(place, ())]
+    return [(key, state.places.label(key)) for key in _links_signed(state.project, "").get(place, ()) if state.sight.offers(key)]
 
 
 def old_answers(state: State, item: str) -> Old | None:
@@ -798,6 +834,8 @@ def old_answers(state: State, item: str) -> Old | None:
     d, _ = _signed_text(state.project, entry)
     if d is None:
         return Old(Wish(kind, key))                   # nothing to fill in: its stored text can't be used
+    if not _all_shown(state, key):
+        return Old(Wish(kind, key))
     wish = Wish(kind, key, tuple(d.get("filled_from", ())), d.get("note") or d.get("loaded_by") or d.get("reason") or "", d.get("source_kind", ""),
                 d.get("team", ""), d.get("expires_on", ""))
     found = to_sign(state, wish, _signer_in(state, roles_to_decide(state, kind))[0])
@@ -883,9 +921,10 @@ def decisions(project: Project, now: dt.datetime | None = None) -> tuple[ld.Fact
 
 
 def tables_of(state: State, item: str) -> list[str]:
-    """The Power BI tables a decision is about today: the table itself, or every table whose chain reaches the place."""
+    """The Power BI tables a decision is about today, as far as this person may see them: the table itself, or every table whose chain reaches the place."""
     key = ld.about(item)
-    return [key] if key in state.rows else sorted({r.key for r in state.reached_by.get(key, ())}, key=lambda k: state.rows[k].subject.lower())
+    found = [key] if key in state.rows else sorted({r.key for r in state.reached_by.get(key, ())}, key=lambda k: state.rows[k].subject.lower())
+    return [k for k in found if state.sight.node(k)]
 
 
 def withdrawn(state: State) -> list[ld.Fact]:
@@ -893,8 +932,14 @@ def withdrawn(state: State) -> list[ld.Fact]:
     def label(key: str) -> str:
         return state.rows[key].subject if key in state.rows else state.places.label(key) if state.places else "a place that isn't known now"
     found = [e for e in latest_entries(state.project).values() if e["action"] == "revoke"]
-    return [ld.Fact(e["item"], e["kind"], label(ld.about(e["item"])), ld.WITHDRAWN, words=e.get("reason", ""), signer_role=e.get("signer_role", ""), signed_on=e["signed_on"])
-            for e in sorted(found, key=lambda e: (e["signed_on"], e["signed_at"]), reverse=True)]
+    facts = [ld.Fact(e["item"], e["kind"], label(ld.about(e["item"])), ld.WITHDRAWN, words=e.get("reason", ""), signer_role=e.get("signer_role", ""), signed_on=e["signed_on"])
+             for e in sorted(found, key=lambda e: (e["signed_on"], e["signed_at"]), reverse=True)]
+    return [seen for f in facts if (seen := lineage_seen.fact(f, state.sight)) is not None]
+
+
+def decided(state: State) -> list[ld.Fact]:
+    """Every decision that is signed now, as this person may read it."""
+    return [seen for f in state.report.decisions.found if (seen := lineage_seen.fact(f, state.sight)) is not None]
 
 
 def facts(project: Project, now: dt.datetime | None = None, proofs_elsewhere: bool = False) -> ld.Facts:

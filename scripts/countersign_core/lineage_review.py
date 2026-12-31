@@ -28,7 +28,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from . import ledger, lineage_decision as ld, lineage_rules, lineage_signing as ls, proofs, signing, web_identity
+from . import access, ledger, lineage_decision as ld, lineage_rules, lineage_signing as ls, proofs, signing, web_identity
 from .identity import CHOOSE_ROLE, acting
 from .ledger_store import LedgerBusy, LedgerDown, LedgerUnsure, in_database, ledger_store, problems_of_place, settled
 from .lineage_rules import Row
@@ -97,6 +97,13 @@ class Changed(RuntimeError):
         self.now, self.said = now, said
 
 
+class NotSeen(LookupError):
+    """What this is about isn't there for whoever is asking: gone, or something they may not see. Nobody is told which."""
+
+    def __init__(self):
+        super().__init__("it isn't there")
+
+
 class NotHere(RuntimeError):
     """This project isn't a practice copy that this process made, so no screen writes in it."""
 
@@ -117,7 +124,11 @@ def moves(project: Project) -> str:
 # ---------------------------------------------------------------- what it would do
 
 def check(project: Project, wish: ls.Wish | ls.Withdrawal, role: str = "") -> Checked:
-    """Raises SettingsError on a broken setting."""
+    """Raises SettingsError on a broken setting, and NotSeen when this person may not see what it is about, or not any more."""
+    if web_identity.asked():
+        sight = ls.load(project).sight
+        if not sight.full and not sight.node(ld.about(wish.item) if isinstance(wish, ls.Withdrawal) else wish.place):
+            raise NotSeen
     how = _check_withdrawal if isinstance(wish, ls.Withdrawal) else _check_signing
     may = roles(project, wish) if web_identity.asked() else []
     if not may:
@@ -174,7 +185,7 @@ def _check_signing(project: Project, wish: ls.Wish) -> Checked:
     before = next((s.times for s in signed.found if s.item == item.id), 0)
     new = ld.Signed(item.id, item.kind, item.definition, "", plan.signer_role, state.today.isoformat(), before + 1)
     found.changes = _changes(project, state, signed, item.id, new)
-    return found
+    return _only_seen(state, found)
 
 
 def _check_withdrawal(project: Project, wish: ls.Withdrawal) -> Checked:
@@ -184,6 +195,13 @@ def _check_withdrawal(project: Project, wish: ls.Withdrawal) -> Checked:
     found = Checked(wish, ready, head, _newest(project, wish.item), list(ready.problems) + _as_expected(project), signer=_signer(who.signer))
     if not found.problems:
         found.changes = _changes(project, state, ls.signatures(project), wish.item)
+    return _only_seen(state, found)
+
+
+def _only_seen(state: ls.State, found: Checked) -> Checked:
+    """Nobody decides about something that would change a table they can't see. The place was looked at already; this looks at the answer."""
+    if not all(state.sight.node(c.key) for c in found.changes):
+        found.problems, found.changes = [("", access.PART_HIDDEN)], []
     return found
 
 
@@ -234,7 +252,7 @@ def _what_changed(project: Project, seen: Checked, now: Checked) -> list[str]:
     def words(said: tuple[str, str]) -> str:
         return f"{said[0]} ({said[1]})" if said[1] else said[0]
     standing, after = {k: _said(r) for k, r in state.rows.items()}, {c.key: c.after for c in now.changes}
-    for c in seen.changes:
+    for c in (c for c in seen.changes if state.sight.node(c.key) or state.sight.full):
         its, it = ("Its", "It") if one else (f"{c.table}: its", f"{c.table}: it")
         if c.key not in standing:
             out.append(f"{it} isn't in the model any more, or the model couldn't be read.")
@@ -249,7 +267,7 @@ def _what_changed(project: Project, seen: Checked, now: Checked) -> list[str]:
         withdrew = e.get("action") == "revoke"
         if e.get("item") == item:
             first.append(f"Someone {'withdrew' if withdrew else 'signed'} this decision in the meantime.")
-        elif moved:                                   # it may be why. On its own it is no reason to stop anybody
+        elif moved and state.sight.node(ld.about(str(e.get("item")))):      # it may be why. On its own it is no reason to stop anybody
             out.append(f"Someone {'withdrew' if withdrew else 'signed'} something else in the meantime.")
     if now.signer != seen.signer:
         out.append(f"The person or the role that signs{'' if web_identity.asked() else ' on this computer'} is another one now.")

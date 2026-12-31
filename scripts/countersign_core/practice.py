@@ -39,6 +39,7 @@ import yaml
 from . import scan_store, service_scan, settings_edit, web_identity
 from .identity import _git_env
 from .project import Project
+from .settings import load_setting
 
 SIGNER = "contoso-owner"
 BANNER = "Practice copy. Made-up data. Nothing here reaches your real ledger."
@@ -49,6 +50,9 @@ MODELS = ("fixtures/powerbi_model/contoso/Contoso Sales.SemanticModel", "fixture
           "fixtures/lineage/contoso/Contoso Stores.SemanticModel")
 REPORTS = ("fixtures/lineage/contoso/Supply Overview.Report",)
 BECAUSE = "Made up, for practice"
+# Who sees what once people sign in to a practice copy (access.py). cs-owners is a role in the app; the other two are groups that only open models
+ACCESS = [{"match": match, "see": who, "sign": who} for match, who in (
+    ("contoso-stores*", ["cs-owners", "cs-stores"]), ("contoso-supply*", ["cs-owners", "cs-supply"]), ("contoso-sales*", ["cs-owners"]), ("svc:*", ["cs-owners"]))]
 SALES_ANSWERS = "fixtures/warehouse/contoso/sales/answers.json"
 
 _MADE: set[Path] = set()                                  # the folders this process made, and nothing else ever adds to it
@@ -82,6 +86,10 @@ def people_sign_in(copy: Copy, issuer: str, client_id: str, roles: dict[str, str
         raise PracticeError("only a practice copy that this program made can have made-up people signing in")
     _PEOPLE.add(project.root.resolve())
     settings_edit.set_value(project.settings, "sign_in", {**_sign_in_off(), "issuer": issuer, "client_id": client_id, "roles": dict(roles)})
+    settings_edit.set_value(project.settings, "access.models", ACCESS)
+    groups = json.loads((Path(__file__).resolve().parents[2] / PLANNED).read_text(encoding="utf-8"))["groups"]       # who may decide for a team as well
+    teams = load_setting(project, "lineage.decisions.teams")
+    settings_edit.set_value(project.settings, "lineage.decisions.teams", {**teams, **{t: list(dict.fromkeys([*teams[t], *more])) for t, more in groups.items() if t in teams}})
     settings_edit.set_value(project.settings, "adapters.web_identity", "sso")
     for subject, signer in links.items():
         web_identity.link(project, issuer, subject, signer)
@@ -149,12 +157,14 @@ def _settings(project: Project, planned: dict) -> None:
     if "sign_in" not in settings:                        # the last commit is older than these settings
         settings_edit.add_top_level(project.settings, "sign_in", {})
         settings_edit.set_value(project.settings, "adapters", {**settings["adapters"], "web_identity": "none"})
+    if "access" not in settings:
+        settings_edit.add_top_level(project.settings, "access", {"models": []})
     scanned = [team for e in settings["service_rules"]["owning_teams"] for team in e["groups"]]     # so a certified model there says why it is refused
 
     def contoso(entries: list[dict], name: str) -> list[dict]:
         return [e for e in entries if str(e[name]).removeprefix("pbi:").startswith("contoso-")]
     for key, value in {
-        "adapters.web_identity": "none", "sign_in": _sign_in_off(),
+        "adapters.web_identity": "none", "sign_in": _sign_in_off(), "access.models": [],
         "adapters.ai_providers": [], "adapters.governance_catalog": "none", "adapters.service_scanner": "fixture",
         "adapters.model_source": "pbip_folder",
         "model_source.folders": [{"folder": f, "sensitivity": "public", "lowered_because": BECAUSE} for f in MODELS],
