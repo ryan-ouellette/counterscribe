@@ -3,6 +3,7 @@
     database()              starts it the first time. Without Docker, the test says "not checked" and why; where the tests must have it, it fails
     server.fresh()          an Access to a new database with empty tables, as cs_app
     server.sign_in(role)    a plain connection as any role, to send what our own code never would
+    server.connections()    how many are open, whoever opened them
 
 The container is removed by the program that started it (scripts/practice_database.py) as soon as this process ends, also when it is killed.
 
@@ -17,6 +18,7 @@ import contextlib
 import itertools
 import os
 import secrets
+import time
 import unittest
 
 import psycopg
@@ -61,6 +63,21 @@ class Server:
 
     def admin(self, database: str) -> psycopg.Connection:
         return self.sign_in(database, "postgres")
+
+    def connections(self) -> int:
+        """How many are open besides the one that asks, as PostgreSQL counts them: every database, every role, ours and the app's. One that was just
+        closed is still there for a moment, so this waits until the number has stood still for half a second."""
+        with contextlib.closing(self.admin("postgres")) as conn:
+            def now() -> int:
+                return conn.execute("SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid()").fetchone()[0]
+            found, since, end = now(), time.monotonic(), time.monotonic() + 20
+            while time.monotonic() - since < 0.5:
+                if time.monotonic() > end:
+                    raise AssertionError("the number of open connections never stood still")
+                time.sleep(0.05)
+                if (again := now()) != found:
+                    found, since = again, time.monotonic()
+            return found
 
 
 _server: Server | None = None

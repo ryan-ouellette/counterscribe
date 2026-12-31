@@ -400,8 +400,8 @@ class Decisions(unittest.TestCase):
         return ledger.entries(ledger_store.ledger_store(self.project))
 
     def count(self) -> tuple[int, int, int]:
-        conn = self.as_role("cs_app")
-        return tuple(conn.execute(f"SELECT count(*) FROM counterscribe.{t}").fetchone()[0] for t in ("ledger", "proofs", "signed_definitions"))
+        with contextlib.closing(self.server.sign_in(self.access.database)) as conn:             # closed at once: a test may ask a hundred times
+            return tuple(conn.execute(f"SELECT count(*) FROM counterscribe.{t}").fetchone()[0] for t in ("ledger", "proofs", "signed_definitions"))
 
     def test_signed_checked_and_nothing_in_a_file(self):
         for name in ("door-counts", "price-list", "scorecard"):
@@ -466,8 +466,10 @@ class Decisions(unittest.TestCase):
             self.assertEqual([p.read_bytes() for f in ("governance/signed", proofs.FOLDER) for p in (Path(tmp) / f).glob("*.json")], inside)
 
     def test_two_people_at_the_same_table(self):
-        """Both read it, and both press at once. Here a few times; in GitHub Actions a hundred."""
+        """Both read it, and both press at once. Here a few times; in GitHub Actions a hundred. Afterwards no connection is left open, the app's included."""
         seen = {who: self.check("door-counts", who=who) for who in ("owner", "analyst")}
+        postgres_store.let_go(self.project)                                 # the few the app keeps ready, so only what is left open by mistake is counted
+        before = self.server.connections()
         for n in range(100 if LARGE else 5):
             with self.subTest(n):
                 self.fresh_one()
@@ -491,6 +493,8 @@ class Decisions(unittest.TestCase):
                 self.assertIsInstance(other, lineage_review.Changed)
                 self.assertIn("Someone signed this decision in the meantime.", other.said)
                 self.assertEqual(self.count(), (1, 1, 1))                   # and nothing of the one that lost
+        postgres_store.let_go(self.project)
+        self.assertEqual(self.server.connections(), before, "connections were left open")
 
     def fresh_one(self) -> None:
         self.access = self.server.fresh()
