@@ -540,7 +540,8 @@ def _():
 # signing, signed definitions, the person's screens, and the ledger store (the only thing that can append)
 PERSON_MODULES = {"signing", "lineage_signing", "snapshots", "kept", "inbox", "review", "ledger_store", "pbi_items", "pbi_links",
                   "pbi_review", "model_writeback", "catalog_entries", "catalog_writes", "catalog_shells",
-                  "catalog_approvals", "practice", "practice_people", "lineage_review", "postgres_store", "postgres_tables", "practice_database"}
+                  "catalog_approvals", "practice", "practice_people", "lineage_review", "postgres_store", "postgres_tables", "practice_database",
+                  "audit_trail", "anchors", "backups"}
 AI_SCRIPTS = ("ai_gateway", "draft_catalog", "draft_metric", "draft_model", "mcp_server")
 
 
@@ -1402,7 +1403,7 @@ def _():
     from countersign_core import ledger, postgres_tables
     from countersign_core.postgres_store import psycopg
     entry = _writers().entry
-    tables = ("ledger", "signed_definitions", "proofs")
+    tables = ("ledger", "signed_definitions", "proofs", "audit")
     with _made_up_database() as (server, access, store):
         ledger.append(store, [entry("metric:a")], ledger.GENESIS)
         before, got_through = store.read_lines(), []
@@ -1418,7 +1419,8 @@ def _():
         for t in tables:
             for command in (f"UPDATE counterscribe.{t} SET written_at = now()", f"DELETE FROM counterscribe.{t}", f"TRUNCATE counterscribe.{t}"):
                 send("cs_app", command, "42501")                             # it has no such right
-                send("cs_owner", command, "P0001")                           # it has, and the trigger stops it
+                if (t, command.split()[0]) != ("audit", "DELETE"):           # its owner may remove old lines of the trail (retention.trail_days). No role of the app may
+                    send("cs_owner", command, "P0001")                       # it has, and the trigger stops it
             for command in (f"DROP TABLE counterscribe.{t}", f"ALTER TABLE counterscribe.{t} DISABLE TRIGGER ALL"):
                 send("cs_app", command, "42501")
         for command in ("SET ROLE cs_owner", "SET session_replication_role = replica", "CREATE TABLE counterscribe.more (x int)"):
@@ -1575,6 +1577,8 @@ def _():
         "every checkout of the workflow must set fetch-depth: 0 so check-append, and this check, see every version of the ledger"
     result = append_only_problems(Project())
     assert result.ok, "; ".join(result.problems)
+    from countersign_core import anchors
+    assert not (found := append_only_problems(Project(), None, anchors.FILE).problems), "; ".join(found)
     ledger = PROJECT_ROOT / "governance" / "signoffs.jsonl"
     entries = sum(1 for line in ledger.read_bytes().splitlines() if line.strip()) if ledger.exists() else 0
     # No commit count here: it grows with every commit, and this detail is saved in ai_safety_report.json, which
@@ -8456,6 +8460,111 @@ def _no_entry(fd, project, wish, expected: str, who: str | None = None, **option
         assert ledger_store(project).head() == before, "a refused decision was written"
         return said
     raise AssertionError(f"signed, though it should be refused: {expected}")
+
+
+# ---------------------------------------------------------------- the audit trail, backups and the anchor (platform plan, commit 5)
+
+@contextlib.contextmanager
+def _signed_for(*names: str):
+    """A practice copy where the made-up owner signed these decisions, as its own project."""
+    from countersign_core import practice, signing
+    from countersign_core.project import Project
+    _fake_powerbi()
+    from tests import fake_decisions as fd
+    with _test_run(False), practice.make(Project(PROJECT_ROOT)) as copy:
+        def sign(name: str) -> dict:
+            plan = signing.plan_decision(copy.project, fd.wish(name), practice.SIGNER)
+            assert plan.ok, fd.why(plan)
+            return signing.commit(plan)[0]
+        for name in names:
+            sign(name)
+        yield copy.project, sign
+
+
+@check("ledger", "what the audit trail may hold, and nothing is signed without it")
+def _():
+    from countersign_core import audit_trail as at, ledger
+    from countersign_core.ledger_store import ledger_store
+    fine = json.loads(at.line(at.NOT_SIGNED, "contoso-owner", "busy", entry="sha256:" + "a" * 64, count=2, since=at.now()))
+    assert at.problem(fine) == "", "a line of its own is refused, so the refusals prove nothing"
+    planted = ("Made Up", "made-up" + "@" + "contoso.example", "eyJhbGciOi.made.up", "Orders by region", "contoso/Orders", "The table Orders changed", "")
+    for value in planted:
+        for field in at.FIELDS:
+            assert at.problem({**fine, field: value}), f"{field} may hold {value!r}"
+    assert at.problem({**fine, "words": "x"}), "it may hold another field"
+    try:                                                   # not only a check beside it: what makes a line refuses to
+        at.line(at.NOT_SIGNED, "contoso-owner", "The table Orders changed")
+    except at.TrailError as e:
+        assert "Orders" not in str(e), "its own refusal repeats what it refused"
+    else:
+        raise AssertionError("a message can be a reason")
+    with _signed_for("scorecard") as (project, sign):
+        line, = map(json.loads, at.everything(project))
+        head = ledger_store(project).head()
+        assert (line["what"], line["entry"]) == (at.SIGNING, head) and head != ledger.GENESIS, "the entry isn't in it"
+        path = project.root / at.FILE
+        path.unlink()
+        path.mkdir()                                       # it can't be written
+        try:
+            sign("price-list")
+        except ledger.LedgerError:
+            pass
+        else:
+            raise AssertionError("something was signed that isn't in the trail")
+        assert ledger_store(project).head() == head, "the ledger changed"
+    return f"{len(planted)} planted values refused in each of {len(at.FIELDS)} fields, and no other field; an entry's hash is in it; without it nothing is signed"
+
+
+@check("ledger", "a restore gives the same ledger, and a damaged backup gives nothing")
+def _():
+    from countersign_core import backups
+    from countersign_core.ledger_store import ledger_store
+    with _signed_for("scorecard", "price-list") as (project, _), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        made = backups.from_files(project, Path(tmp) / "backups")
+        target = Path(tmp) / "restored"
+        backups.restore_files(made.folder, target)
+        same = [p.relative_to(target) for p in target.rglob("*") if p.is_file() and "trail" not in p.name]
+        assert len(same) >= 3 and all((target / p).read_bytes() == (project.root / p).read_bytes() for p in same), "a file came back different"
+        assert (target / "governance/signoffs.jsonl").read_bytes() == (project.root / "governance/signoffs.jsonl").read_bytes(), "the ledger came back different"
+        ledger_file = made.folder / backups.LEDGER
+        good, refused = ledger_file.read_bytes(), 0
+        for what, into, data in (("over a restored one", target, good), ("cut off", Path(tmp) / "a", good[:-40]), ("a changed letter", Path(tmp) / "b", good.replace(b"Owner", b"0wner", 1))):
+            ledger_file.write_bytes(data)
+            try:
+                backups.restore_files(made.folder, into)
+            except backups.BackupError:
+                refused += 1
+            else:
+                raise AssertionError(f"restored: {what}")
+            assert into == target or not into.exists(), f"something is left of it: {what}"
+        assert ledger_store(project).read_lines(), "the ledger that was copied is gone"
+    ignored = subprocess.run(["git", "check-ignore", "-q", f"{backups.FOLDER}/x"], cwd=PROJECT_ROOT, timeout=60).returncode == 0
+    assert ignored and "backups" in (PROJECT_ROOT / ".githooks" / "pre-commit").read_text(encoding="utf-8"), "git could take a backup"
+    return f"the ledger and {len(same) - 1} files with it came back byte for byte; {refused} others refused, with nothing left behind; git ignores the folder and the hook refuses it"
+
+
+@check("ledger", "an old or changed ledger is caught by the anchor")
+def _():
+    from countersign_core import anchors
+    from countersign_core.project import Project
+    with _signed_for("scorecard", "price-list") as (project, sign):
+        anchors.write(project, anchors.plan(project))
+        assert anchors.check(project).ok and anchors.check(project).after == 0, "an untouched ledger isn't as anchored"
+        path = project.root / "governance/signoffs.jsonl"
+        lines = path.read_bytes().splitlines(keepends=True)
+        path.write_bytes(lines[0])
+        assert not anchors.check(project).ok, "an older ledger wasn't caught"
+        path.write_bytes(b"")
+        sign("price-list")
+        sign("scorecard")                                  # as many entries, and a chain that holds
+        assert not anchors.check(project).ok, "a ledger that was written anew wasn't caught"
+        path.write_bytes(b"".join(lines))
+        sign("door-counts")
+        found = anchors.check(project)
+        assert found.ok and found.after == 1 and "not covered" in " ".join(anchors.words(found)), "it doesn't say what isn't covered"
+    real = anchors.check(Project(PROJECT_ROOT))
+    assert real.ok, "; ".join(real.problems)
+    return "one entry less, and the same number written anew with a chain that holds: both caught; an entry after the anchor is said to be not covered; this repo's ledger agrees with its anchors"
 
 
 @check("lineage", "a personal location can't be linked or explained, by any name for it or as a link's source")

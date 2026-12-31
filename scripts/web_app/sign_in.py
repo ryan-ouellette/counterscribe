@@ -20,6 +20,9 @@ Everything is in this process's memory and gone when it stops. The browser holds
     SESSION   which session is this browser's. SameSite=Strict, so no other site's page can use it
     TRIP      which trip to the sign-in page this is. SameSite=Lax, because the way back starts at another site; sent to BACK only, for 10 minutes
 
+What happens here goes in the audit trail (audit_trail.py). A session is only opened, and a proof only counts, once its line is written: when it can't be, nobody gets in and
+nothing is signed. A refusal is one fixed word there, and many of the same are counted together.
+
 The way back never gets the session cookie, so everything it needs is in the trip. A trip works once. It says nothing about the session it came from.
 """
 
@@ -33,20 +36,23 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
-from countersign_core import proofs, web_identity
+from countersign_core import audit_trail, proofs, web_identity
+from countersign_core.audit_trail import NoTrail, Trail
 from countersign_core.project import Project
+from countersign_core.settings import ADMIN
 from oidc_client import Client, NotReachable, Refused, SignedIn, Trip
 
 SESSION, TRIP = "counterscribe_session", "counterscribe_trip"
 IN, OUT, ENDED = "in", "out", "ended"
-CANCELLED, UNREACHABLE, NOT_BELIEVED, AGAIN = "cancelled", "unreachable", "refused", "again"       # why nobody is signed in: a word in the address
+CANCELLED, UNREACHABLE, NOT_BELIEVED, AGAIN, UNRECORDED = "cancelled", "unreachable", "refused", "again", "no-trail"       # why nobody is signed in: a word in the address
 # how a proof went, next to the first three above: words for the page, which has a sentence for each (web/src/proving.ts)
 AWAY, PROVED, DONE, REPLACED, TOO_LONG, LATE = "away", "proved", "done", "replaced", "too long", "late"
-DIFFERENT, NO_TIME, OLD, PERSONAL, WEAKER, ROLE_GONE = "different person", "no time", "old sign-in", "personal", "weaker", "role gone"
+DIFFERENT, NO_TIME, OLD, PERSONAL, WEAKER, ROLE_GONE, NO_TRAIL = "different person", "no time", "old sign-in", "personal", "weaker", "role gone", "no trail"
 TRIP_MINUTES = 10
 PROOF_SECONDS = 60
 MOST = 200                                               # sessions, and trips: the oldest go first, so memory never fills up
-PLACE = re.compile(r"#/(?:(?:map|table)/[0-9a-f]{1,40}|map|decisions)?")                           # the app's own screens, and nothing else
+TRAIL = "#/trail"
+PLACE = re.compile(r"#/(?:(?:map|table)/[0-9a-f]{1,40}|map|decisions|trail)?")                           # the app's own screens, and nothing else
 
 
 @dataclass
@@ -100,6 +106,7 @@ def cookie(headers: list[tuple[bytes, bytes]], name: str) -> str:
 class SignIn:
     def __init__(self, project: Project, client: Client, settings: dict, home: str, say: Callable[[str], None] = lambda _: None,
                  clock: Callable[[], float] = time.monotonic, wall: Callable[[], float] = time.time):
+        self.trail = Trail(project)
         self.project, self.client, self.home, self.callback = project, client, home, f"{home}/auth/callback"
         self._roles, self._limits = dict(settings["roles"]), dict(settings["session"])
         self._say, self._clock, self._wall = say, clock, wall            # say: this program's own window. Fixed words only
@@ -134,8 +141,11 @@ class SignIn:
 
     def end(self, sid: str) -> str:
         with self._lock:
+            opened = self._open.get(sid)
             self._over(sid)
             self._away = {k: a for k, a in self._away.items() if not sid or a.sid != sid}
+        if opened:                                       # whoever wants out gets out, recorded or not
+            self.trail.now_or_later(audit_trail.SIGNED_OUT, opened.person.signer)
         try:
             return self.client.sign_out(f"{self.home}/")
         except NotReachable:
@@ -194,12 +204,20 @@ class SignIn:
             return self._not_in(NOT_BELIEVED, away.back, f"{web_identity.PEOPLE} can't be read or written")
         except Exception as e:                           # never its words: they could repeat something
             return self._not_in(NOT_BELIEVED, away.back, f"something went wrong inside the app ({e.__class__.__name__})")
+        try:
+            if person.roles:
+                self.trail.must(audit_trail.SIGNED_IN, person.signer)
+            else:                                        # they see one page, which says that they have no access
+                self.trail.count(audit_trail.NOT_IN, why="no_role")
+        except NoTrail:
+            self._say("Nobody was signed in: the audit trail can't be written.")
+            return Return(f"#/sign-in/{UNRECORDED}{away.back[1:]}")
         sid = secrets.token_urlsafe(32)                  # always a new one
         with self._lock:
             self._over(away.sid)
             self._open[sid] = Open(person, self._clock(), self._clock(), found.at is not None)
             _keep_newest(self._open)
-        return Return(away.back, sid)
+        return Return(away.back if away.back != TRAIL or ADMIN in person.roles else "#/", sid)      # for anybody else, as any address that doesn't exist
 
     def still_away(self, number: str) -> bool:
         """Whether this trip can still come back. Two windows share one cookie, so the older one coming back must not take it from the newer."""
@@ -209,6 +227,7 @@ class SignIn:
     def _not_in(self, why: str, back: str, said: str = "") -> Return:
         if said:
             self._say(f"Nobody was signed in: {said}.")
+        self.trail.count(audit_trail.NOT_IN, why=why)
         return Return(f"#/sign-in/{why}{back[1:]}")
 
     def _person(self, found: SignedIn) -> web_identity.Person:
@@ -216,8 +235,11 @@ class SignIn:
         if not roles:
             self._say("Somebody signed in who has no access: " + ("none of their roles is listed in sign_in.roles." if found.roles else "the sign-in service gives them no role here."))
         person = web_identity.Person(issuer, found.subject, found.name, roles, given=found.roles)
-        find = web_identity.signer_for if person.signing else web_identity.find
-        return replace(person, signer=find(self.project, issuer, found.subject) or "")
+        signer = web_identity.find(self.project, issuer, found.subject) or ""
+        if person.signing and not signer:
+            signer = web_identity.signer_for(self.project, issuer, found.subject)
+            self.trail.now_or_later(audit_trail.LINKED, signer)
+        return replace(person, signer=signer)
 
 
     def _known_roles(self, found: SignedIn) -> tuple[str, ...]:
@@ -288,6 +310,14 @@ class SignIn:
             state, said = NOT_BELIEVED, str(e)
         except Exception as e:                           # never its words: they could repeat something
             state, said = NOT_BELIEVED, f"something went wrong inside the app ({e.__class__.__name__})"
+        who = w.stands_for["signer"]
+        if state == PROVED:
+            try:
+                self.trail.must(audit_trail.PROVED, who)
+            except NoTrail:
+                state, said = NO_TRAIL, "the audit trail can't be written"
+        else:
+            self.trail.count(audit_trail.NOT_PROVED, who, state.replace(" ", "_").replace("-", "_"))
         with self._lock:
             if w.state == AWAY:                          # not replaced in the meantime
                 w.state = state

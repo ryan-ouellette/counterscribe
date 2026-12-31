@@ -67,7 +67,7 @@ from pathlib import Path
 
 import yaml
 
-from countersign_core import catalog_entries, catalog_shells, ledger, lineage_decision, lineage_signing, metric_link, pbi_items, pbi_links, rules, snapshots
+from countersign_core import anchors, audit_trail, catalog_entries, catalog_shells, ledger, lineage_decision, lineage_signing, metric_link, pbi_items, pbi_links, rules, snapshots
 from countersign_core.items import load_items
 from countersign_core.ledger_store import append_only_problems, ledger_store
 from countersign_core.project import Project
@@ -582,6 +582,8 @@ def cmd_verify(args) -> int:
     decided = _decision_report(project, args.proofs_elsewhere)
     _print_decisions(decided)
     _print_proofs(result.proofs)
+    for said in (*anchors.words(result.anchor), *audit_trail.words(result.trail)):
+        print(said)
     for s in result.by_status(ledger.EDITED):
         print(f"    EDITED      {s.item.id}  (signed by {s.entry['signer']} on {s.entry['signed_on']}; "
               f"the signature no longer counts)")
@@ -606,7 +608,7 @@ def cmd_verify(args) -> int:
             print("Ledger check failed (--strict).")
             return 1
         print("Warning: the ledger needs attention (run with --strict to make this a failure).")
-    return 0 if result.proofs.ok else 1                  # a signature without its proof is never only a warning
+    return 0 if result.proofs.ok and result.anchor.ok else 1        # a signature without its proof, or a ledger that isn't the anchored one, is never only a warning
 
 
 def _print_proofs(found) -> None:
@@ -646,7 +648,7 @@ def _strict_ledger_result(result, found, links, entries, shells, decided) -> int
         for title, item_id in warnings:
             print(f"::warning title={title}::{item_id}")
     if not result.ledger_ok:
-        print("Ledger check failed (--strict-ledger): broken chain, invalid entry, altered or missing snapshot, or a proof that is missing or doesn't match.")
+        print("Ledger check failed (--strict-ledger): broken chain, invalid entry, altered or missing snapshot, a proof that is missing or doesn't match, or not as it was anchored.")
         return 1
     if warnings:
         print(f"Ledger intact. {len(warnings)} item(s) need attention (a warning, not a failure, with --strict-ledger).")
@@ -745,6 +747,10 @@ def cmd_check_append(args) -> int:
         print("Append-only check failed: a line already in the ledger was changed or removed.")
         return 1
     print("Append-only: every change only added lines.")
+    if (project.root / anchors.FILE).exists():
+        found = append_only_problems(project, args.rev or None, anchors.FILE)
+        print(f"Anchors {anchors.FILE}: " + ("every change only added lines." if not found.problems else "\n".join(["a line was changed or removed.", *(f"  - {p}" for p in found.problems)])))
+        return 1 if found.problems else 0
     return 0
 
 

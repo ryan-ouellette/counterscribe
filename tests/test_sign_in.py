@@ -676,7 +676,7 @@ class Requests(Asks):
                  ("GET", "/api/lineage/tables"): "/api/lineage/tables?model=MODEL", ("GET", "/api/lineage/tables/{which}"): "/api/lineage/tables/TABLE",
                  ("GET", "/api/lineage/tables/{which}/sources"): "/api/lineage/tables/TABLE/sources?place=x",
                  ("GET", "/api/lineage/tables/{which}/again"): "/api/lineage/tables/TABLE/again?decision=x", ("GET", "/api/lineage/map"): "/api/lineage/map",
-                 ("GET", "/api/lineage/decisions"): "/api/lineage/decisions", ("POST", "/api/lineage/reviews"): "/api/lineage/reviews",
+                 ("GET", "/api/lineage/decisions"): "/api/lineage/decisions", ("GET", "/api/trail"): "/api/trail", ("POST", "/api/lineage/reviews"): "/api/lineage/reviews",
                  ("POST", "/api/lineage/prove"): "/api/lineage/prove", ("GET", "/api/lineage/waiting"): "/api/lineage/waiting?which=x",
                  ("POST", "/api/lineage/reviews/look"): "/api/lineage/reviews/look", ("POST", "/api/lineage/sign"): "/api/lineage/sign",
                  ("POST", "/api/lineage/withdraw"): "/api/lineage/withdraw", ("GET", "/{path:path}"): "/"}

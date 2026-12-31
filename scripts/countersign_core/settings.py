@@ -2047,6 +2047,7 @@ SHAPE: dict = {
     },
     "retention": {
         "backup_days": Leaf(_days, RECORDED),
+        "trail_days": Leaf(_days, "built; the audit trail (platform plan, commit 5): ledger_care.py trail --remove-old"),
     },
     "notices": {
         "naming_notice_every_days": Leaf(_days, RECORDED),

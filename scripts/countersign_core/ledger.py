@@ -439,13 +439,13 @@ def chained_lines(head: str, new_entries: list[dict]) -> tuple[list[str], list[d
     return raws, written
 
 
-def append(store: "LedgerStore", new_entries: list[dict], expected_head: str, first: Callable[[], None] = lambda: None,
+def append(store: "LedgerStore", new_entries: list[dict], expected_head: str, first: Callable[[list[str]], None] = lambda _: None,
            again: Callable[[], list[dict]] | None = None) -> list[dict]:
     """Chain and append entries through the store. Refuses (writes nothing) when the ledger's head is no
     longer expected_head (the head the caller planned against), when the chain is broken, or when any
     entry, old or new, is invalid. The store checks all of this again before it writes.
 
-    first: saves what the entries point at. It runs while no other program can write, once everything here holds, and the entries are
+    first: saves what the entries point at, and gets their finished lines. It runs while no other program can write, once everything here holds, and the entries are
     written after it. When it fails, or the program stops in it, nothing is in the ledger.
 
     again: for whoever compares by decision and not by the whole ledger (lineage_review.py). When another entry was written since, it works the
@@ -461,7 +461,7 @@ def append(store: "LedgerStore", new_entries: list[dict], expected_head: str, fi
             raws, written[:] = _finished(lines, again(), head)
         else:
             raws, written[:] = _finished(lines, new_entries, expected_head)
-        first()
+        first(raws)
         return raws
     if new_entries:
         store.append(finished, expected_head if again is None else None)

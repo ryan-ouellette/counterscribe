@@ -3,7 +3,7 @@ import type { Way } from './deciding'
 // What the page says when somebody comes back from the sign-in page and nothing was written. The words for each state come from the service (sign_in.py).
 
 export type State = 'away' | 'proved' | 'done' | 'cancelled' | 'unreachable' | 'refused' | 'replaced' | 'too long' | 'late'
-  | 'different person' | 'no time' | 'old sign-in' | 'personal' | 'weaker' | 'role gone'
+  | 'different person' | 'no time' | 'old sign-in' | 'personal' | 'weaker' | 'role gone' | 'no trail'
 
 const LOOKS_AFTER = 'tell whoever looks after the app'
 
@@ -22,6 +22,7 @@ export function said(state: State, claims: string[], way: Way): string {
     case 'refused': return `The sign-in service's answer couldn't be trusted. ${nothing} The window you started the app from says why.`
     case 'replaced': return `You went to the sign-in page again from another window, and that took the place of this one. ${nothing}`
     case 'too long': return `The time for this check ran out while you were on the sign-in page. ${nothing}`
+    case 'no trail': return `The audit trail can't be written, and nothing is signed without it. ${nothing} You can still read everything. Tell whoever looks after the app.`
     case 'late': return `Your proof wasn't used in time. ${nothing} A proof is good for one minute.`
     default: return `You came back without signing in. ${nothing}`
   }

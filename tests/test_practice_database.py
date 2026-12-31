@@ -57,10 +57,12 @@ class Starting(unittest.TestCase):
         with mock.patch.object(starter, "docker", lambda *a, **_: None if a[0] == "image" else "x"), self.assertRaisesRegex(starter.NotStarted, "docker pull postgres:18.7-alpine@sha256:"):
             starter.check(False)
 
-    def test_no_password_is_in_the_command_and_the_app_gets_one_only(self):
+    def test_no_password_is_in_the_command_and_the_app_gets_its_own_two_only(self):
         given = {}
-        code, said = self.run_it(lambda a: "127.0.0.1:5433" if a[0] == "port" else "" if "-a" in a else "x", ready=lambda port, admin, passwords: given.update(admin=admin, **passwords))
-        self.assertEqual((code, set(said), set(given)), (0, {"port", "database", "container", "password"}, {"admin", "cs_app"}))
+        code, said = self.run_it(lambda a: "127.0.0.1:5433" if a[0] == "port" else "" if "-a" in a else "x", ready=lambda port, admin, passwords, _: given.update(admin=admin, **passwords))
+        self.assertEqual((code, set(said), set(given)), (0, {"port", "database", "container", "password", "trail"}, {"admin", "cs_app", "cs_trail", "cs_backup"}))
+        self.assertEqual(said["trail"], given["cs_trail"])
+        self.assertNotIn(given["cs_backup"], json.dumps(said))
         self.assertEqual((said["password"], said["port"]), (given["cs_app"], 5433))
         self.assertNotIn(given["admin"], json.dumps(said))
         run, env = next((a, e) for a, e in self.asked if a[0] == "run")
@@ -144,8 +146,8 @@ class ForReal(unittest.TestCase):
                 ledger_store.ledger_store(copy.project)
 
     def press_enter(self, project, wanted: str) -> None:
-        presses, out = [True], io.StringIO()
-        with contextlib.redirect_stdout(out), web_main.checked_on_enter(project, lambda: bool(presses) and presses.pop()):
+        presses, out = [web_main.ENTER], io.StringIO()
+        with contextlib.redirect_stdout(out), web_main.answering_keys({web_main.ENTER: lambda: web_main.checked(project)}, lambda: presses.pop() if presses else ""):
             until = time.monotonic() + 30
             while wanted not in out.getvalue() and time.monotonic() < until:
                 time.sleep(0.1)

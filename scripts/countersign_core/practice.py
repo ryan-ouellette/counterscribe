@@ -81,6 +81,7 @@ def has_people(project: Project) -> bool:
 
 def people_sign_in(copy: Copy, issuer: str, client_id: str, roles: dict[str, str], links: dict[str, str]) -> None:
     """links: the ID the service gives a made-up person -> the made-up signer they already are here."""
+    from . import audit_trail
     project = copy.project
     if not made_here(project):
         raise PracticeError("only a practice copy that this program made can have made-up people signing in")
@@ -92,7 +93,21 @@ def people_sign_in(copy: Copy, issuer: str, client_id: str, roles: dict[str, str
     settings_edit.set_value(project.settings, "lineage.decisions.teams", {**teams, **{t: list(dict.fromkeys([*teams[t], *more])) for t, more in groups.items() if t in teams}})
     settings_edit.set_value(project.settings, "adapters.web_identity", "sso")
     for subject, signer in links.items():
-        web_identity.link(project, issuer, subject, signer)
+        if web_identity.find(project, issuer, subject) != signer:        # a restored copy knows them already
+            web_identity.link(project, issuer, subject, signer)
+            audit_trail.add(project, [audit_trail.line(audit_trail.LINKED, signer)])
+
+
+def take_back(copy: Copy, backup: Path) -> None:
+    """What a practice backup has beside its database: who is who, and the anchors. The database itself is restored already."""
+    from . import anchors, audit_trail, backups
+    if not made_here(copy.project):
+        raise PracticeError("only a practice copy that this program made can be filled from a practice backup")
+    for name, place in (("people.jsonl", web_identity.PEOPLE), ("ledger_anchors.jsonl", anchors.FILE)):
+        if (backup / name).exists():
+            (copy.project.root / place).parent.mkdir(parents=True, exist_ok=True)
+            (copy.project.root / place).write_bytes((backup / name).read_bytes())
+    audit_trail.add(copy.project, [audit_trail.line(audit_trail.RESTORED, entry=backups.look(backup).head)])
 
 
 def _sign_in_off() -> dict:
@@ -157,6 +172,8 @@ def _settings(project: Project, planned: dict) -> None:
     if "sign_in" not in settings:                        # the last commit is older than these settings
         settings_edit.add_top_level(project.settings, "sign_in", {})
         settings_edit.set_value(project.settings, "adapters", {**settings["adapters"], "web_identity": "none"})
+    if "trail_days" not in settings["retention"]:
+        settings_edit.set_value(project.settings, "retention", {**settings["retention"], "trail_days": 365})
     if "access" not in settings:
         settings_edit.add_top_level(project.settings, "access", {"models": []})
     scanned = [team for e in settings["service_rules"]["owning_teams"] for team in e["groups"]]     # so a certified model there says why it is refused

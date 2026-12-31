@@ -41,7 +41,7 @@ import datetime as dt
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from . import (catalog_entries, catalog_entry, catalog_shells, ledger, lineage_decision, lineage_signing, metric_link, pbi_items, pbi_links,
+from . import (anchors, audit_trail, catalog_entries, catalog_entry, catalog_shells, ledger, lineage_decision, lineage_signing, metric_link, pbi_items, pbi_links,
                proofs, rules, snapshots)
 from .ledger_store import LedgerStore, ledger_store, problems_of_place
 from .dbt_state import DbtAccess, dbt_access, tests_result
@@ -435,7 +435,7 @@ def _now() -> str:
 def _record(project: Project, new: list[dict], head: str, items: list = (), proof: proofs.Proof | None = None,
             again: Callable[[], list[dict]] | None = None) -> list[dict]:
     """The one place that writes to the ledger. What an entry points at comes first, all while no other program can write, and each on disk before the
-    next: the proof, the signed definitions, the entries. So a stop at any point never leaves an entry without its proof or its definition.
+    next: the proof, the signed definitions, the audit trail's line, the entries. So a stop at any point never leaves an entry without one of them.
     again: ledger.append says when it is asked. What it gives needs the same proof."""
     _proof_holds(project, new, proof)
 
@@ -444,12 +444,15 @@ def _record(project: Project, new: list[dict], head: str, items: list = (), proo
         _proof_holds(project, now, proof)
         return now
 
-    def first() -> None:
+    def first(raws: list[str]) -> None:
         if proof is not None:
             _later_than_the_last(project, new[0], proof)               # asked again: only now can no other signature of theirs come in between
             proofs.save(project, proof)
         for item in items:
             snapshots.write_snapshot(project, item)
+        entries = [ledger.parse_line(i, raw).entry for i, raw in enumerate(raws, start=1)]
+        audit_trail.add(project, [audit_trail.line(audit_trail.WITHDRAWING if e["action"] == "revoke" else audit_trail.SIGNING, e["signer"], entry=ledger.line_hash(raw))
+                                  for e, raw in zip(entries, raws)])
     return ledger.append(ledger_store(project), new, head, first, once_more if again else None)
 
 
@@ -1109,15 +1112,17 @@ class VerifyResult:
     snapshots: snapshots.SnapshotReport
     entry_problems: list[str] = field(default_factory=list)   # schema and signer_role (ledger.verify_entries)
     proofs: proofs.ProofReport = field(default_factory=proofs.ProofReport)      # each saved proof checked again (proofs.py)
+    anchor: anchors.AnchorReport = field(default_factory=anchors.AnchorReport)  # the ledger against the anchors written earlier (anchors.py)
+    trail: audit_trail.TrailReport = field(default_factory=audit_trail.TrailReport)      # never makes it fail: the ledger is right, and not the trail
 
     def by_status(self, status: str) -> list[ItemStatus]:
         return [s for s in self.statuses.values() if s.status == status]
 
     @property
     def ledger_ok(self) -> bool:
-        """What --strict-ledger (CI) fails on: a broken chain, an invalid entry, an altered or missing snapshot, or a proof
-        that is missing or doesn't match. An item edited since signing is only a warning here."""
-        return not self.chain_problems and not self.entry_problems and self.snapshots.ok and self.proofs.ok
+        """What --strict-ledger (CI) fails on: a broken chain, an invalid entry, an altered or missing snapshot, a proof
+        that is missing or doesn't match, or a ledger that isn't as it was anchored. An item edited since signing is only a warning here."""
+        return not self.chain_problems and not self.entry_problems and self.snapshots.ok and self.proofs.ok and self.anchor.ok
 
     @property
     def strict_ok(self) -> bool:
@@ -1135,4 +1140,5 @@ def verify(project: Project | None = None, proofs_elsewhere: bool = False) -> Ve
     return VerifyResult(ledger.verify_chain(store), item_statuses(project),
                         len(store.read_lines()), snapshots.verify_snapshots(project),
                         ledger.verify_entries(store) + lineage_signing.entry_problems(project)
-                        + [f"the database isn't as this version expects: {p}" for p in problems_of_place(project)], kept)
+                        + [f"the database isn't as this version expects: {p}" for p in problems_of_place(project)], kept, anchors.check(project, kept=kept),
+                        audit_trail.report(project, (ledger.line_hash(line.raw) for line in store.read_lines())))

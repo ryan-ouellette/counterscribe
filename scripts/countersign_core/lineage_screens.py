@@ -115,6 +115,12 @@ def place_id(key: str) -> str:
     return short_id("place", key)
 
 
+def every_id(view: View, signed: Iterable[Fact]) -> frozenset[str]:
+    """The ID of every model, map, table and decision there is."""
+    maps = [c["id"] for c in a_map(view)["choices"]]
+    return frozenset([*maps, *(table_id(m.scanned, t.row) for m in view.models for t in m.tables), *(decision_id(f.item) for f in signed)])
+
+
 def _listed(items: list, start: int, most: int) -> dict[str, Any]:
     end = start + most
     return {"items": items[start:end], "total": len(items), "next": end if end < len(items) else None}

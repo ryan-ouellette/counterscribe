@@ -17,6 +17,8 @@ file or request can claim either.
     waiting(which)             what was typed and how the proof went, for the page they come back to
     look(token)                whether that was written, for a page that never heard the answer
     again(table, decision)     a signed decision as a filled-in form, to sign again or change
+    trail(asked)               a page of the audit trail, for an Admin. None for anybody else, who is then answered as if there were no such address
+    looked_for(ids)            somebody asked for something that isn't there for them: recorded, when it is there for others
 """
 
 from __future__ import annotations
@@ -29,14 +31,14 @@ import secrets
 import sys
 import threading
 from contextvars import ContextVar
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, fields, is_dataclass, replace
 
-from countersign_core import access, lineage_review, lineage_screens, lineage_seen, lineage_signing, lineage_view, web_identity
+from countersign_core import access, audit_trail, lineage_review, lineage_screens, lineage_seen, lineage_signing, lineage_view, web_identity
 from countersign_core.lineage_decision import EXCEPTION, KINDS, LINK, LOAD, WITHDRAWN, Fact, about
 from countersign_core.model_files import staged_or_tracked_data_files
 from countersign_core.project import Project
-from countersign_core.settings import SettingsError, UnreadableSettings, load_setting
+from countersign_core.settings import ADMIN, SettingsError, UnreadableSettings, load_setting
 from reviews import MINUTES, NotUsable, Review, Reviews
 from sign_in import LATE, PROVED, SESSION, SignIn, Waiting, cookie
 
@@ -50,6 +52,8 @@ DONE = {False: "signed", True: "withdrawn"}
 WITHDRAW = "withdraw"                                    # the kind of a form that takes a decision back
 _SID: ContextVar[str] = ContextVar("session_number", default="")                   # the session this request came with
 NOT_THERE = lineage_screens.NO_TABLE
+WHY = {"used": "used", "old": "expired", "not confirmed": "not_confirmed", "busy": "busy", "down": "down", "refused": "refused", "changed": "changed", "not proved": "not_proved",
+       "proof too old": "late", "no trail": "no_trail"}  # how the audit trail says why nothing was written
 NOT_SIGNED_NOW = "That decision isn't signed any more. Read again to see what is."
 
 
@@ -116,6 +120,7 @@ class Run:
     state: lineage_signing.State
     moves: str = ""                                      # what the ledger was at, where others can sign as well (lineage_review.moves)
     seen: dict[access.Asking, Reading] = field(default_factory=dict)
+    ids: frozenset[str] | None = None                    # of everything a screen can ask for, worked out when somebody asks for something they may not see
 
 
 class Session:
@@ -162,7 +167,36 @@ class Session:
             return said
         person = web_identity.current()
         state = self.sign_in.who(sid)[1]
-        return {**said, "sign_in": {"state": state, "name": person.name if person else "", "roles": list(person.roles) if person else [], "off": self.off() if person else ""}}
+        return {**said, "sign_in": {"state": state, "name": person.name if person else "", "roles": list(person.roles) if person else [], "off": self.off() if person else "",
+                                    **({"trail": True} if self._reads_trail() else {})}}
+
+    # ---- the audit trail
+
+    def _reads_trail(self) -> bool:
+        person = web_identity.current() if self.sign_in else None
+        return person is not None and ADMIN in person.roles
+
+    def trail(self, asked: dict[str, str]) -> dict | None:
+        """asked: exactly what the address said, looked at only for an Admin. Raises NotAFilter and TrailUnread."""
+        if not self._reads_trail():
+            return None
+        return {**audit_trail.page(self.project, *(asked.get(k, "") for k in ("kind", "first", "last", "start"))), "waiting": self.sign_in.trail.waiting()}
+
+    def looked_for(self, ids: Iterable[str], hidden: bool = False) -> None:
+        """Counted, never which. hidden: it is known already that it is there. Asked after the answer was sent, so how long that took says nothing."""
+        if self.sign_in is None or web_identity.current() is None:
+            return
+        if hidden or not self._everything().isdisjoint(ids):
+            self.sign_in.trail.count(audit_trail.NOT_SEEN, web_identity.current().signer)
+
+    def _everything(self) -> frozenset[str]:
+        with self._lock:
+            run = self._newest
+            if run is None:
+                return frozenset()
+            if run.ids is None:
+                run.ids = lineage_screens.every_id(lineage_view.build(run.state.report, most=sys.maxsize), run.state.report.decisions.found)
+            return run.ids
 
     def reading(self, again: bool = False) -> Reading:
         """The newest reading. again: work it out now. When that fails there is none, so an old one is never shown as if it were current. With a database, it is
@@ -276,6 +310,13 @@ class Session:
     # ---- from a form to a signature
 
     def review(self, form: Form) -> dict:
+        try:
+            return self._review(form)
+        except lineage_screens.Gone as e:
+            e.asked = (form.table, form.decision, form.place)
+            raise
+
+    def _review(self, form: Form) -> dict:
         self._practice_only()
         now = self.reading()
         if form.kind == WITHDRAW:
@@ -312,7 +353,9 @@ class Session:
         try:
             return ask()
         except lineage_review.NotSeen:                   # gone, or not theirs to see any more: the same words as for a table that isn't there
-            raise lineage_screens.Gone(NOT_THERE) from None
+            gone = lineage_screens.Gone(NOT_THERE)
+            gone.hidden = True
+            raise gone from None
         except SettingsError as e:
             raise CantRead(e.words if isinstance(e, UnreadableSettings) else str(e), getattr(e, "details", "")) from None
 
@@ -382,6 +425,12 @@ class Session:
 
     def _write(self, token: str, checked: bool, name: str, withdraws: bool, how: Callable) -> dict:
         self._practice_only()
+        found = self._written(token, checked, name, withdraws, how)
+        if self.sign_in and found["result"] in WHY:      # what was written has its own line, saved with it
+            self.sign_in.trail.count(audit_trail.NOT_WITHDRAWN if withdraws else audit_trail.NOT_SIGNED, web_identity.current().signer, WHY[found["result"]])
+        return found
+
+    def _written(self, token: str, checked: bool, name: str, withdraws: bool, how: Callable) -> dict:
         with self._signing:
             proof = None
             if self.sign_in:                             # first, so a check is still good when only the proof is missing
@@ -401,7 +450,7 @@ class Session:
             except lineage_review.Changed as e:
                 return self._changed(e, review)
             except lineage_review.NotWritten as e:
-                return {"result": "busy" if e.busy else "down" if e.down else "refused"}
+                return {"result": "busy" if e.busy else "down" if e.down else "no trail" if e.trail else "refused"}
             finally:
                 self._forget()
         return {"result": DONE[withdraws], **({"decision": lineage_screens.decision_id(review.seen.writes[1])} if self.sign_in else {})}

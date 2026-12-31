@@ -148,10 +148,11 @@ def sign_in_problems(scripts: Path) -> list[str]:
     return problems
 
 
-# In the web app, what gives everything there is, and the only functions that may use it. main.py's one only names patterns, in the window it was started from
-EVERYTHING = {"lineage_view.build": ["session.py:_seen"], "lineage_seen.limited": ["session.py:_seen"], "lineage_signing.seen_by": ["session.py:_seen"],
+# In the web app, what gives everything there is, and the only functions that may use it. main.py's one only names patterns, in the window it was started from, and
+# _everything gives IDs only, to tell the audit trail that somebody asked for one they may not see
+EVERYTHING = {"lineage_view.build": ["session.py:_everything", "session.py:_seen"], "lineage_seen.limited": ["session.py:_seen"], "lineage_signing.seen_by": ["session.py:_seen"],
               "access.asking": ["session.py:_asking"], "lineage_signing.load": ["main.py:who_sees_what", "session.py:_read", "session.py:_shown", "session.py:again"],
-              "self._newest": ["session.py:__init__", "session.py:_forget", "session.py:reading"], "lineage_seen.models_of": ["main.py:who_sees_what"]}
+              "self._newest": ["session.py:__init__", "session.py:_everything", "session.py:_forget", "session.py:reading"], "lineage_seen.models_of": ["main.py:who_sees_what"]}
 NOT_LOADED = {"lineage_rules", "lineage_graph", "lineage_readers", "lineage_store", "lineage_service", "lineage_usage", "lineage_outside", "lineage_scene", "lineage_layout",
               "lineage_draw", "warehouse_store", "scan_store"}       # each would be a second way to a model, a table or a count
 
@@ -206,7 +207,7 @@ def page_problems(files: dict[str, bytes]) -> list[str]:
 
 
 AS_CODE = re.compile(r"dangerouslySetInnerHTML|\b(?:innerHTML|outerHTML|insertAdjacentHTML|srcDoc|srcdoc|DOMParser|createContextualFragment|eval)\b|document\.write|new Function")
-OWN_LINKS = re.compile(r'\{(?:to|COVERAGE|DECISIONS|toMap\([\w.]*\)|toTable\([\w.]+\))\}|"#content"')
+OWN_LINKS = re.compile(r'\{(?:to|COVERAGE|DECISIONS|TRAIL|toMap\([\w.]*\)|toTable\([\w.]+\))\}|"#content"')
 
 
 def source_problems(web: Path) -> list[str]:

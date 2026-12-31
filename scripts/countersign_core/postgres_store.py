@@ -6,6 +6,8 @@ adapters.ledger_store: postgres. ledger.py keeps every rule, so both places hold
     PostgresLedgerStore        read_lines, head, append, location
     KeptInDatabase             signed definitions and proofs: read, add, names, shown
     settled(project)           waits until nobody is in the middle of writing, so what is read next is how it ended
+    add_audit(project, lines)  the audit trail's lines (audit_trail.py): in a signature's own transaction, or in one of their own
+    read_audit(project, ...)   a page of them, as cs_trail: cs_app can add to the trail, and not read it
     differences(project)       what isn't as this version expects in the database's tables, triggers and rights
 
 Reaches one address and nothing else: 127.0.0.1, on the port it was handed, as cs_app. No setting, file or environment variable can change the address or give the
@@ -27,7 +29,7 @@ import socket
 import threading
 from collections.abc import Iterator
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import psycopg
@@ -36,7 +38,7 @@ from psycopg import errors
 from . import ledger, postgres_tables
 from .kept import DEFINITIONS, NAME, PROOFS, KeptError
 from .ledger import Line
-from .ledger_store import LedgerBusy, LedgerDown, Lines, LedgerStoreError, LedgerUnsure, check_new
+from .ledger_store import LedgerBusy, LedgerDown, Lines, LedgerStoreError, LedgerUnsure, NoTrail, check_new
 from .project import Project
 
 HOST = "127.0.0.1"
@@ -53,6 +55,7 @@ class Access:
     database: str
     password: str = field(repr=False)
     user: str = postgres_tables.APP
+    trail: str = field(default="", repr=False)           # the password of cs_trail, for whoever shows the audit trail. Without it, it can't be read
 
 
 class _Connection(psycopg.Connection):
@@ -181,6 +184,38 @@ def _writing(project: Project) -> Iterator[psycopg.Connection]:
             raise LedgerUnsure() if isinstance(no, LedgerDown) else no from None
 
 
+def add_audit(project: Project, lines: list[tuple[str, str, str]]) -> None:
+    """(when, what, the line). Raises LedgerDown when nothing answers, and NoTrail for every other no."""
+    def write(conn: psycopg.Connection) -> None:
+        for one in lines:
+            _run(conn, "INSERT INTO counterscribe.audit (at, what, line) VALUES (%s, %s, %s)", one)
+    here = _WRITING.get()
+    try:
+        if here and here[0] == project.root.resolve():
+            return write(here[1])
+        with contextlib.closing(connect(_held(project).access, autocommit=False)) as conn:        # never one that was idle: a line isn't sent twice
+            write(conn)
+            conn.commit()
+    except psycopg.Error:
+        raise NoTrail() from None
+    except LedgerDown:
+        raise
+    except ledger.LedgerError:
+        raise NoTrail() from None
+
+
+def read_audit(project: Project, kinds: list[str], first: str, last: str, start: int, most: int) -> tuple[int, list[str]]:
+    """(how many fit, the newest of them from start on). first and last: days, or nothing."""
+    access = _held(project).access
+    if not access.trail:
+        raise LedgerStoreError("this program wasn't given the role that reads the audit trail")
+    fit = (kinds, first, f"{last}T99" if last else "9999")
+    with contextlib.closing(connect(replace(access, user=postgres_tables.TRAIL, password=access.trail, trail=""))) as conn:
+        total = _run(conn, "SELECT count(*) FROM counterscribe.audit WHERE what = ANY(%s) AND at >= %s AND at < %s", fit)[0][0]
+        return total, [x for x, in _run(conn, "SELECT line FROM counterscribe.audit WHERE what = ANY(%s) AND at >= %s AND at < %s ORDER BY id DESC LIMIT %s OFFSET %s",
+                                        (*fit, most, start))]
+
+
 def settled(project: Project) -> None:
     with contextlib.closing(connect(_held(project).access)) as conn:
         _run(conn, "SELECT pg_advisory_xact_lock(%s)", (LOCK,))
@@ -231,6 +266,8 @@ class PostgresLedgerStore:
                 return
         with _writing(self._project) as conn:
             if different := differences(self._project):
+                if postgres_tables.only_the_trail(different):
+                    raise NoTrail()
                 raise ledger.LedgerError("The database isn't as this version expects, so nothing was written: " + "; ".join(different))
             if callable(raws):
                 raws = raws(self.read_lines())

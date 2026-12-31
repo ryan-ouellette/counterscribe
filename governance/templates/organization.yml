@@ -506,6 +506,7 @@ conventions:                               # recorded only: nothing uses these y
 
 retention:
   backup_days: 90                          # recorded only; whole days, at least 1
+  trail_days: 365                          # how long the audit trail is kept. The owner removes older lines: ledger_care.py trail --remove-old
 
 notices:
   naming_notice_every_days: 7              # recorded only: the naming digest

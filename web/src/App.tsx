@@ -4,19 +4,20 @@ import { ask, asProblem, isStopped, useNewest, whenRead, whenSignedOut, type Pro
 import { Coverage, EVERYTHING } from './Coverage'
 import { Decisions } from './Decisions'
 import { MOTTO, NAME, RISK_ICON } from './generated/core'
-import { arrived, COVERAGE, DECISIONS, toMap, usePlace, type Place } from './go'
+import { arrived, COVERAGE, DECISIONS, toMap, TRAIL, usePlace, type Place } from './go'
 import { Map } from './Map'
 import { Failed, Icon, People } from './parts'
 import { NoAccess, SignIn, Who } from './SignIn'
 import { NO_ACCESS } from './signingIn'
 import { TablePage } from './TablePage'
+import { Trail } from './Trail'
 
 export function App() {
   const [session, setSession] = useState<Session>()
   const [problem, setProblem] = useState<Problem>()
   const [decisions, setDecisions] = useState<number | null>(null)
   const [wanted, setWanted] = useState(EVERYTHING) // what Coverage shows, so going back to it finds it as it was
-  const place = usePlace()
+  const asked = usePlace()
 
   const newest = useNewest()
   const load = useCallback(() => {
@@ -52,6 +53,7 @@ export function App() {
   if (problem) return <main><Failed title="The app couldn't start" problem={problem} again={load} /></main>
   if (!session) return null
   const { sign_in, signer } = session
+  const place: Place = asked.screen === 'trail' && !sign_in?.trail ? { screen: 'coverage', id: '' } : asked // as for any address that doesn't exist
   if (state !== 'in') return (
     <>
       <header>
@@ -68,11 +70,12 @@ export function App() {
         {session.banner && <Banner>{session.banner}</Banner>}
         <div className="top">
           <Brand />
-          <nav aria-label="Lineage">
+          <nav aria-label="Main">
             <span className="group" aria-hidden="true">Lineage</span>
             <Tab to={COVERAGE} on={place.screen === 'coverage'}>Coverage</Tab>
             <Tab to={toMap()} on={place.screen === 'map'}>Map</Tab>
             <Tab to={DECISIONS} on={place.screen === 'decisions'}>{decisions === null ? 'Decisions' : `Decisions (${decisions})`}</Tab>
+            {sign_in?.trail && <Tab to={TRAIL} on={place.screen === 'trail'}>Audit trail</Tab>}
           </nav>
           {sign_in ? <Who session={session} left={start} /> : (
             <p className="signer">
@@ -109,6 +112,7 @@ function Screen({ place, coverage }: { place: Place; coverage: ReactNode }) {
     case 'map': return <Map id={place.id} />
     case 'table': return <TablePage key={place.id} id={place.id} />
     case 'decisions': return <Decisions />
+    case 'trail': return <Trail />
     default: return coverage
   }
 }

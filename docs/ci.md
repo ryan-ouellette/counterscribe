@@ -10,6 +10,9 @@ gateway is offline, and nothing downloads FEC data. **CI's throwaway PostgreSQL 
 | `tests` | Refuse `.env`, install, manifest, web app pages, then the unit tests in `test_n...` to `test_z...`, the same way | 25 minutes |
 | `safety` | Refuse `.env`, install, manifest, web app pages, then every AI safety check | 15 minutes |
 
+**Every push does a full backup and restore, on made-up data:** `tests/test_restore.py` (a ledger in files and one in PostgreSQL, in the `tests` job) and the safety check "a restore gives the same ledger". A backup is made and restored on the runner and
+thrown away with it. `tests/test_the_move.py` and a safety check move the ledger into the runner's PostgreSQL and out again.
+
 They run side by side to save time: each job makes the manifest and the web app's pages itself, so none waits for another.
 
 **The unit tests are split by measured time, not by number.** On 2026-12-30 the files up to `test_m` took 52% of the time (1,526 tests) and the rest 48% (1,325 tests). A new
@@ -82,6 +85,7 @@ repository's owner. Merges and edits happen locally only, so GitHub never become
 
 | Stays local | Why |
 |---|---|
+| A backup or an anchor of the real ledger (`ledger_care.py`) | The owner makes them by hand. A backup holds proofs and people, which are never in git |
 | `load_fec.py` | Downloads from www.fec.gov; CI must not need the data |
 | `dbt build`, `profile_data.py`, the database checks of `mf validate-configs` | Need the loaded data |
 | `ai_exposure_report.py` | Reads the audit log, which is gitignored and stays on this machine |

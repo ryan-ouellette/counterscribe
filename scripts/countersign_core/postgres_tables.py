@@ -1,17 +1,19 @@
 """The ledger's tables in PostgreSQL, who may do what with them, and whether they still are what this version expects (docs/plans/platform.md, 3.1 and 3.2).
 
-    make_roles(conn, passwords)      cs_owner, cs_app and cs_read, once for a whole server. passwords: only for the roles somebody signs in as
+    make_roles(conn, passwords)      cs_owner, cs_app, cs_read, cs_trail and cs_backup, once for a whole server. passwords: only for the roles somebody signs in as
     make_tables(conn)                the tables, their triggers and the rights, in an empty database
     shape(conn)                      what is there now, read from PostgreSQL itself: any role may ask
     differences(conn)                in plain words, what isn't as it should be, in the tables and in the ledger's own columns. Empty: nothing
 
     cs_owner   owns the tables. No program of ours has a password for it
-    cs_app     reads and adds. The web app connects as this one
-    cs_read    reads the ledger and the signed definitions, never the proofs
+    cs_app     reads and adds. The web app connects as this one. To the audit trail it only adds
+    cs_read    reads the ledger and the signed definitions, never the proofs or the audit trail
+    cs_trail   reads the audit trail, and nothing else
+    cs_backup  reads all of it, for a backup (backups.py). The app never has its password
 
 PostgreSQL refuses a change or a removal by itself: cs_app has no right to it, and a trigger refuses it for everybody, the owner included. Another trigger lets a
 line in only when it follows the newest one. Two lines can never follow the same one, because prev and hash are unique. What none of this stops: the owner or the
-server's administrator can take the triggers off. differences() then says so, and the hashes, the proofs and an outside anchor are what show a changed line.
+server's administrator can take the triggers off, and the owner can remove old lines of the audit trail (remove_old_lines). differences() then says so, and the hashes, the proofs and an outside anchor are what show a changed line.
 
 Opens no connection: postgres_store.py does, and hands it over.
 """
@@ -23,8 +25,8 @@ from psycopg import Connection, sql
 from .ledger import GENESIS
 
 SCHEMA = "counterscribe"
-OWNER, APP, READ = "cs_owner", "cs_app", "cs_read"
-ROLES = (OWNER, APP, READ)
+OWNER, APP, READ, TRAIL, BACKUP = "cs_owner", "cs_app", "cs_read", "cs_trail", "cs_backup"
+ROLES = (OWNER, APP, READ, TRAIL, BACKUP)
 
 TABLES = """
 CREATE SCHEMA counterscribe;
@@ -49,6 +51,15 @@ CREATE TABLE counterscribe.proofs (
     body bytea NOT NULL,
     written_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT proofs_match CHECK (name = encode(sha256(body), 'hex'))
+);
+
+CREATE TABLE counterscribe.audit (
+    id bigint GENERATED ALWAYS AS IDENTITY CONSTRAINT audit_id PRIMARY KEY,
+    at text COLLATE "C" NOT NULL,
+    what text NOT NULL,
+    line text NOT NULL,
+    written_at timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT audit_match CHECK (at = (line::json ->> 'at') AND what = (line::json ->> 'what'))
 );
 
 CREATE FUNCTION counterscribe.follows() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
@@ -78,15 +89,21 @@ CREATE TRIGGER follows BEFORE INSERT ON counterscribe.ledger FOR EACH ROW EXECUT
 CREATE TRIGGER never BEFORE UPDATE OR DELETE OR TRUNCATE ON counterscribe.ledger FOR EACH STATEMENT EXECUTE FUNCTION counterscribe.never();
 CREATE TRIGGER never BEFORE UPDATE OR DELETE OR TRUNCATE ON counterscribe.signed_definitions FOR EACH STATEMENT EXECUTE FUNCTION counterscribe.never();
 CREATE TRIGGER never BEFORE UPDATE OR DELETE OR TRUNCATE ON counterscribe.proofs FOR EACH STATEMENT EXECUTE FUNCTION counterscribe.never();
+CREATE TRIGGER never BEFORE UPDATE OR TRUNCATE ON counterscribe.audit FOR EACH STATEMENT EXECUTE FUNCTION counterscribe.never();
 ALTER TABLE counterscribe.ledger ENABLE ALWAYS TRIGGER follows;
 ALTER TABLE counterscribe.ledger ENABLE ALWAYS TRIGGER never;
 ALTER TABLE counterscribe.signed_definitions ENABLE ALWAYS TRIGGER never;
 ALTER TABLE counterscribe.proofs ENABLE ALWAYS TRIGGER never;
+ALTER TABLE counterscribe.audit ENABLE ALWAYS TRIGGER never;
 
 REVOKE ALL ON FUNCTION counterscribe.follows(), counterscribe.never() FROM PUBLIC;
-GRANT USAGE ON SCHEMA counterscribe TO cs_app, cs_read;
+GRANT USAGE ON SCHEMA counterscribe TO cs_app, cs_read, cs_trail, cs_backup;
 GRANT SELECT, INSERT ON counterscribe.ledger, counterscribe.signed_definitions, counterscribe.proofs TO cs_app;
 GRANT SELECT ON counterscribe.ledger, counterscribe.signed_definitions TO cs_read;
+GRANT INSERT ON counterscribe.audit TO cs_app;
+GRANT SELECT ON counterscribe.audit TO cs_trail;
+GRANT SELECT ON ALL TABLES IN SCHEMA counterscribe TO cs_backup;
+GRANT SELECT ON SEQUENCE counterscribe.audit_id_seq TO cs_backup;
 """.replace("GENESIS", GENESIS)
 
 
@@ -105,18 +122,51 @@ def set_password(conn: Connection, role: str, password: str) -> None:
 
 def make_tables(conn: Connection) -> None:
     """conn: the administrator's, in an empty database. Everything is made as cs_owner, who then owns it."""
-    name = sql.Identifier(conn.info.dbname)
-    conn.execute(sql.SQL("ALTER DATABASE {} OWNER TO cs_owner").format(name))
-    conn.execute(sql.SQL("SET ROLE cs_owner"))
+    hand_over(conn)
+    conn.execute("SET ROLE cs_owner")
     try:
         conn.execute(TABLES)
-        for one in RIGHTS_ON_DATABASE:
-            conn.execute(sql.SQL(one).format(name))
     finally:
         conn.execute("RESET ROLE")
 
 
-RIGHTS_ON_DATABASE = ("REVOKE ALL ON DATABASE {} FROM PUBLIC", "GRANT CONNECT ON DATABASE {} TO cs_app, cs_read")          # a copy of a database doesn't take these along
+def hand_over(conn: Connection) -> None:
+    """The database itself becomes cs_owner's, with who may connect to it. The tables' own rights come with the tables."""
+    name = sql.Identifier(conn.info.dbname)
+    for one in ("ALTER DATABASE {} OWNER TO cs_owner", *RIGHTS_ON_DATABASE):
+        conn.execute(sql.SQL(one).format(name))
+
+
+def make_database(conn: Connection, name: str) -> bool:
+    """conn: the administrator's. False when there is one of that name already, which stays as it is."""
+    if conn.execute("SELECT count(*) FROM pg_catalog.pg_database WHERE datname = %s", [name]).fetchone()[0]:
+        return False
+    conn.execute(sql.SQL("CREATE DATABASE {} OWNER cs_owner TEMPLATE template0 ENCODING 'UTF8'").format(sql.Identifier(name)))
+    return True
+
+
+def drop_database(conn: Connection, name: str) -> None:
+    conn.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
+
+
+def is_empty(conn: Connection) -> bool:
+    """Whether nobody ever made anything in this database."""
+    return conn.execute("SELECT (SELECT count(*) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+                        "WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')) + (SELECT count(*) FROM pg_catalog.pg_namespace "
+                        "WHERE nspname NOT IN ('public', 'information_schema') AND nspname NOT LIKE 'pg\\_%')").fetchone()[0] == 0
+
+
+RIGHTS_ON_DATABASE = ("REVOKE ALL ON DATABASE {} FROM PUBLIC", "GRANT CONNECT ON DATABASE {} TO cs_app, cs_read, cs_trail, cs_backup")          # a copy of a database doesn't take these along
+
+
+def remove_old_lines(conn: Connection, before: str) -> int:
+    """conn: the owner's, or the administrator's. Lines of the audit trail from before that time. No role of the app has the right to it."""
+    return conn.execute("DELETE FROM counterscribe.audit WHERE at < %s", [before]).rowcount
+
+
+def only_the_trail(different: list[str]) -> bool:
+    """Whether nothing but the audit trail isn't as it should be."""
+    return bool(different) and all("audit" in d for d in different)
 
 
 # ---------------------------------------------------------------- what is there, from PostgreSQL's own catalog
@@ -149,7 +199,7 @@ UNION ALL SELECT 'the database', 'owned by ' || pg_get_userbyid(datdba) || ', ' 
 UNION ALL SELECT 'role ' || r.rolname, concat_ws(', ', CASE WHEN r.rolsuper THEN 'may do everything' END, CASE WHEN r.rolcreaterole THEN 'makes roles' END,
        CASE WHEN r.rolcreatedb THEN 'makes databases' END, CASE WHEN r.rolreplication THEN 'copies the server' END, CASE WHEN r.rolbypassrls THEN 'sees hidden rows' END,
        coalesce((SELECT 'has the rights of ' || string_agg(pg_get_userbyid(m.roleid), ' and ' ORDER BY 1) FROM pg_catalog.pg_auth_members m WHERE m.member = r.oid), 'has no other role'))
-  FROM pg_catalog.pg_roles r WHERE r.rolname IN ('cs_owner', 'cs_app', 'cs_read')
+  FROM pg_catalog.pg_roles r WHERE r.rolname IN ('cs_owner', 'cs_app', 'cs_read', 'cs_trail', 'cs_backup')
 UNION ALL SELECT 'rights of ' || CASE who WHEN 0 THEN 'everybody' ELSE pg_get_userbyid(who) END || ' on ' || what, string_agg(may, ', ' ORDER BY may) FROM rights GROUP BY who, what
 """
 
@@ -176,9 +226,20 @@ EXPECTED = {
     **{f"rights of cs_owner on table {t}": _ALL for t in ("ledger", "signed_definitions", "proofs")},
     **{f"rights of cs_owner on function {f}": "EXECUTE" for f in ("follows", "never")},
     "rights of cs_owner on the schema": "CREATE, USAGE", "rights of cs_owner on the database": "CONNECT, CREATE, TEMPORARY",
-    **{f"rights of {r} on the schema": "USAGE" for r in (APP, READ)}, **{f"rights of {r} on the database": "CONNECT" for r in (APP, READ)},
+    **{f"rights of {r} on the schema": "USAGE" for r in ROLES[1:]}, **{f"rights of {r} on the database": "CONNECT" for r in ROLES[1:]},
     **{f"rights of cs_app on table {t}": "INSERT, SELECT" for t in ("ledger", "signed_definitions", "proofs")},
     **{f"rights of cs_read on table {t}": "SELECT" for t in ("ledger", "signed_definitions")},
+    # the audit trail: cs_app only adds, cs_trail only reads, and only the owner can remove a line. Its numbers come from a sequence of its own
+    "table audit": "owned by cs_owner", "table audit_id_seq": "owned by cs_owner, not an ordinary table",
+    "column audit.id": "bigint, never empty", **{f"column audit.{c}": "text, never empty" for c in ("at", "what", "line")},
+    "column audit.written_at": "timestamp with time zone, never empty, otherwise now()",
+    "column audit_id_seq.last_value": "bigint, never empty", "column audit_id_seq.log_cnt": "bigint, never empty", "column audit_id_seq.is_called": "boolean, never empty",
+    "rule audit_id on audit": "PRIMARY KEY (id)",
+    "rule audit_match on audit": "CHECK (((at = ((line)::json ->> 'at'::text)) AND (what = ((line)::json ->> 'what'::text))))",
+    "trigger never on audit": "CREATE TRIGGER never BEFORE UPDATE OR TRUNCATE ON counterscribe.audit FOR EACH STATEMENT EXECUTE FUNCTION counterscribe.never()",
+    "rights of cs_owner on table audit": _ALL, "rights of cs_owner on table audit_id_seq": "SELECT, UPDATE, USAGE",
+    "rights of cs_app on table audit": "INSERT", "rights of cs_trail on table audit": "SELECT",
+    **{f"rights of cs_backup on table {t}": "SELECT" for t in ("ledger", "signed_definitions", "proofs", "audit", "audit_id_seq")},
 }
 
 _COLUMNS = """

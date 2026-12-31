@@ -41,6 +41,7 @@ const stopped = (way: Way): Record<string, string> => ({
   down: `Couldn't save. Nothing was ${way.done}. The ledger's database doesn't answer. Try again in a moment.`,
   refused: `Nothing was ${way.done}. The ledger refused it.`,
   'not proved': `Nothing was ${way.done}. You didn't prove that it's you for this decision.`,
+  'no trail': whatCameOfIt('no trail', [], way),
   'proof too old': `${whatCameOfIt('late', [], way)}`,
 })
 

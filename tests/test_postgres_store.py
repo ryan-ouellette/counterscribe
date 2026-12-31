@@ -122,7 +122,7 @@ class Straight(unittest.TestCase):
     def test_the_rights_are_the_ones_in_the_plan(self):
         found = postgres_tables.shape(self.as_role("cs_read"))
         self.assertEqual({k: v for k, v in found.items() if k.startswith(("rights of cs_app on table", "rights of cs_read on table"))},
-                         {**{f"rights of cs_app on table {t}": "INSERT, SELECT" for t in TABLES}, **{f"rights of cs_read on table {t}": "SELECT" for t in TABLES[:2]}})
+                         {**{f"rights of cs_app on table {t}": "INSERT, SELECT" for t in TABLES}, "rights of cs_app on table audit": "INSERT", **{f"rights of cs_read on table {t}": "SELECT" for t in TABLES[:2]}})
         self.assertFalse([k for k in found if "everybody" in k])
         self.assertEqual(found, postgres_tables.EXPECTED)
 
@@ -352,7 +352,7 @@ class Where(unittest.TestCase):
     def test_nothing_outside_can_point_it_somewhere_else(self):
         """An address in the environment is what PostgreSQL's own library would otherwise listen to."""
         self.assertEqual(postgres_store.HOST, "127.0.0.1")
-        self.assertEqual({f for f in Access.__dataclass_fields__}, {"port", "database", "password", "user"})
+        self.assertEqual({f for f in Access.__dataclass_fields__}, {"port", "database", "password", "user", "trail"})
         with contextlib.closing(Relay(1)) as nobody:
             nobody.up = False
             elsewhere = {"PGHOST": "attacker.example", "PGHOSTADDR": "192.0.2.1", "PGPORT": "1", "PGUSER": "x", "PGDATABASE": "x", "PGSSLMODE": "require", "PGPASSWORD": "x"}
@@ -363,7 +363,7 @@ class Where(unittest.TestCase):
                 postgres_store.connect(Access(nobody.port, "made_up", "made-up"))
 
     def test_a_password_is_never_shown(self):
-        access = Access(1, "x", "made-up-password")
+        access = Access(1, "x", "made-up-password", trail="made-up-password")
         self.assertNotIn("made-up-password", repr(access) + str(access))
         with self.assertRaises(LedgerDown) as down:
             postgres_store.connect(access)

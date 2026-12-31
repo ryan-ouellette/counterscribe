@@ -561,7 +561,7 @@ class Saving(unittest.TestCase):
         twin = dataclasses.replace(before, key={**before.key, "n": base64.urlsafe_b64encode(n).rstrip(b"=").decode()})
         proofs.save(self.project, twin)
         found = ledger_store.ledger_store(self.project)
-        ledger.append(found, [{k: v for k, v in entry.items() if k != "prev"} | {"proof": twin.hash}], found.head(), lambda: None)
+        ledger.append(found, [{k: v for k, v in entry.items() if k != "prev"} | {"proof": twin.hash}], found.head(), lambda _: None)
         self.assertEqual(proofs.why_not(self.project, ledger.entries(found)[-1]), "")
         code, said = self.verify()
         self.assertEqual(code, 1)

@@ -1,7 +1,7 @@
 """The web app's service (R-099, R-046; docs/plans/web_app.md): turns a request into one call to the core, and the answer into JSON.
 
     python scripts/web_app/main.py                                 serve this project. It is only read
-    python scripts/web_app/main.py --practice [--with-examples] [--people]    make a practice copy, serve it, and delete it at the end
+    python scripts/web_app/main.py --practice [--with-examples] [--people] [--restore BACKUP]    make a practice copy, serve it, and delete it at the end
 
 run_web.ps1 builds the pages first and then starts this. It listens on 127.0.0.1:8510 only (guard.py), logs no request, keeps no page in the
 browser's cache and loads nothing from the internet. It never starts on pages that don't match their source (scripts/build_web.py).
@@ -24,6 +24,7 @@ import html
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -35,10 +36,11 @@ import uvicorn  # noqa: E402
 from fastapi import Body, FastAPI, Path as PathValue, Query, Request  # noqa: E402
 from fastapi.exceptions import RequestValidationError  # noqa: E402
 from fastapi.responses import JSONResponse, Response  # noqa: E402
+from starlette.background import BackgroundTask  # noqa: E402
 from starlette.exceptions import HTTPException  # noqa: E402
 
 import build_web  # noqa: E402
-from countersign_core import access, lineage_review, lineage_screens, lineage_seen, lineage_signing, practice  # noqa: E402
+from countersign_core import access, anchors, audit_trail, backups, lineage_review, lineage_screens, lineage_seen, lineage_signing, practice  # noqa: E402
 from countersign_core.product import NAME as PRODUCT  # noqa: E402
 from countersign_core.project import DEFAULT_ROOT, Project  # noqa: E402
 from countersign_core.settings import MissingSettings, SettingsError, UnreadableSettings, load_setting, load_settings  # noqa: E402
@@ -56,6 +58,8 @@ NO_LEDGER = ("The ledger's database doesn't answer, so nobody can say what is si
              "it was started from, and start it again.")
 LEDGER_HELD = "Another program is writing to the ledger, so it can't be looked up yet. Try again in a moment."
 
+NOTHING_HERE = "There is nothing at this address"
+
 RETURN_SCRIPT = "/auth/back.js"
 RETURN_PAGE = f"""<!doctype html>
 <html lang="en" data-to="PLACE"><head><meta charset="utf-8"><title>Signing in | {PRODUCT}</title><script src="{RETURN_SCRIPT}" defer></script></head>
@@ -68,8 +72,8 @@ def make_app(session: Session, pages: dict[str, bytes], port: int = PORT) -> Gua
     """pages: the built files, read once at the start, so an address can only ever name one of them."""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)       # its help pages load from the internet
 
-    def problem(status: int, words: str) -> JSONResponse:
-        return JSONResponse({"problem": words}, status)
+    def problem(status: int, words: str, then: BackgroundTask | None = None) -> JSONResponse:
+        return JSONResponse({"problem": words}, status, background=then)
 
     # no answer repeats what was asked, or shows what went wrong inside
     @app.exception_handler(RequestValidationError)
@@ -78,11 +82,12 @@ def make_app(session: Session, pages: dict[str, bytes], port: int = PORT) -> Gua
 
     @app.exception_handler(HTTPException)
     async def not_there(_: Request, e: HTTPException):
-        return problem(e.status_code, "There is nothing at this address")
+        return problem(e.status_code, NOTHING_HERE)
 
     @app.exception_handler(lineage_screens.Gone)
-    async def gone(_: Request, e: lineage_screens.Gone):
-        return problem(404, str(e))
+    async def gone(request: Request, e: lineage_screens.Gone):
+        asked = (*request.path_params.values(), *request.query_params.values(), *getattr(e, "asked", ()))
+        return problem(404, str(e), BackgroundTask(session.looked_for, asked, getattr(e, "hidden", False)))        # after the answer, which is the same either way
 
     @app.exception_handler(OnlyRead)
     async def only_read(_: Request, e: OnlyRead):
@@ -150,6 +155,17 @@ def make_app(session: Session, pages: dict[str, bytes], port: int = PORT) -> Gua
         answer = JSONResponse({"to": people().end(cookie(request.scope["headers"], SESSION))})
         answer.delete_cookie(SESSION, path="/", httponly=True, samesite="strict")
         return answer
+
+    @app.get("/api/trail")
+    def trail(request: Request):
+        """For an Admin. Anybody else gets what any address that doesn't exist answers, whatever they asked for."""
+        try:
+            found = session.trail(dict(request.query_params))
+        except audit_trail.NotAFilter:
+            return problem(400, "That isn't something this app can use")
+        except audit_trail.TrailUnread as e:
+            return problem(503, str(e))
+        return problem(404, NOTHING_HERE, BackgroundTask(session.looked_for, (), True)) if found is None else found
 
     def about_reading(now: Reading) -> dict:
         """Which reading an answer is from, how many of the decisions this person may see are signed (the menu shows it; None when that couldn't be looked up),
@@ -274,18 +290,47 @@ def serve(project: Project, pages: dict[str, bytes], banner: str = "", sign_in: 
         raise CantServe(f"{HOST}:{PORT} couldn't be opened. Is {PRODUCT} already running in another window?") from None
 
 
+def checked(project: Project) -> list[str]:
+    try:
+        return lineage_review.verified(project)
+    except (lineage_review.LedgerDown, SettingsError) as e:
+        return [f"Not checked: {e}"]
+
+
+def backed_up(project: Project, database: practice_database.Database, into: Path) -> list[str]:
+    try:
+        made = database.back_up(project, into)
+    except backups.BackupError as e:
+        return [f"No backup: {e}"]
+    with contextlib.suppress(audit_trail.NoTrail):       # the backup is there all the same
+        audit_trail.add(project, [audit_trail.line(audit_trail.BACKED_UP)])
+    return [f"Backed up: {made['entries']} entries and {made['proofs']} proofs, in", f"  {made['made']}", f"  {backups.PRIVATE}"]
+
+
+def anchored(project: Project) -> list[str]:
+    """In the practice copy only, so it is gone with it. It goes along in a backup made after it."""
+    try:
+        said = anchors.plan(project)
+        anchors.write(project, said)
+    except (anchors.AnchorError, lineage_review.LedgerDown) as e:
+        return [f"No anchor: {e}"]
+    with contextlib.suppress(audit_trail.NoTrail):
+        audit_trail.add(project, [audit_trail.line(audit_trail.ANCHORED, entry=said["head"])])
+    return [f"Anchored: {said['entries']} entries, the newest {said['head'].removeprefix('sha256:')[:12]}"]
+
+
 @contextlib.contextmanager
-def checked_on_enter(project: Project, pressed=None):
-    """While the app runs, Enter in its window checks the ledger. Only looks whether a key was pressed, so nothing is left waiting at the end."""
-    pressed, over = pressed or _enter_pressed, threading.Event()
+def answering_keys(does: dict[str, Callable[[], list[str]]], pressed=None):
+    """While the app runs, a key in its window does something: ENTER, or a letter. Only looks whether one was pressed, so nothing is left waiting at the end."""
+    pressed, over = pressed or _pressed, threading.Event()
 
     def watch() -> None:
         while not over.wait(0.3):
-            if pressed():
+            if (key := pressed()) in does:
                 try:
-                    said = lineage_review.verified(project)
-                except (lineage_review.LedgerDown, SettingsError) as e:
-                    said = [f"Not checked: {e}"]
+                    said = does[key]()
+                except Exception as e:                   # the keys go on working, and its words could repeat something
+                    said = [f"That didn't work ({e.__class__.__name__})"]
                 print("\n".join([f"\n{time.strftime('%H:%M:%S')}", *said]), flush=True)
     watching = threading.Thread(target=watch, daemon=True)
     watching.start()
@@ -296,17 +341,22 @@ def checked_on_enter(project: Project, pressed=None):
         watching.join(30)
 
 
-def _enter_pressed() -> bool:
+ENTER = "enter"
+
+
+def _pressed() -> str:
+    """The last key pressed since, or nothing."""
     if not sys.stdin or not sys.stdin.isatty():
-        return False
+        return ""
     try:
         import msvcrt
     except ImportError:                                  # not Windows
         import select
-        return bool(select.select([sys.stdin], [], [], 0)[0]) and bool(sys.stdin.readline())
-    found = False
+        return (sys.stdin.readline().strip().lower() or ENTER) if select.select([sys.stdin], [], [], 0)[0] else ""
+    found = ""
     while msvcrt.kbhit():
-        found = msvcrt.getwch() in "\r\n" or found
+        key = msvcrt.getwch()
+        found = ENTER if key in "\r\n" else key.lower()
     return found
 
 
@@ -315,7 +365,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--practice", action="store_true", help="serve a throwaway copy with made-up data instead of this project")
     parser.add_argument("--with-examples", action="store_true", help="with --practice: start with four made-up decisions already signed")
     parser.add_argument("--people", action="store_true", help="with --practice: made-up people sign in, through Keycloak in Docker, and again for each signature. The ledger is in PostgreSQL, also in Docker")
+    parser.add_argument("--restore", type=Path, help="with --practice --people: start with the ledger, definitions, proofs and people of a practice backup")
     args = parser.parse_args(argv)
+    if args.restore and (not args.people or args.with_examples):
+        parser.error("--restore goes with --practice --people, and without --with-examples")
     if args.with_examples and not args.practice:
         parser.error("--with-examples goes with --practice")
     if args.people and not args.practice:
@@ -342,8 +395,13 @@ def main(argv: list[str] | None = None) -> int:
                 serve(copy.project, pages, practice.BANNER)
         else:
             people.check()
+            if args.restore and not backups.look(args.restore).practice:
+                raise CantServe("that backup isn't of a practice copy, and a practice copy never holds anything real")
             print("Starting PostgreSQL, for the ledger, and making the practice copy. This takes about 20 seconds.", flush=True)
-            with practice_database.running() as database, practice.make(Project(DEFAULT_ROOT), examples=args.with_examples, database=database) as copy:
+            with practice_database.running(args.restore) as database, practice.make(Project(DEFAULT_ROOT), examples=args.with_examples, database=database.access) as copy:
+                if args.restore:
+                    practice.take_back(copy, args.restore)
+                    print("\n".join(["Restored from the backup:", *checked(copy.project)]), flush=True)
                 print(practice.BANNER)
                 practice.people_sign_in(copy, people.issuer, people.client_id, people.roles, people.links)
                 for line in who_sees_what(copy.project):
@@ -352,14 +410,16 @@ def main(argv: list[str] | None = None) -> int:
                 print("Starting Keycloak. This takes up to two minutes.", flush=True)
                 with people.running(sign_in.client.reachable):
                     print(people.said(), flush=True)
-                    print("Press Enter in this window at any time to check the ledger, its definitions and its proofs. No other window can: only this one has the database's password.",
-                          flush=True)
-                    with checked_on_enter(copy.project):
+                    print("In this window, at any time: Enter checks the ledger, its definitions and its proofs. b makes a backup. a writes an anchor in the practice copy. "
+                          "No other window can: only this one has the database.", flush=True)
+                    into = DEFAULT_ROOT / backups.FOLDER
+                    with contextlib.closing(sign_in.trail), answering_keys({ENTER: lambda: checked(copy.project), "b": lambda: backed_up(copy.project, database, into), "a": lambda: anchored(copy.project)}):
+                        sign_in.trail.started()
                         serve(copy.project, pages, practice.BANNER, sign_in)
     except practice.PracticeError as e:
         print(f"No practice copy: {e}")
         return 1
-    except (CantServe, NotStarted, lineage_review.LedgerDown) as e:
+    except (CantServe, NotStarted, lineage_review.LedgerDown, audit_trail.NoTrail, backups.BackupError) as e:
         print(f"{PRODUCT} didn't start: {e}")
         return 1
     except KeyboardInterrupt:                            # Ctrl+C: how a person stops it

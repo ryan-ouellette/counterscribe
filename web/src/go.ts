@@ -2,15 +2,16 @@ import { useEffect, useState } from 'react'
 import type { Why } from './signingIn'
 
 // Where you are is in the address after #, as a word and a short hash, so no table's name lands in the browser's history.
-export interface Place { screen: 'coverage' | 'map' | 'table' | 'decisions'; id: string }
+export interface Place { screen: 'coverage' | 'map' | 'table' | 'decisions' | 'trail'; id: string }
 
 export const toMap = (id = '') => (id ? `#/map/${id}` : '#/map')
 export const toTable = (id: string) => `#/table/${id}`
 export const COVERAGE = '#/'
 export const DECISIONS = '#/decisions'
+export const TRAIL = '#/trail'
 
 // The way back from the sign-in page, when nobody was signed in: why, and then the place that was wanted
-const NOT_IN = /^#\/sign-in\/(cancelled|unreachable|refused|again)(\/.*)$/
+const NOT_IN = /^#\/sign-in\/(cancelled|unreachable|refused|again|no-trail)(\/.*)$/
 // The way back from proving who you are for one decision: the ID of what waits, and then the page it started from
 const PROVING = /^#\/back\/([0-9a-f]{16})(\/.*)$/
 /** Why the last visit to the sign-in page signed nobody in, when the address says so. */
@@ -33,7 +34,7 @@ export function takeProving(): string {
 
 function read(): Place {
   const [, screen, id = ''] = wantedPlace().split('/')
-  return screen === 'map' || (screen === 'table' && id) ? { screen, id } : { screen: screen === 'decisions' ? screen : 'coverage', id: '' }
+  return screen === 'map' || (screen === 'table' && id) ? { screen, id } : { screen: screen === 'decisions' || screen === 'trail' ? screen : 'coverage', id: '' }
 }
 
 // A decision to sign again on its table's page. Never in the address, so neither Back nor a kept link opens a form again

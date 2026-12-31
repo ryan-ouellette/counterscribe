@@ -20,7 +20,7 @@ and findings never do (decision N11).
 jsonl: governance/signoffs.jsonl, committed to git, and the only one a real project can use. Git history is its anchor:
 append_only_problems() checks that every committed version, and the working file, only added lines.
 
-Two programs can write at the same moment: sign.py in a terminal and the web app. So append holds a lock (_only_writer) from its last look
+Two programs can write at the same moment: sign.py in a terminal and the web app. So append holds a lock (only_writer) from its last look
 at the head until the new lines are on disk, and the second program then finds a newer head and is refused. The system gives the lock back
 when a program stops, however it stops, so none is ever left behind.
 
@@ -77,8 +77,18 @@ class LedgerUnsure(LedgerDown):
         super().__init__("The ledger's database stopped answering while it was saving, so nobody can say whether this was signed. Look again before you do anything else.")
 
 
+NO_TRAIL = "The audit trail can't be written, so nobody can sign in or sign now. What is signed already can still be read."
+
+
+class NoTrail(ledger.LedgerError):
+    """The audit trail can't be written (audit_trail.py). Nothing was signed, and nobody was let in."""
+
+    def __init__(self):
+        super().__init__(NO_TRAIL)
+
+
 @contextlib.contextmanager
-def _only_writer(handle):
+def only_writer(handle):
     """Hold the open ledger file as the only program that may append, or stop after LOCK_WAIT_SECONDS."""
     def take() -> None:
         if os.name == "nt":
@@ -198,7 +208,7 @@ class JsonlLedgerStore:
                 return
             self._check(raws, expected_head)         # before the file is opened, so a refusal never makes an empty one
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with open(self.path, "ab") as f, _only_writer(f):
+        with open(self.path, "ab") as f, only_writer(f):
             if callable(raws):
                 raws = raws(self.read_lines())
             self._check(raws, expected_head)         # another program may have written since
@@ -251,6 +261,19 @@ def settled(project: Project) -> None:
         postgres_store.settled(project)
 
 
+@contextlib.contextmanager
+def nobody_signs(project: Project):
+    """As long as this lasts, no program can add to a ledger in a file, so it can be copied with everything that belongs to it."""
+    path = project.root / LEDGER_FILE
+    if in_database(project):
+        raise LedgerStoreError("this ledger is in a database, which has a way of its own to be copied")
+    if not path.exists():
+        yield
+        return
+    with open(path, "ab") as f, only_writer(f):
+        yield
+
+
 def problems_of_place(project: Project) -> list[str]:
     """What isn't as this version expects in the place itself: a database's tables, triggers and rights. A file has none of these."""
     if not in_database(project):
@@ -283,10 +306,10 @@ def _is_append(old: bytes, new: bytes) -> bool:
     return (not old or old.endswith(b"\n")) and new.startswith(old)
 
 
-def append_only_problems(project: Project, revs: list[str] | None = None) -> AppendOnlyResult:
+def append_only_problems(project: Project, revs: list[str] | None = None, file: str = LEDGER_FILE) -> AppendOnlyResult:
     """Read only. For every commit reachable from HEAD (or from each rev) whose ledger differs from a parent's,
     the parent's ledger must be an exact byte-for-byte start of the commit's. Without revs, HEAD's ledger must
-    also be an exact start of the working file, so an uncommitted edit to the newest line is caught."""
+    also be an exact start of the working file, so an uncommitted edit to the newest line is caught. file: another one that may only grow (anchors.FILE)."""
     result = AppendOnlyResult()
     shallow = _git(project, "rev-parse", "--is-shallow-repository")
     if shallow.returncode != 0:
@@ -316,7 +339,7 @@ def append_only_problems(project: Project, revs: list[str] | None = None) -> App
             result.commits += 1
             pairs += [(sha, parent) for parent in parents] or [(sha, None)]   # a root commit: from nothing
     commits = sorted({c for pair in pairs for c in pair if c} | ({"HEAD"} if has_head else set()))
-    query = "".join(f"{c}:{LEDGER_FILE}\n" for c in commits).encode("ascii")
+    query = "".join(f"{c}:{file}\n" for c in commits).encode("ascii")
     found = _git(project, "cat-file", "--batch-check", stdin=query)
     blob_of: dict[str, str | None] = {}
     for commit, line in zip(commits, found.stdout.decode("utf-8").splitlines()):
@@ -336,19 +359,19 @@ def append_only_problems(project: Project, revs: list[str] | None = None) -> App
             continue
         changed.add(sha)
         if new is None:
-            result.problems.append(f"commit {sha[:12]}: removed {LEDGER_FILE}")
+            result.problems.append(f"commit {sha[:12]}: removed {file}")
         elif old is not None and not _is_append(content(old), content(new)):
-            result.problems.append(f"commit {sha[:12]}: changed or removed a line already in {LEDGER_FILE} "
+            result.problems.append(f"commit {sha[:12]}: changed or removed a line already in {file} "
                                    f"(as of its parent {(parent or '')[:12]}); the ledger may only grow")
     result.changes = len(changed)
 
     if check_working:
-        working = project.root / LEDGER_FILE
+        working = project.root / file
         committed = content(blob_of["HEAD"]) if has_head and blob_of.get("HEAD") else None
         if committed is None:
             result.working_file = "not committed yet"
         elif not working.exists():
-            result.problems.append(f"the working copy of {LEDGER_FILE} is missing, but HEAD has one")
+            result.problems.append(f"the working copy of {file} is missing, but HEAD has one")
         else:
             with open(working, "rb") as f:
                 now = f.read()
@@ -357,6 +380,6 @@ def append_only_problems(project: Project, revs: list[str] | None = None) -> App
                 result.working_file = ("matches HEAD" if not added
                                        else f"HEAD plus {added} new line(s), not committed yet")
             else:
-                result.problems.append(f"the working copy of {LEDGER_FILE} changed or removed a line that is "
+                result.problems.append(f"the working copy of {file} changed or removed a line that is "
                                        f"committed in HEAD; the ledger may only grow")
     return result

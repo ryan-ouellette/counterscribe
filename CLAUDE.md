@@ -61,7 +61,7 @@ only signed metadata counts. This repo is the reference implementation on public
   results exist only in CI tests, in temporary projects; `sign.py`, the rubric and the review app refuse them
   everywhere else. Safety checks enforce all of this (`docs/ci.md`).
 - **Never commit** `.env`, `data/*.duckdb`, `drafts/`, `governance/ai_gateway_log.jsonl`, `backups/` (model files from
-  before each write) or `scans/` (Power BI Service scans: a tenant's metadata, people's names and emails included; and
+  before each write, and ledger backups with proofs and people) or `scans/` (Power BI Service scans: a tenant's metadata, people's names and emails included; and
   catalog reads, C8a).
 - **Only the owner writes to a model.** Claude never runs `apply_model.py --write` or `--undo ... --write` on this project; dry runs
   are fine, and writes are tested only in throwaway projects.
@@ -265,6 +265,8 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/run_unit_tests.py` | The pipeline's unit tests in two processes side by side, in CI's two groups. When one fails the other is stopped; nothing is left running after Ctrl+C |
 | `scripts/countersign_core/proofs.py` | The proof behind a signed-in signature (platform plan, commit 2): the nonce (a hash of exactly what is signed), `personal` (a token with a name or an email is never saved), what is kept in the git-ignored `governance/private/proofs/` (the entry's `proof` is the hash of all of it), and the check of it later, with no network. That check can't know whether a saved key is really the service's, so `verify` lists the keys and says so. `signing._record` is the one place that writes: the proof, the definition, then the entry. `sign.py verify --in FOLDER` checks another project's ledger; `--proofs-elsewhere` is for the workflow only |
 | `scripts/countersign_core/postgres_store.py`, `postgres_tables.py` | The ledger, definitions and proofs in PostgreSQL (platform plan, commit 3), for a practice copy only: `adapters.ledger_store: postgres` is refused on a real project. One transaction and one lock per signature, 5 seconds at most. `postgres_tables.py` holds the tables, triggers and rights, and `EXPECTED`, what PostgreSQL must say of them before anybody signs: change both together, and read the new values from PostgreSQL. `LedgerDown` never means an empty ledger; after `LedgerUnsure`, look (`was_written`), never send again |
+| `scripts/countersign_core/audit_trail.py` + `web/src/Trail.tsx` | The audit trail (platform plan, commit 5): what a line may hold (`problem` refuses everything else), `Trail` (what must be written, what may wait, refusals counted together), pages for an Admin, `retention.trail_days`. In a database the app adds as `cs_app` and reads as `cs_trail` |
+| `scripts/ledger_care.py` + `scripts/countersign_core/backups.py`, `anchors.py` | Backup, restore, check and anchor, and removing old trail lines. A person's commands. A restore is kept only when all of it holds, and never writes over anything |
 | `scripts/countersign_core/kept.py` | Where definitions and proofs are kept: files or database tables, picked by the same setting as the ledger |
 | `scripts/practice_database.py` + `countersign_core/practice_database.py` | Starts PostgreSQL in Docker (127.0.0.1:5433, never pulls) as a program of its own, makes the tables as their owner and removes the container when the app ends, however it ends. The app gets the password of `cs_app` only, through a pipe. Claude never starts the app with it; the tests start their own (`--tests`, a port Docker picks) |
 | `tests/database.py`, `database_writers.py`, `test_postgres_store.py`, `test_practice_database.py`, `test_two_people_screens.py` | One container per test process and a new database per test. Without Docker: "not checked", and a failure where `COUNTERSIGN_DATABASE_TESTS` is `must` (the pipeline and CI) |
@@ -308,7 +310,12 @@ looks signed or empty. This repo's ledger stays the file. 242 safety checks.
 **Commit 4 is built:** who sees what (`countersign_core/access.py`; `docs/web_app.md`, "Who sees what"). Nobody who signs in sees a model that no line of `access.models` gives them, a Viewer and an Admin
 included; when several lines match a model, every one has to let them in. A screen is made only from what is left after `lineage_seen.limited`: a hidden step is one box without a name, counts are of what is seen, and a
 hidden address answers like one that doesn't exist. Nobody signs or withdraws a decision that rests on or changes something they can't see. A team can name a directory group (`group:NAME`). With git, and in every
-command, report and the ledger, nothing changes. 244 safety checks. Next: commit 5, the trail, the backup and the anchor.
+command, report and the ledger, nothing changes. 244 safety checks.
+
+**Commit 5 is built:** the audit trail (an Admin's page; fixed words, signer IDs and hashes only; without it nobody signs in or signs), backup and restore for both stores, and the anchor (`governance/ledger_anchors.jsonl`), which `verify` checks. Backups go
+only to the git-ignored `backups/ledger/`. **The owner makes the real backup and the real anchor; Claude never does.** 247 safety checks.
+
+Next: commit 6, moving a copy.
 
 ## Before it: the web app, first slice (R-099, R-046)
 

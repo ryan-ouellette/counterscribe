@@ -163,7 +163,10 @@ class DatabaseScreens(proving.SignInBrowser):
         page.on("request", lambda r: sent.append(r.url) if r.url.endswith("/api/lineage/sign") else None)
 
         def commit(conn):
+            signs = conn.execute("SELECT count(*) FROM counterscribe.ledger").fetchone()[0] > 4        # and not a line of the audit trail alone
             real(conn)
+            if not signs:
+                return
             self.line.cut()
             raise psycopg.OperationalError("cut off")
         with mock.patch.object(psycopg.Connection, "commit", commit):

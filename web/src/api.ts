@@ -8,7 +8,7 @@ export interface Session {
   banner: string
   reads_only: string
   signer: { name: string; role: string; problem: string }
-  sign_in?: { state: 'in' | 'out' | 'ended'; name: string; roles: string[]; off: string }    // only where people sign in. off: why nothing can be signed, or ''
+  sign_in?: { state: 'in' | 'out' | 'ended'; name: string; roles: string[]; off: string; trail?: true }    // only where people sign in. trail: only for an Admin. off: why nothing can be signed, or ''
 }
 
 export interface Model {
@@ -144,7 +144,7 @@ export interface Confirm {
 }
 export interface Said { status: string; mark: string }
 
-export type Written = { result: 'signed' | 'withdrawn'; decision?: string } | { result: 'old' | 'used' | 'not confirmed' | 'busy' | 'down' | 'refused' | 'not proved' | 'proof too old' }
+export type Written = { result: 'signed' | 'withdrawn'; decision?: string } | { result: 'old' | 'used' | 'not confirmed' | 'busy' | 'down' | 'refused' | 'not proved' | 'proof too old' | 'no trail' }
   | { result: 'changed'; changed: string[]; review: Review }
 /** On the way to the sign-in page, or why not. */
 export type Proving = { result: 'prove'; to: string; which: string } | Exclude<Written, { result: 'signed' | 'withdrawn' }>
@@ -162,6 +162,17 @@ export interface List<Item> extends Read {
   items: Item[]
   total: number
   next: number | null
+}
+
+/** A page of the audit trail. count and since: how many of the same were counted together, and since when. waiting: how many are still being counted. */
+export interface TrailAnswer {
+  items: { at: string; what: string; why: string; who: string; entry: string; count: number; since: string }[]
+  total: number
+  start: number
+  most: number
+  unreadable: number
+  waiting: number
+  kinds: { id: string; name: string }[]
 }
 
 export type Models = List<Model> & { scan: string; notes: string[] }

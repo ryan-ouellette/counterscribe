@@ -83,7 +83,7 @@ class Again(Temp):
         def again():
             order.append(self.items())                       # what is in the ledger while no other program can write
             return [entry("metric:mine")]
-        written, = ledger.append(self.store, [entry("metric:mine")], self.planned, lambda: order.append("first"), again)
+        written, = ledger.append(self.store, [entry("metric:mine")], self.planned, lambda _: order.append("first"), again)
         self.assertEqual(order, [["metric:first", "metric:theirs"], "first"])
         self.assertEqual(self.items(), ["metric:first", "metric:theirs", "metric:mine"])
         self.assertEqual(ledger.line_hash(self.store.read_lines()[1].raw), written["prev"])
@@ -96,7 +96,7 @@ class Again(Temp):
         def again():
             raise RuntimeError("something changed")
         with self.assertRaisesRegex(RuntimeError, "something changed"):
-            ledger.append(self.store, [entry("metric:mine")], self.planned, lambda: self.fail("saved"), again)
+            ledger.append(self.store, [entry("metric:mine")], self.planned, lambda _: self.fail("saved"), again)
         self.assertEqual(self.store.path.read_bytes(), before)
         ledger.append(self.store, [entry("metric:mine")], self.store.head())             # and nobody is locked out after it
 

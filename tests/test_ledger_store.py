@@ -155,8 +155,8 @@ class Store(unittest.TestCase):
     def hold(self, seconds: float) -> subprocess.Popen:
         """Another program that holds the ledger as a writer does."""
         code = (f"import sys, time; sys.path.insert(0, {str(ROOT / 'scripts')!r})\n"
-                "from countersign_core.ledger_store import _only_writer\n"
-                f"with open({str(self.path)!r}, 'ab') as f, _only_writer(f):\n    print('held', flush=True); time.sleep({seconds})\n")
+                "from countersign_core.ledger_store import only_writer\n"
+                f"with open({str(self.path)!r}, 'ab') as f, only_writer(f):\n    print('held', flush=True); time.sleep({seconds})\n")
         other = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
         self.addCleanup(other.stdout.close)
         self.addCleanup(other.wait, 30)

@@ -28,9 +28,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from . import access, ledger, lineage_decision as ld, lineage_rules, lineage_signing as ls, proofs, signing, web_identity
+from . import access, anchors, audit_trail, ledger, lineage_decision as ld, lineage_rules, lineage_signing as ls, proofs, signing, web_identity
 from .identity import CHOOSE_ROLE, acting
-from .ledger_store import LedgerBusy, LedgerDown, LedgerUnsure, in_database, ledger_store, problems_of_place, settled
+from .ledger_store import NO_TRAIL, LedgerBusy, LedgerDown, LedgerUnsure, NoTrail, in_database, ledger_store, problems_of_place, settled
 from .lineage_rules import Row
 from .project import Project
 
@@ -109,11 +109,12 @@ class NotHere(RuntimeError):
 
 
 class NotWritten(RuntimeError):
-    """The ledger refused, and nothing was written. busy: another program was writing, so trying again may work. down: its database didn't answer."""
+    """The ledger refused, and nothing was written. busy: another program was writing, so trying again may work. down: its database didn't answer.
+    trail: the audit trail can't be written, and nothing is signed without it."""
 
-    def __init__(self, busy: bool, down: bool = False):
+    def __init__(self, busy: bool, down: bool = False, trail: bool = False):
         super().__init__("the ledger refused it")        # its own words can name an item, so they stay out
-        self.busy, self.down = busy, down
+        self.busy, self.down, self.trail = busy, down, trail
 
 
 def moves(project: Project) -> str:
@@ -150,16 +151,20 @@ def verified(project: Project) -> list[str]:
     found = signing.verify(project)
     wrong = [*found.chain_problems, *found.entry_problems, *(f"definition altered: {x}" for x in found.snapshots.altered),
              *(f"definition missing: {x}" for x in found.snapshots.missing), *(f"proof missing: {x}" for x in found.proofs.missing), *(f"proof wrong: {x}" for x in found.proofs.wrong)]
+    around = [*anchors.words(found.anchor), *audit_trail.words(found.trail)]
     lines = [f"Ledger: {ledger_store(project).location()}, {found.entry_count} entries"]
     if wrong:
-        return [*lines, "  SOMETHING IS WRONG:", *(f"    - {w}" for w in wrong)]
+        return [*lines, "  SOMETHING IS WRONG:", *(f"    - {w}" for w in wrong), *around]
     return [*lines, "  Chain: intact", f"  Definitions: {found.snapshots.count}, and each matches its name", f"  Proofs: {found.proofs.checked}, each checked against the key that was saved with it",
             *(f"    {n} from {service}, key {key}" for (service, key), n in sorted(found.proofs.keys.items())),
-            *(["    not checked: whether this key really belongs to the sign-in service. Compare with what it publishes"] if found.proofs.keys else [])]
+            *(["    not checked: whether this key really belongs to the sign-in service. Compare with what it publishes"] if found.proofs.keys else []), *around]
 
 
 def _as_expected(project: Project) -> list[tuple[str, str]]:
-    return [("", f"Nothing can be signed in this database: {p}") for p in problems_of_place(project)]
+    wrong = problems_of_place(project)
+    if wrong and all("audit" in p for p in wrong):
+        return [("", NO_TRAIL)]
+    return [("", f"Nothing can be signed in this database: {p}") for p in wrong]
 
 
 def roles(project: Project, wish: ls.Wish | ls.Withdrawal) -> list[str]:
@@ -284,8 +289,10 @@ def _what_changed(project: Project, seen: Checked, now: Checked) -> list[str]:
 # ---------------------------------------------------------------- the two that write
 
 def still(project: Project, seen: Checked) -> Checked:
-    """The same decision worked out again. Raises Changed when anything isn't as it was shown. Writes nothing."""
+    """The same decision worked out again. Raises Changed when anything isn't as it was shown, and NoTrail. Writes nothing."""
     now = check(project, seen.wish, seen.role)
+    if now.problems == [("", NO_TRAIL)]:                 # nothing about the decision changed
+        raise NoTrail()
     if now.problems or not now.same_as(seen):
         raise Changed(now, _what_changed(project, seen, now))
     return now
@@ -306,6 +313,8 @@ def _write(project: Project, seen: Checked, how: Callable[[Checked, Callable[[],
         raise
     except LedgerDown:
         raise NotWritten(False, down=True) from None
+    except NoTrail:
+        raise NotWritten(False, trail=True) from None
     except ledger.LedgerError as e:                  # refused because of what somebody else just did, or for a reason of its own
         now = check(project, seen.wish, seen.role)
         if isinstance(e, ledger.LedgerConflict) or not now.same_as(seen):

@@ -1,6 +1,6 @@
 # Real sign-in, and a database for the ledger (N-001, N-002, N-004, N-006, N-007)
 
-Status: **approved on 2026-12-29 with the owner's seven changes, which are worked in below. Commits 1 to 4 are built. Commit 3's large database test passed in CI on `6592c4a`,** commit 1 with one more change of the owner's: no access without a role, and three kinds of role (sections 2.4 and 4.1). The answers are in section 13.
+Status: **approved on 2026-12-29 with the owner's seven changes, which are worked in below. Commits 1 to 5 are built. Commit 3's large database test passed in CI on `6592c4a`,** commit 1 with one more change of the owner's: no access without a role, and three kinds of role (sections 2.4 and 4.1). The answers are in section 13.
 
 **In short:** a person signs in through the organization's own sign-in service, and proves who they are again for each signature. The ledger can live in PostgreSQL,
 where several people sign at once and the database itself refuses edits. Seven commits. The first shows a sign-in screen, the second a signature that needs a fresh
@@ -490,7 +490,7 @@ this process made the practice copy", "the ledger store can only read and append
 | --- | --- | --- | --- |
 | **A colleague** | Sign as you | A new sign-in at each signature, the same person as the session | They know your password: use passkeys |
 | | Sign outside their role or team | Decided on the server, from the new token | A wrong group in the directory |
-| | Look at a model they may not see | One access function, default no, nothing leaked in counts or errors | A wrong setting, and the two open points below |
+| | Look at a model they may not see | One access function, default no, nothing leaked in counts or errors | A wrong setting, and open points 1 and 2 below |
 | | Say "I didn't sign that" | The provider's signed proof names the decision | You were misled about what you proved |
 | **Another website** | Send a signature from your browser | Host, origin and cookie rules, one-time checks, a new proof | Nothing known |
 | **An AI agent** | Click Sign | The proof (2.8). No AI tool can reach signing | Misleading you; a saved password |
@@ -501,10 +501,11 @@ this process made the practice copy", "the ledger store can only read and append
 | **Someone with a backup** | Read it | Metadata only. A proof with a name or an email is never saved | Subjects and definitions: protect it like the database |
 | **A bad package or image** | Run its own code | Exact versions, checksums, a week's wait, few of them | A flaw nobody has found yet |
 
-**Open points for the security review before a first customer** (found while building commit 4):
+**Open points for the security review before a first customer** (1 and 2 found while building commit 4, 3 in commit 5):
 
 1. **Typed text can still name something hidden.** A reason or explanation is kept back when it names a model, table, report or source that the reader can't see. A misspelled name, a single common word (such as "Orders") or a description in other words isn't noticed.
 2. **People who may add a link can see the names of warehouse tables that no model reads.** Those tables belong to no model, so no access rule covers them.
+3. **The audit trail can't tell two Viewers or Admins apart.** It names a person by signer ID, and only people who sign have one. Everybody else is written as "Somebody without a signer ID", so it shows that one of them signed in or asked for something hidden, but not which.
 
 **Not covered:** wrong but honest definitions, a stolen unlocked computer with your PIN, and keeping the service up. **What AI can and can't see** doesn't change; the AI exposure report still shows it. A data-flow picture of both sides joins this page in commit 7.
 

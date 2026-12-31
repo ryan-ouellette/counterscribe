@@ -3,6 +3,7 @@
     database()              starts it the first time. Without Docker, the test says "not checked" and why; where the tests must have it, it fails
     server.fresh()          an Access to a new database with empty tables, as cs_app
     server.sign_in(role)    a plain connection as any role, to send what our own code never would
+    server.for_backup(a)    the same database, as cs_backup
     server.connections()    how many are open, whoever opened them
 
 The container is removed by the program that started it (scripts/practice_database.py) as soon as this process ends, also when it is killed.
@@ -45,7 +46,7 @@ class Server:
             conn.execute(f"CREATE DATABASE {name} TEMPLATE {MADE} OWNER cs_owner")
             for right in postgres_tables.RIGHTS_ON_DATABASE:
                 conn.execute(right.format(name))
-        return postgres_store.Access(self.port, name, self.passwords["cs_app"])
+        return postgres_store.Access(self.port, name, self.passwords["cs_app"], trail=self.passwords["cs_trail"])
 
     def clone(self, access: postgres_store.Access) -> postgres_store.Access:
         """Everything that is in it, in a database of its own. Ends whatever is connected to the first."""
@@ -55,11 +56,19 @@ class Server:
             conn.execute(f"CREATE DATABASE {name} TEMPLATE {access.database} OWNER cs_owner")
             for right in postgres_tables.RIGHTS_ON_DATABASE:
                 conn.execute(right.format(name))
-        return postgres_store.Access(self.port, name, access.password)
+        return postgres_store.Access(self.port, name, access.password, trail=access.trail)
 
     def sign_in(self, database: str, role: str = "cs_app", autocommit: bool = True) -> psycopg.Connection:
         password = self._admin if role == "postgres" else self.passwords[role]
         return psycopg.connect(host="127.0.0.1", port=self.port, dbname=database, user=role, password=password, autocommit=autocommit, connect_timeout=5, options=OPTIONS)
+
+    @property
+    def container(self) -> str:
+        from countersign_core import backups
+        return backups.container_at(self.port)
+
+    def for_backup(self, access: postgres_store.Access) -> postgres_store.Access:
+        return postgres_store.Access(self.port, access.database, self.passwords["cs_backup"], "cs_backup")
 
     def admin(self, database: str) -> psycopg.Connection:
         return self.sign_in(database, "postgres")

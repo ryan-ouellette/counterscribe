@@ -251,6 +251,7 @@ class ProofReport:
     wrong: list[str] = field(default_factory=list)       # the same, and why
     elsewhere: int = 0                                   # not checked: missing where proofs never are, a copy from git
     keys: dict[tuple[str, str], int] = field(default_factory=dict)       # (service, the key's fingerprint) -> how many of the proofs that hold
+    by_line: list[tuple[int, str]] = field(default_factory=list)         # (which entry, the fingerprint of its proof's key), for the anchor
     unused: int = 0                                      # saved proofs that no entry names: a signature that was stopped halfway. Harmless
 
     @property
@@ -280,6 +281,7 @@ def verify(project: Project) -> ProofReport:
             report.checked += 1
             key = (claims["iss"], proof.key_print)
             report.keys[key] = report.keys.get(key, 0) + 1
+            report.by_line.append((line.number, proof.key_print))
         elif why == MISSING:
             report.missing.append(where)
         else:

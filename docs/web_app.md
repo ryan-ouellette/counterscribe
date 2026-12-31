@@ -59,6 +59,7 @@ sign-in for that very decision** ("Prove it's you", below). Without `-People`, p
 | What the page may say | What it means |
 | --- | --- |
 | You are signed out | Nobody is signed in. Every screen needs it |
+| The audit trail can't be written | Nobody can sign in or sign until it can. Whoever is signed in can still read. Look at the disk, or at the database |
 | Your session has ended | After 30 minutes without use, after 8 hours, or when the app was started again. Signing in goes back to where you were |
 | You came back without signing in | You cancelled, or pressed Back. Nothing changed |
 | The sign-in service can't be reached | Keycloak doesn't answer. Look in the window you started the app from |
@@ -103,7 +104,9 @@ database's password is only in that one's memory. For a ledger in a file, the co
 
 | It says | What it means |
 | --- | --- |
-| Chain: intact | No line was changed, removed or put in between. Lines cut off at the end can't be seen yet: that comes with the backup |
+| Chain: intact | No line was changed, removed or put in between. Lines cut off at the end are only seen with an anchor, see below |
+| Audit trail: 6 lines | Every entry has its line there. "Started and never finished" is a signature that was stopped halfway: nothing was signed |
+| Anchor: none yet | Nothing would show that lines were cut off at the end. It says how many entries no anchor covers |
 | Proofs: 3 checked, each against the key that was saved with it | The number depends on what you signed. Under it is each sign-in service, a short fingerprint of its key, and how many proofs it is behind |
 | not checked: whether this key really belongs to the sign-in service | This command uses no network, so it can't know. Compare the fingerprint with the keys that the service publishes |
 | Proof missing | The entry's proof isn't there. That decision stops counting, and the check fails |
@@ -173,6 +176,67 @@ are exactly the ones it expects.
 | Another program uses port 5433 | Stop that program. `docker ps` shows whether it is a container |
 | A practice database from an earlier start is still there | If no other window uses it, run the command it gives |
 | The PostgreSQL image isn't on this computer | Run the command it gives. The app never downloads an image itself |
+
+## Audit trail
+
+For an Admin only. It says what happened around the decisions, newest first: the time, what happened, the signer ID and the entry's short hash. Filter by kind and by date. It can only be read. For anybody else the
+menu doesn't show it, and its address answers like one that doesn't exist.
+
+**It records** signing in, being refused and signing out; proofs, accepted or refused; decisions signed, withdrawn or refused; asking for something you may not see; people who got a signer ID; anchors, backups,
+restores and exports; and other settings than at the last start.
+
+**It never holds** a name, an email, an address, a token, what somebody typed, or a model's or table's name. A refusal is one fixed word, never the message the person saw. Somebody without a signer ID, such as a Viewer,
+is written as "Somebody without a signer ID", so the trail can't tell two Viewers or two Admins apart.
+
+- **If it can't be written, nobody can sign in or sign,** and the page says so. Whoever is signed in can still read.
+- **An entry and its line belong together.** In the database both are saved, or neither. In a file, the line comes first, with the hash the entry will have. If the program stops in between, `verify` says "started and never finished".
+- **Nobody can fill it up.** The first refusal of a kind is written at once. More of the same kind are counted, and become one line every 10 minutes. The page says how many are being counted.
+- **It isn't proof.** Only the ledger is. If they disagree, the ledger is right.
+- **Only the web app writes to it when it refuses something.** A command such as `sign.py` records what it signed, and not what it refused.
+- **It is kept for 365 days** (`retention.trail_days`). Nothing removes old lines by itself. The owner does, and one line says how many went:
+
+```powershell
+python scripts/ledger_care.py trail
+```
+
+Add `--remove-old` to remove them.
+
+**Who can do what in the database.** The app writes as `cs_app`, which can add a line and can't read, change or remove one. The page reads as `cs_trail`, which can only read this one table.
+**What that does and doesn't protect:** one program, the app, holds both passwords, in its memory. A mistake in one of its commands can't change or remove a line, and a screen's command can't show the trail by accident. But somebody who
+takes over the whole program has both, so they could read the trail and add false lines. They still couldn't change or remove one. With a ledger in a file, the trail is a file too (`governance/private/trail.jsonl`): whoever can write to that folder can change it.
+
+## Backups and anchors
+
+**A backup** holds the ledger, the definitions, the proofs, the people, the audit trail and the anchors, all of one moment, even when somebody signs while it runs. It goes to `backups/ledger/`, which git ignores and the pre-commit hook refuses.
+**It is private: it holds proofs and people.** Nothing copies it anywhere else. Keep a copy somewhere else yourself, such as an encrypted disk: a backup on this computer is lost with this computer.
+
+**A restore never writes over anything.** It goes into a new or empty folder or database, and is only kept when every file is unchanged, the chain is intact, every definition and proof is there, and it isn't older than your last anchor.
+
+**An anchor** is one line in `governance/ledger_anchors.jsonl`: how many entries there are, the newest hash, the fingerprints of the sign-in services' keys, and the date. It holds no name. You commit and push it, so that somebody else has it too.
+
+| An anchor shows | It doesn't show |
+| --- | --- |
+| That an entry it covers was changed, or removed from the end | Anything about entries signed after it. `verify` says how many those are, so anchor often |
+| That a backup is too old | Who signed. The proof does that |
+| That a proof was made with another key than before | Whether that key really is the sign-in service's |
+
+For this project's own ledger, which is a file, you run these yourself. First the backup, and a check that it can be restored:
+
+```powershell
+python scripts/ledger_care.py backup
+```
+
+```powershell
+python scripts/ledger_care.py check
+```
+
+Then the anchor. Without `--write` it only shows it. Commit and push the file afterwards.
+
+```powershell
+python scripts/ledger_care.py anchor --write
+```
+
+`list` shows the backups and when each was last checked. `restore FOLDER --into NEW` puts one into a new folder. A practice copy's database is backed up with the key **B** in the window it runs in, and anchored with **A**: no other program has a password for it.
 
 ## Coverage
 
@@ -335,7 +399,7 @@ this makes no claim of WCAG AA. [The checklist for it](web_app_accessibility.md)
 
 ## To test by hand
 
-Everything that needs a person, in one place: signing in, proving it, two people, and who sees what. It needs Docker, 3 GB of free memory, and OpenMetadata stopped. Do them in this order, in one run.
+Everything that needs a person, in one place: signing in, proving it, two people, who sees what, the audit trail and a recovery drill. It needs Docker, 3 GB of free memory, and OpenMetadata stopped. Do them in this order, in one run.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\run_web.ps1 -Practice -WithExamples -People
@@ -375,6 +439,26 @@ powershell -ExecutionPolicy Bypass -File .\run_web.ps1 -Practice -WithExamples -
 6. **No models.** Sign in as **admin**. Coverage, Map and Decisions each say "You don't have access to any models yet. Ask your administrator."
 7. **Viewer.** Sign in as **viewer**. Two models are listed. You can open everything in them, and no button signs.
 
-**E. Stop.** Press Ctrl+C in the window you started the app from. It says that Keycloak, the database and the practice copy are gone.
+**E. The audit trail**
+
+1. **As admin.** Sign in as **admin** and open **Audit trail**. You see what you did above, newest first, with signer IDs and no names.
+2. **Filter.** Pick **Decisions**. Compare the newest short hash with the one that Enter shows in the window you started the app from.
+3. **As owner.** Sign in as **owner**. The menu has no Audit trail. Type `#/trail` at the end of the address: you get Coverage.
+
+**F. Recovery drill**
+
+1. **Sign something** as owner, for example the explanation of **Postcodes**, and remember the short hash on the audit trail.
+2. **Anchor and back up.** In the window you started the app from, press **A**, then **B**. It says how many entries, and which folder.
+3. **Lose the copy.** Press Ctrl+C. The database and the practice copy are gone.
+4. **Check the backup.** `python scripts/ledger_care.py check` restores the newest one in a throwaway database. It ends with "It can be restored."
+5. **Restore it.** Start again with the folder from step 2:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\run_web.ps1 -Practice -People -Restore backups\ledger\FOLDER
+```
+
+6. **See the signature again.** Sign in as owner and open **Postcodes**. It is signed as before. Press Enter in the window: the chain is intact, and the anchor matches. As admin, the trail ends with "Restored a backup" and your new sign-ins.
+
+**G. Stop.** Press Ctrl+C in the window you started the app from. It says that Keycloak, the database and the practice copy are gone.
 
 The check with only the keyboard and with Narrator has a page of its own: [web_app_accessibility.md](web_app_accessibility.md).

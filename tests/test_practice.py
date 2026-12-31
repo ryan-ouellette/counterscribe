@@ -52,7 +52,8 @@ class OneCopy(unittest.TestCase):
         found = {p.relative_to(self.root).parts[0] for p in self.root.rglob("*") if p.is_file()}
         self.assertEqual(found, {".git", ".gitignore", "fixtures", "governance", "scans"})
         self.assertEqual({p.name for p in (self.root / "governance").iterdir()},
-                         {"organization.yml", "rubric.yml", "ai_policy.yml", "signers.yml", "signoffs.jsonl", "signed"})
+                         {"organization.yml", "rubric.yml", "ai_policy.yml", "signers.yml", "signoffs.jsonl", "signed", "private"})
+        self.assertEqual({p.name for p in (self.root / "governance/private").iterdir()}, {"trail.jsonl", "trail.lock"})
         self.assertEqual({p.name for p in (self.root / "scans").iterdir()}, {"service"})
 
     def test_its_settings_are_valid_and_about_contoso_only(self):
