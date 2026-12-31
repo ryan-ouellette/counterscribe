@@ -465,11 +465,18 @@ class Decisions(unittest.TestCase):
             self.assertEqual(store.path.read_bytes(), raw.encode("utf-8") + b"\n")
             self.assertEqual([p.read_bytes() for f in ("governance/signed", proofs.FOLDER) for p in (Path(tmp) / f).glob("*.json")], inside)
 
+    def test_a_connection_left_open_is_named(self):
+        postgres_store.let_go(self.project)
+        self.assertEqual(self.server.still_open(), [])
+        with contextlib.closing(self.server.sign_in(self.access.database)), contextlib.closing(postgres_store.connect(self.access)):
+            self.assertEqual(self.server.still_open(0.2), [f"{who}, as cs_app in {self.access.database} (idle)" for who in ("the tests themselves", "counterscribe")])
+        self.assertEqual(self.server.still_open(), [])
+
     def test_two_people_at_the_same_table(self):
         """Both read it, and both press at once. Here a few times; in GitHub Actions a hundred. Afterwards no connection is left open, the app's included."""
         seen = {who: self.check("door-counts", who=who) for who in ("owner", "analyst")}
         postgres_store.let_go(self.project)                                 # the few the app keeps ready, so only what is left open by mistake is counted
-        before = self.server.connections()
+        self.assertEqual(self.server.still_open(), [], "an earlier test left connections open")
         for n in range(100 if LARGE else 5):
             with self.subTest(n):
                 self.fresh_one()
@@ -494,7 +501,7 @@ class Decisions(unittest.TestCase):
                 self.assertIn("Someone signed this decision in the meantime.", other.said)
                 self.assertEqual(self.count(), (1, 1, 1))                   # and nothing of the one that lost
         postgres_store.let_go(self.project)
-        self.assertEqual(self.server.connections(), before, "connections were left open")
+        self.assertEqual(self.server.still_open(), [], "connections were left open")
 
     def fresh_one(self) -> None:
         self.access = self.server.fresh()
