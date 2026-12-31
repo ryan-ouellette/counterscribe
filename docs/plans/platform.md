@@ -1,6 +1,6 @@
 # Real sign-in, and a database for the ledger (N-001, N-002, N-004, N-006, N-007)
 
-Status: **approved on 2026-12-29 with the owner's seven changes, which are worked in below. Commits 1 to 5 are built. Commit 3's large database test passed in CI on `6592c4a`,** commit 1 with one more change of the owner's: no access without a role, and three kinds of role (sections 2.4 and 4.1). The answers are in section 13.
+Status: **approved on 2026-12-29 with the owner's seven changes, which are worked in below. Commits 1 to 6 are built. Commit 3's large database test passed in CI on `6592c4a`,** commit 1 with one more change of the owner's: no access without a role, and three kinds of role (sections 2.4 and 4.1). The answers are in section 13.
 
 **In short:** a person signs in through the organization's own sign-in service, and proves who they are again for each signature. The ledger can live in PostgreSQL,
 where several people sign at once and the database itself refuses edits. Seven commits. The first shows a sign-in screen, the second a signature that needs a fresh

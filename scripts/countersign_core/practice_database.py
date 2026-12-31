@@ -88,6 +88,12 @@ def running(restore: Path | None = None) -> Iterator[Database]:
         print(started.last, flush=True) if started.last else None
 
 
+def rehearse(root: Path) -> list[str]:
+    """What each step of moving that project's ledger showed, on a database that is removed again. Raises NotStarted with what doesn't hold."""
+    with started("--move", str(root)) as said:
+        return said["rehearsed"]
+
+
 def attempt(folder: Path, anchors: Path | None = None, older: bool = False) -> dict:
     """{"restored": what it showed, "older": ...}. Raises NotStarted with why not."""
     with started("--try", str(folder), *(("--anchors", str(anchors)) if anchors else ()), *(("--older",) if older else ())) as said:

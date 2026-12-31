@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-30T23:32:56",
+  "checked_at": "2026-12-31T12:15:33",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 244,
+  "passed": 248,
   "failed": 0,
   "not_checked": 0,
-  "total": 244,
+  "total": 248,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "111 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "115 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -158,7 +158,7 @@
       "check": "the MCP server, the gateway and the AI tools can't reach LedgerStore.append, signing, snapshots, inbox or review",
       "status": "passed",
       "passed": true,
-      "detail": "ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server load none of catalog_approvals, catalog_entries, catalog_shells, catalog_writes, inbox, kept, ledger_store, lineage_review, lineage_signing, model_writeback, pbi_items, pbi_links, pbi_review, postgres_store, postgres_tables, practice, practice_database, practice_people, review, signing, snapshots, directly or indirectly, so no ledger store (and no LedgerStore.append) exists in their process"
+      "detail": "ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server load none of anchors, audit_trail, backups, catalog_approvals, catalog_entries, catalog_shells, catalog_writes, inbox, kept, ledger_move, ledger_store, lineage_review, lineage_signing, model_writeback, pbi_items, pbi_links, pbi_review, postgres_store, postgres_tables, practice, practice_database, practice_people, review, signing, snapshots, directly or indirectly, so no ledger store (and no LedgerStore.append) exists in their process"
     },
     {
       "group": "structure",
@@ -284,7 +284,7 @@
       "check": "the database itself refuses to change or remove what was signed",
       "status": "passed",
       "passed": true,
-      "detail": "sent straight to PostgreSQL as cs_app, every UPDATE, DELETE, TRUNCATE, DROP and ALTER on ledger, signed_definitions, proofs is refused; the owner's are stopped by the trigger; one right too many stops signing and is named"
+      "detail": "sent straight to PostgreSQL as cs_app, every UPDATE, DELETE, TRUNCATE, DROP and ALTER on ledger, signed_definitions, proofs, audit is refused; the owner's are stopped by the trigger; one right too many stops signing and is named"
     },
     {
       "group": "ledger",
@@ -319,7 +319,7 @@
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "229 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "230 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -417,7 +417,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "662 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "673 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -1390,7 +1390,7 @@
       "check": "a second organization works from settings alone, and no organization's names are in the code",
       "status": "passed",
       "passed": true,
-      "detail": "4 tables, 4 statuses from its own settings; 50 warehouse, source and team names looked for in 149 scripts"
+      "detail": "4 tables, 4 statuses from its own settings; 50 warehouse, source and team names looked for in 155 scripts"
     },
     {
       "group": "lineage",
@@ -1526,6 +1526,27 @@
       "detail": "1 picture: fec_lineage.svg; a model with no level is refused and nothing is written"
     },
     {
+      "group": "ledger",
+      "check": "what the audit trail may hold, and nothing is signed without it",
+      "status": "passed",
+      "passed": true,
+      "detail": "7 planted values refused in each of 8 fields, and no other field; an entry's hash is in it; without it nothing is signed"
+    },
+    {
+      "group": "ledger",
+      "check": "a restore gives the same ledger, and a damaged backup gives nothing",
+      "status": "passed",
+      "passed": true,
+      "detail": "the ledger and 2 files with it came back byte for byte; 3 others refused, with nothing left behind; git ignores the folder and the hook refuses it"
+    },
+    {
+      "group": "ledger",
+      "check": "an old or changed ledger is caught by the anchor",
+      "status": "passed",
+      "passed": true,
+      "detail": "one entry less, and the same number written anew with a chain that holds: both caught; an entry after the anchor is said to be not covered; this repo's ledger agrees with its anchors"
+    },
+    {
       "group": "lineage",
       "check": "a personal location can't be linked or explained, by any name for it or as a link's source",
       "status": "passed",
@@ -1596,6 +1617,13 @@
       "detail": "one made and deleted: signed as the made-up signer only; refused for a real signer, for another process and in the real project"
     },
     {
+      "group": "ledger",
+      "check": "a move changes no byte, and refuses a database that isn't empty",
+      "status": "passed",
+      "passed": true,
+      "detail": "114 entries into a throwaway database and out again, byte for byte; a second copy is refused; one that is stopped leaves nothing; the real ledger and the settings are as they were"
+    },
+    {
       "group": "web app",
       "check": "the web app listens on this machine only, and refuses other hosts and other sites",
       "status": "passed",
@@ -1607,7 +1635,7 @@
       "check": "only the web app's folder loads a web framework, and it loads nothing from the AI side",
       "status": "passed",
       "passed": true,
-      "detail": "111 core modules load no web framework; the web app's service loads none of the AI side (ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server)"
+      "detail": "115 core modules load no web framework; the web app's service loads none of the AI side (ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server)"
     },
     {
       "group": "web app",
@@ -1670,7 +1698,7 @@
       "check": "no token, code, secret or name from signing in is in a log, a page, an error or a file",
       "status": "passed",
       "passed": true,
-      "detail": "8 answers, 10 files and what the window says hold none, after a sign-in, two refusals and somebody without access"
+      "detail": "8 answers, 12 files and what the window says hold none, after a sign-in, two refusals and somebody without access"
     },
     {
       "group": "web app",

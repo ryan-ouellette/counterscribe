@@ -541,7 +541,7 @@ def _():
 PERSON_MODULES = {"signing", "lineage_signing", "snapshots", "kept", "inbox", "review", "ledger_store", "pbi_items", "pbi_links",
                   "pbi_review", "model_writeback", "catalog_entries", "catalog_writes", "catalog_shells",
                   "catalog_approvals", "practice", "practice_people", "lineage_review", "postgres_store", "postgres_tables", "practice_database",
-                  "audit_trail", "anchors", "backups"}
+                  "audit_trail", "anchors", "backups", "ledger_move"}
 AI_SCRIPTS = ("ai_gateway", "draft_catalog", "draft_metric", "draft_model", "mcp_server")
 
 
@@ -8917,6 +8917,37 @@ def main() -> None:
           f"{REPORT.relative_to(PROJECT_ROOT).as_posix()}")
     if passed < len(RESULTS):
         sys.exit(1)
+
+
+@check("ledger", "a move changes no byte, and refuses a database that isn't empty")
+def _():
+    from unittest import mock
+    from countersign_core import ledger_move
+    from countersign_core.ledger_store import LEDGER_FILE
+    from countersign_core.project import Project
+    real = Project(PROJECT_ROOT)
+    before = {p: p.read_bytes() for p in (PROJECT_ROOT / LEDGER_FILE, real.settings)}
+    with _made_up_database() as (server, access, _):
+        found = ledger_move.source(real)
+        with contextlib.closing(server.admin(access.database)) as conn, tempfile.TemporaryDirectory() as tmp:
+            stopped = ledger_move._add
+            with mock.patch.object(ledger_move, "_add", side_effect=lambda c, seq, raw: stopped(c, seq, raw) if seq < 3 else (_ for _ in ()).throw(KeyboardInterrupt())):
+                try:
+                    ledger_move.copy(found, conn)
+                except KeyboardInterrupt:
+                    pass
+            assert not any(conn.execute(ledger_move._COUNT).fetchone()), "a move that was stopped left something behind"
+            ledger_move.copy(found, conn)
+            assert ledger_move.export(conn, Path(tmp) / "back.jsonl") == before[PROJECT_ROOT / LEDGER_FILE], "the exported file isn't the same"
+            try:
+                ledger_move.copy(found, conn)
+            except ledger_move.MoveError:
+                pass
+            else:
+                raise AssertionError("a database that isn't empty was written to")
+    assert {p: p.read_bytes() for p in before} == before, "the real ledger or a setting changed"
+    return (f"{len(found.raws)} entries into a throwaway database and out again, byte for byte; a second copy is refused; one that is stopped leaves nothing; "
+            "the real ledger and the settings are as they were")
 
 
 # ---------------------------------------------------------------- web app

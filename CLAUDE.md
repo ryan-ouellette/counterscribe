@@ -267,6 +267,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/countersign_core/postgres_store.py`, `postgres_tables.py` | The ledger, definitions and proofs in PostgreSQL (platform plan, commit 3), for a practice copy only: `adapters.ledger_store: postgres` is refused on a real project. One transaction and one lock per signature, 5 seconds at most. `postgres_tables.py` holds the tables, triggers and rights, and `EXPECTED`, what PostgreSQL must say of them before anybody signs: change both together, and read the new values from PostgreSQL. `LedgerDown` never means an empty ledger; after `LedgerUnsure`, look (`was_written`), never send again |
 | `scripts/countersign_core/audit_trail.py` + `web/src/Trail.tsx` | The audit trail (platform plan, commit 5): what a line may hold (`problem` refuses everything else), `Trail` (what must be written, what may wait, refusals counted together), pages for an Admin, `retention.trail_days`. In a database the app adds as `cs_app` and reads as `cs_trail` |
 | `scripts/ledger_care.py` + `scripts/countersign_core/backups.py`, `anchors.py` | Backup, restore, check and anchor, and removing old trail lines. A person's commands. A restore is kept only when all of it holds, and never writes over anything |
+| `scripts/move_ledger.py` + `scripts/countersign_core/ledger_move.py` | Moving a ledger into PostgreSQL and back (platform plan, commit 6), as a rehearsal only: one transaction, compared before it is saved |
 | `scripts/countersign_core/kept.py` | Where definitions and proofs are kept: files or database tables, picked by the same setting as the ledger |
 | `scripts/practice_database.py` + `countersign_core/practice_database.py` | Starts PostgreSQL in Docker (127.0.0.1:5433, never pulls) as a program of its own, makes the tables as their owner and removes the container when the app ends, however it ends. The app gets the password of `cs_app` only, through a pipe. Claude never starts the app with it; the tests start their own (`--tests`, a port Docker picks) |
 | `tests/database.py`, `database_writers.py`, `test_postgres_store.py`, `test_practice_database.py`, `test_two_people_screens.py` | One container per test process and a new database per test. Without Docker: "not checked", and a failure where `COUNTERSIGN_DATABASE_TESTS` is `must` (the pipeline and CI) |
@@ -315,7 +316,7 @@ command, report and the ledger, nothing changes. 244 safety checks.
 **Commit 5 is built:** the audit trail (an Admin's page; fixed words, signer IDs and hashes only; without it nobody signs in or signs), backup and restore for both stores, and the anchor (`governance/ledger_anchors.jsonl`), which `verify` checks. Backups go
 only to the git-ignored `backups/ledger/`. **The owner makes the real backup and the real anchor; Claude never does.** 247 safety checks.
 
-Next: commit 6, moving a copy.
+**Commit 6 is built:** moving a ledger into PostgreSQL and back, rehearsed on a throwaway database (`move_ledger.py rehearse`). This repo's ledger stays the file. 248 safety checks. Next: commit 7, the real project.
 
 ## Before it: the web app, first slice (R-099, R-046)
 

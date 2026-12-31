@@ -133,6 +133,10 @@ def _cut_off(path: Path) -> bool:
         return f.read(1) != b"\n"
 
 
+def readable(one: str) -> bool:
+    return _read(one) is not None
+
+
 def columns(one: str) -> tuple[str, str, str]:
     """A line as the database keeps it: when, what and the line itself."""
     said = json.loads(one)

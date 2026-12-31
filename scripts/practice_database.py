@@ -31,7 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from countersign_core import backups, postgres_store, postgres_tables  # noqa: E402
+from countersign_core import backups, ledger_move, postgres_store, postgres_tables  # noqa: E402
 from countersign_core.ledger_store import LedgerDown  # noqa: E402
 from countersign_core.project import Project  # noqa: E402
 
@@ -134,11 +134,12 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--tests", action="store_true")
     parser.add_argument("--restore", type=Path)
     parser.add_argument("--try", dest="attempt", type=Path)
+    parser.add_argument("--move", type=Path)
     parser.add_argument("--anchors", type=Path)
     parser.add_argument("--older", action="store_true")
     args = parser.parse_args(argv)
     tests, folder = args.tests, args.restore or args.attempt
-    aside = tests or args.attempt is not None            # beside whatever else runs: a port of Docker's choice
+    aside = tests or args.attempt is not None or args.move is not None            # beside whatever else runs: a port of Docker's choice
     signal.signal(signal.SIGINT, signal.SIG_IGN)         # Ctrl+C is for the app, which then closes its end
     admin, container = secrets.token_urlsafe(32), f"counterscribe-{'tests' if aside else 'practice'}-db-{secrets.token_hex(4)}"
     passwords = {role: secrets.token_urlsafe(32) for role in (postgres_tables.ROLES if tests else (postgres_tables.APP, postgres_tables.TRAIL, postgres_tables.BACKUP))}
@@ -159,6 +160,10 @@ def main(argv: list[str]) -> int:
             found.append(backups.restore_database(folder, container, lambda name: postgres_store.connect(postgres_store.Access(port, name, admin, ADMIN)), NAME,
                                                   args.anchors, args.older))
         make_ready(port, admin, passwords, restore if folder else None)
+        if args.move:
+            with contextlib.closing(postgres_store.connect(postgres_store.Access(port, NAME, admin, ADMIN))) as conn:
+                say(rehearsed=ledger_move.rehearse(Project(args.move), conn))
+            return 0
         if args.attempt:
             say(restored=backups.words(found[0]), older=found[0].older)
             return 0
@@ -170,7 +175,7 @@ def main(argv: list[str]) -> int:
         for asked in sys.stdin:                          # until the program that started this ends or closes its end
             answer(asked, container, port, passwords[postgres_tables.BACKUP])
         return 0
-    except (NotStarted, LedgerDown, backups.BackupError) as e:
+    except (NotStarted, LedgerDown, backups.BackupError, ledger_move.MoveError) as e:
         say(problem="The database stopped answering while it was starting." if isinstance(e, LedgerDown) else str(e))
         return 1
     finally:

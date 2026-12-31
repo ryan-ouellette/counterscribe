@@ -238,6 +238,19 @@ python scripts/ledger_care.py anchor --write
 
 `list` shows the backups and when each was last checked. `restore FOLDER --into NEW` puts one into a new folder. A practice copy's database is backed up with the key **B** in the window it runs in, and anchored with **A**: no other program has a password for it.
 
+## Moving a ledger
+
+A ledger in a file can move into PostgreSQL and back without changing a byte. **This project's ledger stays the file.** One command rehearses the move on a copy:
+
+```powershell
+python scripts/move_ledger.py rehearse
+```
+
+It starts a throwaway database, copies every entry, definition, proof and audit line into it in one step, compares, exports the file again, and goes back with one made-up entry added. Then it removes the database.
+Your ledger file is opened for reading only, and no setting is changed.
+
+It refuses a database that isn't empty, a ledger that doesn't verify, and a copy whose count, newest hash or file differs. If it is stopped halfway, the database is as empty as before, because everything is saved in one step.
+
 ## Coverage
 
 | Part | What it says |
@@ -399,7 +412,7 @@ this makes no claim of WCAG AA. [The checklist for it](web_app_accessibility.md)
 
 ## To test by hand
 
-Everything that needs a person, in one place: signing in, proving it, two people, who sees what, the audit trail and a recovery drill. It needs Docker, 3 GB of free memory, and OpenMetadata stopped. Do them in this order, in one run.
+Everything that needs a person, in one place: signing in, proving it, two people, who sees what, the audit trail, a recovery drill and the move. It needs Docker, 3 GB of free memory, and OpenMetadata stopped. Do them in this order, in one run.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\run_web.ps1 -Practice -WithExamples -People
@@ -459,6 +472,8 @@ powershell -ExecutionPolicy Bypass -File .\run_web.ps1 -Practice -People -Restor
 
 6. **See the signature again.** Sign in as owner and open **Postcodes**. It is signed as before. Press Enter in the window: the chain is intact, and the anchor matches. As admin, the trail ends with "Restored a backup" and your new sign-ins.
 
-**G. Stop.** Press Ctrl+C in the window you started the app from. It says that Keycloak, the database and the practice copy are gone.
+**G. Rehearse the move.** Run `python scripts/move_ledger.py rehearse`. It says 114 entries twice, and ends with "The real ledger file is as it was".
+
+**H. Stop.** Press Ctrl+C in the window you started the app from. It says that Keycloak, the database and the practice copy are gone.
 
 The check with only the keyboard and with Narrator has a page of its own: [web_app_accessibility.md](web_app_accessibility.md).
