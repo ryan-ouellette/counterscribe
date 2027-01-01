@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-31T12:15:33",
+  "checked_at": "2026-12-31T20:00:49",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 248,
+  "passed": 249,
   "failed": 0,
   "not_checked": 0,
-  "total": 248,
+  "total": 249,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "115 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "118 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -242,7 +242,7 @@
       "check": "only the identity source works out who is signing",
       "status": "passed",
       "passed": true,
-      "detail": "only identity.py reads git user.name and user.email; 20 entry points and AI-side scripts never construct, import or pass an identity or an identity source"
+      "detail": "only identity.py reads git user.name and user.email; 22 entry points and AI-side scripts never construct, import or pass an identity or an identity source"
     },
     {
       "group": "identity",
@@ -319,7 +319,7 @@
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "230 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "232 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -417,7 +417,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "673 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "685 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -1390,7 +1390,7 @@
       "check": "a second organization works from settings alone, and no organization's names are in the code",
       "status": "passed",
       "passed": true,
-      "detail": "4 tables, 4 statuses from its own settings; 50 warehouse, source and team names looked for in 155 scripts"
+      "detail": "4 tables, 4 statuses from its own settings; 50 warehouse, source and team names looked for in 162 scripts"
     },
     {
       "group": "lineage",
@@ -1635,7 +1635,7 @@
       "check": "only the web app's folder loads a web framework, and it loads nothing from the AI side",
       "status": "passed",
       "passed": true,
-      "detail": "115 core modules load no web framework; the web app's service loads none of the AI side (ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server)"
+      "detail": "118 core modules load no web framework; the web app's service loads none of the AI side (ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server)"
     },
     {
       "group": "web app",
@@ -1653,7 +1653,7 @@
     },
     {
       "group": "web app",
-      "check": "only the named calls can be sent, and they are refused unless this process made the practice copy",
+      "check": "only the named calls can be sent, and they are refused unless something can be signed here",
       "status": "passed",
       "passed": true,
       "detail": "5 calls can be sent and two of them write, each through one place in the core; without this process's own practice copy the guard and the service each refuse all of them"
@@ -1706,6 +1706,13 @@
       "status": "passed",
       "passed": true,
       "detail": "4 ways to sign without one write nothing; with it, one entry and its proof are written, and without that file the entry no longer passes"
+    },
+    {
+      "group": "web app",
+      "check": "the real project signs only through a service elsewhere, with a proof, and no single setting opens it",
+      "status": "passed",
+      "passed": true,
+      "detail": "6 settings each shut it, none opens it alone, a name that leads back here gets nothing, and no file names one service"
     },
     {
       "group": "web app",
