@@ -118,7 +118,7 @@ Change only these five, and leave the others in the block as they are. The issue
 `ask: both` because Auth0 documents that it says when you signed in ([`auth_time`](https://auth0.com/docs/authenticate/login/max-age-reauthentication)) when it is asked for a new sign-in. For the *first* sign-in, Counterscribe asks with an age of 8 hours
 instead. `auth_time` should come there too, but Auth0's page doesn't say so plainly. The check tells you.
 
-**These lines are for this computer. Never commit them:** everything you typed in `sign_in`, `adapters.web_identity: sso` in step 9, and any `access.models` or `lineage.decisions` line that names you. The safety checks need `web_identity: none`, so set it back before a full pipeline run.
+**These lines are for this computer. Never commit them:** everything you typed in `sign_in`, `adapters.web_identity: sso` in step 9, and any `access.models` or `lineage.decisions` line that names you. The safety checks need `web_identity: none`, so set it back before a full pipeline run. Your `sign_in` values may stay: a check fails only when they are staged or committed.
 
 ## 7. The check
 
@@ -193,4 +193,6 @@ the proof, and `verify` fails without it. A signature keeps verifying with no se
 | "the token has no claim ..." | Step 5: the Action isn't deployed, isn't in the Login flow, or has another Client ID |
 | "auth_time ... is missing" in the first sign-in | Stop here. No setting is known to change that for Auth0, so Counterscribe needs a change first |
 | "runs on this computer" | A name in your `hosts` file, a proxy or a VPN sends the service's address back here |
+| "the sign-in service's certificate couldn't be checked" | Nothing was sent. Counterscribe leaves out the expired certificates in Windows' own list, so that isn't the cause. Look at this computer's clock, then whether a proxy, a VPN or a virus scanner opens secure connections (try another network), then whether Windows is up to date: its list may lack the service's root certificate. Nothing in Counterscribe turns this check off, and nothing should |
+| "the sign-in service doesn't answer" | No connection at all: the internet, a firewall, or a mistake in the address in step 6 |
 | Something at the sign-in page itself | **Monitoring > Logs** at Auth0 ([View logs](https://auth0.com/docs/deploy-monitor/logs/view-log-events)). The free plan keeps one day |

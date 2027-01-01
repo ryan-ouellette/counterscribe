@@ -2,6 +2,7 @@
 
     Client(provider)
         reachable()                     whether the service answers with a published configuration that can be used
+        trouble()                       why it isn't reachable, in fixed words, or ""
         begin(back_to)                  (where to send the browser, the Trip to keep until it returns)
         finish(code, trip, back_to)     the code swapped for an ID token, and the token checked: a SignedIn, or Refused, or NotReachable
         begin_proof(back_to, nonce)     the same as begin, asking for a new sign-in and for no name: the proof behind one signature (countersign_core/proofs.py)
@@ -13,11 +14,14 @@
         sign_out(back_to)               where to send the browser to end the service's own session, or "" when it has no such page
     port_taken(issuer)                  whether something listens at that address already
     leads_here(address)                 whether an address leads back to this computer
+    trusted()                           which certificates a service's own is checked against: this computer's, without the expired ones on Windows
 
 The one file of the web app that may reach the network, and only the host in sign_in.issuer. The service's other addresses are read from what it
 publishes there, and each must be on that same host: a configuration that points anywhere else is refused before anything is sent. No redirect
 is followed, no proxy is used, every call has a timeout and every answer a size cap. Offline mode and CI allow this computer only. For the real project
 (Provider.away) it is the other way round: before every call the host is looked up, and one that leads back to this computer is refused.
+
+Every https call checks the service's certificate and that it is for that very host. Nothing switches that off: no setting, no second try.
 
 An ID token is believed only when every check below holds. Asking for something is never enough. A refusal is one of REASONS: fixed words, never
 anything from the token, the code, the secret or the service's answer. PyJWT does the cryptography.
@@ -28,18 +32,25 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import http.client
 import ipaddress
 import json
 import secrets
 import socket
+import ssl
+import sys
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import warnings
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 
 import jwt
+from cryptography import x509
+from cryptography.utils import CryptographyDeprecationWarning
 
 from countersign_core import proofs, runtime
 from countersign_core.settings import SIGN_IN_LOCAL
@@ -53,6 +64,9 @@ TIMEOUT_SECONDS = 10
 MOST_BYTES = 1024 * 1024
 MOST_CODE = 8192
 NEEDED = ["iss", "sub", "aud", "exp", "iat", "nonce"]
+_WINDOWS = sys.platform == "win32"
+
+warnings.filterwarnings("ignore", category=CryptographyDeprecationWarning)      # about the form of old certificates in this computer's store, which nobody here can change
 
 REASONS = {
     "answer": "the sign-in service gave no usable answer",
@@ -158,10 +172,42 @@ def leads_here(address: str) -> bool:
     return False
 
 
+def _expired(certificate: bytes) -> bool:
+    try:
+        return x509.load_der_x509_certificate(certificate).not_valid_after_utc < datetime.now(timezone.utc)
+    except ValueError:                                   # can't be read here: left to OpenSSL, as Python does
+        return False
+
+
+def trusted() -> ssl.SSLContext:
+    """For checking a service's certificate. On Windows, Python loads the certificates of this computer's stores, expired ones too. When one of those has the same name
+    as a valid one that the service sends, OpenSSL takes the one from the store, and a good service is refused. So here the expired ones are left out. Nothing else
+    differs: the same two stores, the same rule for what each certificate may be used for, and the service's own certificate and its host are always checked."""
+    if not _WINDOWS:
+        return ssl.create_default_context()
+    context, found = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT), bytearray()
+    context.verify_mode, context.check_hostname = ssl.CERT_REQUIRED, True
+    for store in ("ROOT", "CA"):
+        try:
+            for data, kind, uses in ssl.enum_certificates(store):
+                if kind == "x509_asn" and (uses is True or ssl.Purpose.SERVER_AUTH.oid in uses) and not _expired(data):
+                    found += data
+        except PermissionError:                          # then nothing in it is trusted
+            continue
+    if found:
+        context.load_verify_locations(cadata=bytes(found))
+    return context
+
+
+class _Checked(urllib.request.HTTPSHandler):
+    def https_open(self, request):                       # worked out for each call, as Python does: the app stays open for days
+        return self.do_open(http.client.HTTPSConnection, request, context=trusted())
+
+
 class Client:
     def __init__(self, provider: Provider):
         self.provider = provider
-        self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirects())
+        self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirects(), _Checked())
         self._lock = threading.Lock()
         self._published: dict | None = None
         self._keys: dict[str, dict] | None = None
@@ -194,7 +240,9 @@ class Client:
         except urllib.error.HTTPError as e:
             with e:
                 return e.code, {}                        # what it says about an error is never kept
-        except (OSError, ValueError, urllib.error.URLError):
+        except (OSError, ValueError) as e:               # URLError is an OSError
+            if isinstance(getattr(e, "reason", None), ssl.SSLCertVerificationError):
+                raise NotReachable("the sign-in service's certificate couldn't be checked, so nothing was sent") from None
             raise NotReachable("the sign-in service doesn't answer") from None
         except Exception:                                # a half answer (http.client's own errors)
             raise NotReachable("the sign-in service doesn't answer") from None
@@ -227,11 +275,14 @@ class Client:
         return found
 
     def reachable(self) -> bool:
+        return not self.trouble()
+
+    def trouble(self) -> str:
         try:
             self._configuration()
-            return True
-        except NotReachable:
-            return False
+            return ""
+        except NotReachable as e:
+            return str(e)
 
     def published(self) -> list[dict]:
         status, found = self._send(self._configuration()["jwks_uri"])
@@ -370,4 +421,4 @@ class Client:
         return SignedIn(subject, shown, tuple(roles), at, tuple(s for s in strong if isinstance(s, str)))
 
 
-__all__ = ["Client", "NotReachable", "Provider", "REASONS", "Refused", "SignedIn", "Trip", "port_taken"]
+__all__ = ["Client", "NotReachable", "Provider", "REASONS", "Refused", "SignedIn", "Trip", "port_taken", "trusted"]

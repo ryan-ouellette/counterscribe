@@ -314,8 +314,8 @@ def serve_this(project: Project, pages: dict[str, bytes]) -> None:
         print(line, flush=True)
     sign_in = signing_in(project, secret_of(project), False)
     print("Serving this project. People sign in to it. What they sign goes into the real ledger, for good.")
-    if not sign_in.client.reachable():
-        print("The sign-in service doesn't answer now, so nobody can sign in yet. The app can stay open: it asks again each time.")
+    if why := sign_in.client.trouble():
+        print(f"Nobody can sign in yet: {why}. The app can stay open: it asks again each time.")
     with contextlib.closing(sign_in.trail):
         sign_in.trail.started()
         serve(project, pages, sign_in=sign_in)

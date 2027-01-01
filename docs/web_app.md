@@ -427,6 +427,8 @@ signed with `sign.py`. [A guide for one such service](setup/sign-in-auth0.md) ha
 **When the service dates its tokens early,** the check measures by how much. `sign_in.fresh.early_token_seconds` allows it, up to 600 seconds. The number is saved inside each proof, so `sign.py verify` never needs the setting: an old proof still verifies when
 you change the number or the service.
 
+**Certificates.** On Windows, the service's certificate is checked against the computer's ROOT and CA stores, without expired ones. A file named in `SSL_CERT_FILE` isn't used there.
+
 **When the service is down,** whoever is signed in can still read and sign out. Nobody can sign, and the page says why.
 
 **`signing.require_sign_in: true`** makes `sign.py sign` and `revoke` refuse, so nobody signs without a proof. It is `false` here, because only lineage decisions have a screen.
@@ -436,6 +438,7 @@ you change the number or the service.
 **What no program here can check:** that you used a passkey, and that the service really runs somewhere else, when a virtual machine or a tunnel on this computer answers for it.
 
 **Never commit** your `sign_in` values, `web_identity: sso`, or lines of `access.models` and `lineage.decisions` that name real people. The safety checks fail while `web_identity` isn't `none`: set it back before a full pipeline run.
+Your `sign_in` values may stay in your own copy: one check reads that block as it is staged or committed, and fails when it names the service from the guide there.
 
 ## Colors and accessibility
 

@@ -9392,16 +9392,13 @@ def _():
 def _():
     from unittest import mock
 
-    from countersign_core import lineage_signing, practice, proofs, real_sign_in, settings as org, settings_edit, web_identity
+    from countersign_core import lineage_signing, practice, proofs, real_sign_in, settings as org, settings_edit, web_identity, web_rules
     sys.path[:0] = [str(SCRIPTS.parent), str(SCRIPTS / "web_app")]
     from tests.real_project import people, real_project
     import oidc_client
     import set_up
     assert org.MOST_EARLY == proofs.MOST_EARLY == 600, "the settings and the proofs accept different allowances"
-    named = [str(p.relative_to(SCRIPTS.parent)) for folder in ("scripts", "governance", "web/src", "tests") for p in (SCRIPTS.parent / folder).rglob("*")
-             if p.is_file() and p.suffix in (".py", ".yml", ".ts", ".tsx", ".css") and p.name != Path(__file__).name and "private" not in p.parts
-             and "auth0" in p.read_text(encoding="utf-8", errors="replace").lower()]
-    assert not named, f"names one sign-in service: {', '.join(named)}"
+    assert not (named := web_rules.service_problems(SCRIPTS.parent, "auth0")), "; ".join(named)
     shut = [("adapters.web_identity", "none"), ("sign_in.issuer", None), ("sign_in.issuer", "http://login.contoso.example/made-up"), ("sign_in.issuer", "https://127.0.0.1/made-up"),
             ("sign_in.issuer", "https://localhost/made-up"), ("sign_in.roles", {})]
     with real_project() as (project, there):

@@ -7,16 +7,19 @@
     access_problems(scripts)         whatever a screen shows was first cut down to what this person may see (access.py), in one place
     page_problems(built files)       the built pages load nothing from another address, and run no text as code
     source_problems(web)             the pages' own source gives every name to the browser as text, and links only inside the app
+    service_problems(root, word)     nothing git holds, and no code here, names one sign-in service. Your own sign_in values may, until they are staged
     package_problems(root)           browser packages: exact versions, checksums, one registry, and no package runs code of its own
 
-Reads files only. Imports no web library, and nothing from the AI side.
+Reads files, and what is staged of one of them, through git. Imports no web library, and nothing from the AI side.
 """
 
 from __future__ import annotations
 
 import ast
 import json
+import os
 import re
+import subprocess
 from pathlib import Path
 
 from .app_settings import AI_SIDE, _imports
@@ -123,6 +126,46 @@ COOKIES = {"names.session": ("'strict'", "'/'"), "names.trip": ("'lax'", "BACK")
 
 
 CHOOSES = {"countersign_core/lineage_review.py", "countersign_core/lineage_signing.py"}           # where the role a person picked is used
+
+
+SETTINGS = "governance/organization.yml"
+SIGN_IN = re.compile(r"^sign_in:.*\n(?:[ \t]+.*\n|[ \t]*\n)*", re.M)            # the block, up to the next line that starts at the left
+
+
+def staged(root: Path, rel: str) -> str:
+    """The file as it is staged in git, which is the committed one while nothing is staged. Raises OSError when git can't say, for whatever reason."""
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}         # none may point it somewhere else
+    try:
+        done = subprocess.run(["git", "show", f":{rel}"], cwd=root, env=env, capture_output=True, timeout=60)
+        if done.returncode == 0:
+            return done.stdout.decode("utf-8")
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
+        pass
+    raise OSError(f"git can't say what is staged of {rel}")
+
+
+def service_problems(root: Path, word: str) -> list[str]:
+    """Where word, the name of one sign-in service, stands. Everything is read from the working copy, except the sign_in block of organization.yml: that one is read as
+    it is staged. So the values a person typed there for their own computer fail nothing, and staging or committing them does."""
+    problems = []
+    for path in sorted(p for folder in ("scripts", "governance", "web/src", "tests") for p in (root / folder).rglob("*")):
+        rel = path.relative_to(root).as_posix()
+        if not path.is_file() or path.suffix not in (".py", ".yml", ".ts", ".tsx", ".css") or path.name == "check_ai_safety.py" or rel.startswith("governance/private/"):
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if rel == SETTINGS:
+            text = SIGN_IN.sub("", text.replace("\r\n", "\n").rstrip("\n") + "\n", count=1)
+        if word in text.lower():
+            problems.append(f"{rel} names one sign-in service")
+    try:
+        kept = SIGN_IN.search(staged(root, SETTINGS).replace("\r\n", "\n").rstrip("\n") + "\n")
+    except OSError as e:
+        return [*problems, f"{e}, so nobody knows whether it names a sign-in service"]
+    if kept is None:
+        problems.append(f"{SETTINGS}, as staged, has no sign_in block that can be read")
+    elif word in kept[0].lower():
+        problems.append(f"the sign_in values staged or committed in {SETTINGS} name one sign-in service. They are for one computer: take them out of git")
+    return problems
 
 
 def sign_in_problems(scripts: Path) -> list[str]:

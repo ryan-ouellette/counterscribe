@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -603,6 +604,59 @@ class Rules(unittest.TestCase):
         self.finds(rule, main, 'answer.set_cookie(names.session, found.sid, path="/", httponly=True, samesite="strict")', 'answer.set_cookie(names.session, found.sid, path="/", httponly=True, samesite="lax")', "sets a cookie")
         self.finds(rule, main, 'answer.set_cookie(names.session, found.sid, path="/", httponly=True,', 'answer.set_cookie(names.session, found.sid, path="/", httponly=False,', "sets a cookie")
         self.finds(web_rules.write_problems, "scripts/web_app/guard.py", "SIGN_POSTS = (SIGN_IN, SIGN_OUT)", "SIGN_POSTS = (SIGN_IN,)", "lets .* through")
+
+    def git(self, *args: str) -> None:
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+        subprocess.run(["git", "-c", "user.name=Made up", "-c", "user.email=made-up@contoso.example", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", *args],
+                       cwd=self.root, env=env, check=True, capture_output=True, timeout=60)
+
+    def test_a_sign_in_service_is_named_only_in_a_person_s_own_copy(self):
+        """Their sign_in values may be there. Staged or committed they may not, and neither may anything else name it."""
+        path, word = self.root / web_rules.SETTINGS, "madeupservice"
+        nobody = "adapters:\n  web_identity: none\nsign_in:   # people\n  issuer: null\n\n  roles: {}\naccess:\n  models: []\n"
+        mine = nobody.replace("issuer: null", "issuer: https://MadeUpService.example/")
+        found = lambda: web_rules.service_problems(self.root, word)  # noqa: E731
+        path.parent.mkdir()
+        path.write_text(nobody, encoding="utf-8")
+        self.git("init", "-q")
+        self.git("add", web_rules.SETTINGS)
+        self.assertEqual(found(), [])
+        self.git("commit", "-q", "-m", "made up")
+        for end in ("\n", "\r\n"):
+            path.write_bytes(mine.replace("\n", end).encode())
+            self.assertEqual(found(), [])                                   # only in the working copy
+        self.git("add", web_rules.SETTINGS)
+        self.assertRegex("; ".join(found()), "^the sign_in values staged or committed")
+        path.write_text(nobody, encoding="utf-8")
+        self.assertRegex("; ".join(found()), "^the sign_in values staged or committed")          # also when the working copy is clean again
+        self.git("commit", "-q", "-m", "made up")
+        self.assertRegex("; ".join(found()), "^the sign_in values staged or committed")
+        self.git("add", web_rules.SETTINGS)
+        self.assertEqual(found(), [])
+        for changed in (nobody.replace("models: []", f"models: [{word}]"), nobody.replace("adapters:", f"# {word}\nadapters:"), nobody.replace("access:", f"# {word}\naccess:")):
+            with self.subTest(changed):                                     # the rest of that file, as it is here now
+                path.write_text(changed, encoding="utf-8")
+                self.assertEqual(found(), [f"{web_rules.SETTINGS} names one sign-in service"])
+        path.write_text(nobody, encoding="utf-8")
+        (self.root / "scripts/other.py").write_text(f"# {word}\n", encoding="utf-8")
+        self.assertEqual(found(), ["scripts/other.py names one sign-in service"])
+
+    def test_when_git_can_t_answer_it_is_a_problem(self):
+        path = self.root / web_rules.SETTINGS
+        path.parent.mkdir()
+        path.write_text("sign_in:\n  issuer: null\n", encoding="utf-8")
+        found = lambda: "; ".join(web_rules.service_problems(self.root, "madeupservice"))  # noqa: E731
+        self.assertIn("git can't say", found())                             # no repository
+        self.git("init", "-q")
+        self.assertIn("git can't say", found())                             # git doesn't know the file
+        self.git("add", web_rules.SETTINGS)
+        self.assertEqual(found(), "")
+        for error in (FileNotFoundError(), subprocess.TimeoutExpired("git", 60)):
+            with mock.patch.object(web_rules.subprocess, "run", side_effect=error):
+                self.assertIn("git can't say", found())
+        path.write_text("other: 1\n", encoding="utf-8")
+        self.git("add", web_rules.SETTINGS)
+        self.assertIn("no sign_in block that can be read", found())
 
     def test_another_way_to_a_model_is_found(self):
         rule, main, session = web_rules.access_problems, "scripts/web_app/main.py", "scripts/web_app/session.py"

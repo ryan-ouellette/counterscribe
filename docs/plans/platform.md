@@ -747,6 +747,8 @@ Checked on 2026-12-29 on PyPI, GitHub, Docker Hub and quay.io.
 | **Inbox and Review** | The same proof, access function and trail. A bulk sign-off uses one proof whose nonce covers the whole list |
 | **Background AI drafting** | Runs under its own database role with no right to add to the ledger. It is never a person |
 | **Hosted MCP server** | Uses `cs_read`. An agent acting for a person gets that person's `may_see`, never `may_sign` |
+| **One shared helper for certificates** | On Windows, Python trusts every certificate in the computer's stores, and an expired one can hide a valid one with the same name. Sign-in leaves the expired ones out (`trusted()` in `oidc_client.py`). Power BI, Gemini, Claude and the FEC download still use Python's own way and could fail like that. One helper for all of them, with the same tests |
+| **Seeing that a passkey was used** | Auth0's proof has an `amr` claim (how somebody signed in). Find out what it holds after a passkey and after a password, and whether Auth0 documents it. If it can tell them apart, condition 4 of section 6.2 could be checked, as a setting that other services can fill in too. Until then only the person knows |
 
 ## 12. Risks
 

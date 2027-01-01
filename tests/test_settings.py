@@ -197,6 +197,8 @@ class SettingsTest(TempProject):
                 self.path(DEMO).write_bytes(before)
 
     def test_signing_in_needs_a_service_and_a_role(self):
+        self.set_setting("sign_in.issuer", None)                           # whatever the owner's local file says
+        self.set_setting("sign_in.roles", {})
         self.set_setting("adapters.web_identity", "sso")
         self.assertEqual([p.split(":")[0] for p in self.problems()], ["sign_in.issuer", "sign_in.roles"])
         self.set_setting("sign_in.issuer", "http://localhost:8180/realms/x")
