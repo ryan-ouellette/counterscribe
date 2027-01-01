@@ -164,13 +164,16 @@ class Relay:
                     threading.Thread(target=self._carry, args=(one, other), daemon=True).start()
 
     def _carry(self, one, other) -> None:
+        import socket
         import time
         with contextlib.suppress(OSError):
             while data := one.recv(65536):
                 while self.hangs:
                     time.sleep(0.02)
                 other.sendall(data)
-        for s in (one, other):
+        for s in (one, other):                           # on Linux, closing one that another thread still reads from tells the other side nothing: the
+            with contextlib.suppress(OSError):           # database would keep the connection, and its lock. So say goodbye first
+                s.shutdown(socket.SHUT_RDWR)
             with contextlib.suppress(OSError):
                 s.close()
 

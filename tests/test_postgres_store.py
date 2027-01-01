@@ -7,6 +7,7 @@ import contextlib
 import hashlib
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -605,6 +606,28 @@ class Decisions(unittest.TestCase):
         for what in (kept.PROOFS, kept.DEFINITIONS):
             with self.assertRaisesRegex(kept.KeptError, "together with the signature"):
                 kept.kept(self.project, what).add(hashlib.sha256(data).hexdigest(), data)
+
+
+class TheLine(unittest.TestCase):
+    """The tests' own relay, without a database."""
+
+    def test_the_database_always_hears_that_the_line_was_cut(self):
+        """Also when one carrying thread closes both ends while the other still reads. Linux kept such a connection open, lock and all."""
+        with socket.create_server(("127.0.0.1", 0)) as stands_in:
+            line = Relay(stands_in.getsockname()[1])
+            self.addCleanup(line.close)
+            with socket.create_connection(("127.0.0.1", line.port)) as app:
+                there, _ = stands_in.accept()
+                with there:
+                    for one, other in ((app, there), (there, app)):         # both threads are carrying
+                        one.sendall(b"x")
+                        self.assertEqual(other.recv(1), b"x")
+                    app.close()                                             # without a goodbye to the database
+                    there.settimeout(10)
+                    try:
+                        self.assertEqual(there.recv(1), b"")
+                    except ConnectionError:
+                        pass                                                # cut off: that is hearing it too
 
 
 if __name__ == "__main__":
