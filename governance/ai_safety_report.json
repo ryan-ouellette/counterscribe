@@ -1,5 +1,5 @@
 {
-  "checked_at": "2026-12-31T20:00:49",
+  "checked_at": "2026-12-31T21:59:15",
   "policy_sha256": "6b3e75fe035a4aeb",
   "passed": 249,
   "failed": 0,
@@ -417,7 +417,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "685 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "686 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
