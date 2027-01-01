@@ -750,6 +750,11 @@ Checked on 2026-12-29 on PyPI, GitHub, Docker Hub and quay.io.
 | **One shared helper for certificates** | On Windows, Python trusts every certificate in the computer's stores, and an expired one can hide a valid one with the same name. Sign-in leaves the expired ones out (`trusted()` in `oidc_client.py`). Power BI, Gemini, Claude and the FEC download still use Python's own way and could fail like that. One helper for all of them, with the same tests |
 | **Seeing that a passkey was used** | Auth0's proof has an `amr` claim (how somebody signed in). Find out what it holds after a passkey and after a password, and whether Auth0 documents it. If it can tell them apart, condition 4 of section 6.2 could be checked, as a setting that other services can fill in too. Until then only the person knows |
 
+**For the next code commit** (the owner, 2027-01-01): `scripts/check_ai_safety.py` copies `governance/` into a throwaway project in two
+places, `_scan_project` and the model checks' project. Both must leave out the folder `private` by name, as `tests/support.py` does. Today
+they skip `*.jsonl` and `*.json`, which covers the people file and the proofs, but a file saved there under another ending would be copied.
+That commit gets a full pipeline run.
+
 ## 12. Risks
 
 | Risk | What limits it |

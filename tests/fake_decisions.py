@@ -33,6 +33,7 @@ BECAUSE = "Made up, for the tests"
 def ready(root: Path, level: str = "public") -> "Project":  # noqa: F821
     project = demo_copy(root)
     (root / "governance" / "signoffs.jsonl").unlink()                   # an empty ledger, as a practice copy has
+    (root / "governance" / "ledger_anchors.jsonl").unlink(missing_ok=True)    # and no anchor: the real one knows the real ledger
     project.signers.write_text(yaml.safe_dump({"signers": PLANNED["signers"]}), encoding="utf-8")
     entries = [{"folder": f, "sensitivity": level, "lowered_because": BECAUSE}
                for f in (SALES, LINEAGE + "Contoso Supply.SemanticModel", LINEAGE + "Contoso Stores.SemanticModel")]

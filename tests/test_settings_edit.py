@@ -12,7 +12,8 @@ from unittest import mock
 
 import yaml
 
-from tests.support import MODEL_FIXTURE, ROOT, demo_copy, read_once
+from tests import support
+from tests.support import MODEL_FIXTURE, ROOT, ScanProject, demo_copy, read_once
 
 from countersign_core import model_files, settings_edit
 
@@ -111,6 +112,38 @@ class ModelFilesOnce(unittest.TestCase):
             read_once(self.folder, self.rel, 1 << 20)
         with self.assertRaisesRegex(model_files.ModelFileRefused, "allow-list"):
             read_once(self.folder, "diagramLayout.json", 1 << 20)
+
+
+class PrivateStaysBehind(unittest.TestCase):
+    """governance/private holds who people are and their proofs. No throwaway project gets a copy, whatever a file in it is called."""
+
+    def setUp(self):
+        self.repo = Path(self.enterContext(tempfile.TemporaryDirectory())) / "made_up"
+        for rel in ("governance/organization.yml", ".gitignore"):
+            (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / rel).write_bytes((ROOT / rel).read_bytes())
+        for rel in ("people.jsonl", "proofs/one.json", "proofs/two.jwt", "notes.txt", "deeper/still/three"):
+            self.put(f"governance/private/{rel}", "made up")
+        for rel in ("fixtures/one.txt", "powerbi/one.txt", "data/export_record.json", "data/raw/load_log.jsonl"):
+            self.put(rel, "{}")
+        self.enterContext(mock.patch.multiple(support, ROOT=self.repo, HAS_MANIFEST=False))
+
+    def put(self, rel: str, text: str) -> None:
+        (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (self.repo / rel).write_text(text, encoding="utf-8")
+
+    def nothing_private(self, root: Path) -> None:
+        self.assertTrue((root / "governance" / "organization.yml").is_file())     # something was copied
+        self.assertFalse((root / "governance" / "private").exists())
+
+    def test_the_demo_copy(self):
+        self.nothing_private(demo_copy(self.repo.parent / "copy").root)
+
+    def test_the_scan_project(self):
+        made = ScanProject()
+        made.setUp()
+        self.addCleanup(made.tearDown)
+        self.nothing_private(made.project.root)
 
 
 if __name__ == "__main__":

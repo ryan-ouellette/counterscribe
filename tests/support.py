@@ -251,7 +251,7 @@ class ScanProject(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         root = Path(self._tmp.name)
         shutil.copytree(ROOT / "governance", root / "governance",
-                        ignore=shutil.ignore_patterns("*.jsonl", "signed", "*.json", "*.md"))
+                        ignore=shutil.ignore_patterns("private", "*.jsonl", "signed", "*.json", "*.md"))
         shutil.copytree(ROOT / "fixtures", root / "fixtures")
         shutil.copy2(ROOT / ".gitignore", root / ".gitignore")
         subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True, timeout=60)
@@ -276,10 +276,10 @@ class ScanProject(unittest.TestCase):
 
 def demo_copy(root: Path) -> Project:
     """The demo project's model, report, record and governance files in a temporary folder, with its own empty scans/ folder:
-    nothing here can read or write the real scans/. Never .env, .pbi/ or a data file."""
+    nothing here can read or write the real scans/. Never .env, .pbi/, a data file or governance/private (people and proofs)."""
     import subprocess
     for name in ("governance", "fixtures", "powerbi"):
-        shutil.copytree(ROOT / name, root / name, ignore=shutil.ignore_patterns(".pbi", "*.abf", "ai_gateway_log.jsonl"))
+        shutil.copytree(ROOT / name, root / name, ignore=shutil.ignore_patterns("private", ".pbi", "*.abf", "ai_gateway_log.jsonl"))
     shutil.copy2(ROOT / ".gitignore", root / ".gitignore")
     (root / "data" / "raw").mkdir(parents=True)
     for rel in ("data/export_record.json", "data/raw/load_log.jsonl"):
