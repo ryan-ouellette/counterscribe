@@ -103,6 +103,8 @@ Whatever the allowance says, `auth_time` must still be after we sent the person 
 
 **To decide in commit 7: how `verify` knows the allowance.** If it reads the setting, old proofs fail once the setting is lowered or the provider changes. My recommendation: `verify` allows the fixed limit of 600 seconds, because the app already applied the exact setting when it signed. The saved proof's form then doesn't change.
 
+**Decided and built in commit 7 (the owner's choice):** the number that was used is saved inside the proof, so the entry's hash covers it. `verify` uses that number and never accepts more than 600. A proof saved before counts as 0.
+
 **We never trust that asking was enough.** A missing `auth_time` is a refusal, "couldn't check", never a pass. If the sign-in that opened the session had none, that session can read but not sign.
 
 **The first sign-in is never a proof.** Without the "every sign-in we know of" row, someone who signs in and signs a decision within 30 seconds could pass with that same sign-in, because of the clock difference. Commit 2 tests exactly that, and the same with a second window. What is left: a
@@ -507,7 +509,62 @@ this process made the practice copy", "the ledger store can only read and append
 2. **People who may add a link can see the names of warehouse tables that no model reads.** Those tables belong to no model, so no access rule covers them.
 3. **The audit trail can't tell two Viewers or Admins apart.** It names a person by signer ID, and only people who sign have one. Everybody else is written as "Somebody without a signer ID", so it shows that one of them signed in or asked for something hidden, but not which.
 
-**Not covered:** wrong but honest definitions, a stolen unlocked computer with your PIN, and keeping the service up. **What AI can and can't see** doesn't change; the AI exposure report still shows it. A data-flow picture of both sides joins this page in commit 7.
+**Not covered:** wrong but honest definitions, a stolen unlocked computer with your PIN, and keeping the service up. **What AI can and can't see** doesn't change; the AI exposure report still shows it.
+
+### What flows where
+
+```mermaid
+flowchart LR
+  subgraph away["Somewhere else"]
+    provider["Sign-in service<br/>your account and passkey"]
+    ai["AI provider"]
+  end
+  subgraph here["This computer"]
+    person(["You"])
+    browser["Browser"]
+    subgraph signing["A person's side"]
+      app["Web app<br/>127.0.0.1:8511"]
+      core["Core: may you see it, may you sign it,<br/>is the proof for this decision?"]
+      private[("governance/private<br/>proofs, people, audit trail")]
+    end
+    ledger[("Sign-off ledger")]
+    subgraph drafting["The AI's side"]
+      drafts["Drafting commands and MCP server"]
+      gateway["AI gateway<br/>allowed content, detectors, log"]
+    end
+    unsigned[("Unsigned drafts")]
+    models[("Models and definitions")]
+  end
+  person -->|"passkey, outside the page"| provider
+  person -->|"reads, ticks, types"| browser
+  browser <-->|"cookie with a random number, no token"| app
+  browser -->|"a number that names the decision, nothing else"| provider
+  app <-->|"one code for one token, https"| provider
+  app --> core
+  models --> core
+  core -->|"1. the proof"| private
+  core -->|"2. the entry"| ledger
+  models --> drafts
+  drafts --> gateway
+  gateway <-->|"allowed metadata only"| ai
+  drafts --> unsigned
+  unsigned -->|"a person reads, corrects and signs by command"| core
+```
+
+**The two sides meet in one place only: a person who reads a draft.** Nothing on the AI's side can load the code that signs, reach the sign-in service, or read `governance/private`. Nothing on a person's side sends anything to AI. The sign-in service
+learns that you signed in, when, and a number. It never learns which decision, model or table. The AI provider never learns who signs.
+
+### For the real project (commit 7)
+
+| What could go wrong | What stops it | What is left |
+| --- | --- | --- |
+| One wrong setting opens signing | It needs the switch, a service with https that isn't on this computer, a role, and a proof for that decision. The core asks again at each signature | Somebody who can change this code can change that too. The proof is what they can't make |
+| A service on this computer passes for one elsewhere | An address that names this computer, or is a bare number, is refused. The name is looked up before every call, and refused when it leads back here | **A virtual machine, a container with its own address, or a tunnel can't be told apart.** Only you know |
+| Practice and real are mixed up | Other port, other cookies, no banner, a proof counts only from the service in the settings, and the confirm step says "the real ledger, for good" | A person who doesn't read |
+| The allowance for early tokens hides something | At most 600 seconds, saved inside the proof, so the entry's hash covers it. A sign-in ahead of our own clock is refused whatever the allowance | A few minutes of looseness, if you set one. It is 0 |
+| Somebody makes an account at the service | No role, no access. Sign-up is switched off there | The service's administrator can give a role: see above |
+| A passkey isn't used | **Nothing here can see how you signed in,** unless the service names it in the token (`fresh.context`) | Only you know |
+| The wrong person is linked to a signer ID | The command shows both sides, and a person types the ID. Names and addresses are never compared | The person who runs it |
 
 ## 8. Building and testing it for free
 
@@ -663,7 +720,7 @@ Checked on 2026-12-29 on PyPI, GitHub, Docker Hub and quay.io.
 | **4. Who sees what** | `access.py`, groups for teams, hidden models. Which models each person sees | The Analyst sees Stores only. The map shows "something you don't have access to" |
 | **5. Trail, backup, anchor** | The audit trail, which only an Admin reads, backup with the proofs, tested restore, anchor, which also holds the fingerprints of the keys | Sign, back up, restore, compare. Change a line in a practice database as its owner: `verify` says which |
 | **6. Your 114, on a copy** | Move, compare, export, go back | One command: the same 114 entries, the same hash, the same file. **Your ledger isn't touched** |
-| **7. The real project** | An outside provider, the check command (`check_sign_in.py`, which also compares the saved keys' fingerprints with the keys the service publishes, and, after a new sign-in, `auth_time` with `iat`), the allowance in 2.2 (0 by default, 330 seconds for Entra) with its own check that `auth_time` isn't in the future, the same allowance in `verify`, your signer ID, CLAUDE.md, the finished threat model | **You sign one real decision on a screen.** Only if 6.2 holds. FEC has no gap today, so it would need something to decide (question 6) |
+| **7. The real project** | An outside provider, the check command (`check_sign_in.py`, which also compares the saved keys' fingerprints with the keys the service publishes, and, after a new sign-in, `auth_time` with `iat`), the allowance in 2.2 (0 by default, 330 seconds for Entra) with its own check that `auth_time` isn't in the future, the same allowance in `verify`, your signer ID, CLAUDE.md, the finished threat model | **Built.** The owner's service is an outside one, set up with a guide; nothing in the code names it. `ledger_database` was left out: the real ledger stays the file. **You sign one real decision on a screen.** Only if 6.2 holds. FEC has no gap today, so it would need something to decide (question 6) |
 
 **Safety checks and tests** (checks are exact today; the rest is my estimate, and reports will give the runner's number):
 

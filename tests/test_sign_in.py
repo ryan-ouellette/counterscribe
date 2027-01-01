@@ -872,31 +872,20 @@ class NeverCommitted(unittest.TestCase):
 
 
 class RealProject(unittest.TestCase):
-    """The real project refuses real sign-in until it is built for it."""
+    """What the start makes of the real project's settings. The rest is in test_real_sign_in.py."""
 
-    def why(self, text: str | None) -> str:
+    def people(self, text: str) -> bool:
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         (folder / "governance").mkdir()
-        if text is not None:
-            (folder / "governance/organization.yml").write_text(text, encoding="utf-8")
-        return service.why_not_real(Project(folder))
+        (folder / "governance/organization.yml").write_text(text, encoding="utf-8")
+        return service.people_sign_in_here(Project(folder))
 
-    def test_it_refuses_to_start_with_sso(self):
+    def test_only_the_word_none_means_that_nobody_signs_in(self):
         text = (ROOT / "governance/organization.yml").read_text(encoding="utf-8")
-        self.assertEqual(self.why(text), "")
-        on = re.sub(r"web_identity: none", "web_identity: sso", text).replace("issuer: null", "issuer: https://login.contoso.example") \
-            .replace("roles: {}  ", "roles: {a: Business Owner}  ")
-        self.assertIn("not built yet", self.why(on))
-        self.assertTrue(self.why(text.replace("web_identity: none", "web_identity: SSO")))       # and with anything it can't be sure about
-        self.assertTrue(self.why(text.replace("  web_identity: none", "  # web_identity: none")))
-
-    def test_main_stops_before_it_serves(self):
-        out = io.StringIO()
-        with mock.patch.object(service, "why_not_real", return_value="made-up reason"), mock.patch.object(service, "serve") as serve, \
-                mock.patch.object(service.build_web, "built_pages", return_value=PAGES), contextlib.redirect_stdout(out):
-            self.assertEqual(service.main([]), 1)
-        serve.assert_not_called()
-        self.assertIn("made-up reason", out.getvalue())
+        self.assertFalse(self.people(text))
+        for other in ("  web_identity: sso", "  web_identity: SSO", "  # web_identity: none"):          # and anything it can't be sure about counts as yes
+            with self.subTest(other):
+                self.assertTrue(self.people(text.replace("  web_identity: none", other)))
 
     def test_people_goes_with_practice(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):

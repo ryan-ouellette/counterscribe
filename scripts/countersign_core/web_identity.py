@@ -10,6 +10,8 @@
     find(project, ...)         the signer ID a person was given, or None
     signer_for(project, ...)   the same, and a new random one for somebody who isn't known yet
     link(project, ...)         give a person a signer ID that exists already. Never worked out from a name or an address
+    link_instead(project, ...) the same for somebody who was given a new, random one before that was done. Only for one that never signed (sign_in_link.py asks)
+    others(project, ...)       how many other people at that service have this signer ID
 
 A person is known by the sign-in service (issuer) and the ID it gave them (subject). The list is governance/private/people.jsonl, which git ignores:
 issuer, subject, signer ID and date, a line each, and never a name. The name lives in memory only, for "Signing as" on the person's own screen.
@@ -20,6 +22,8 @@ from __future__ import annotations
 import contextlib
 import datetime as dt
 import json
+import os
+import re
 import secrets
 import threading
 from contextvars import ContextVar
@@ -32,6 +36,7 @@ from .project import Project
 
 PEOPLE = "governance/private/people.jsonl"
 FIELDS = {"issuer", "subject", "signer", "added"}
+RANDOM = re.compile(r"p-[0-9a-f]{8}")                    # what somebody who isn't linked gets
 
 
 @dataclass(frozen=True)
@@ -140,6 +145,29 @@ def signer_for(project: Project, issuer: str, subject: str) -> str:
             signer = f"p-{secrets.token_hex(4)}"
         _add(project, issuer, subject, signer)
         return signer
+
+
+def others(project: Project, issuer: str, subject: str, signer: str) -> int:
+    return sum(1 for (where, who), given in _known(project).items() if where == issuer and who != subject and given == signer)
+
+
+def link_instead(project: Project, issuer: str, subject: str, old: str, signer: str) -> None:
+    """One line of the list rewritten, and every other line as it was. The new file takes the old one's place in one step."""
+    with _adding:
+        if _known(project).get((issuer, subject)) != old or not RANDOM.fullmatch(old):
+            raise PeopleError("the list of people changed, or that signer ID wasn't a random one")
+        path, out = _path(project), []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            entry = json.loads(line)
+            if (entry["issuer"], entry["subject"]) == (issuer, subject):
+                line = json.dumps({**entry, "signer": signer, "added": dt.date.today().isoformat()})
+            out.append(line + "\n")
+        new = path.with_name(path.name + ".new")
+        with new.open("wb") as f:
+            f.write("".join(out).encode("utf-8"))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(new, path)
 
 
 def link(project: Project, issuer: str, subject: str, signer: str) -> None:

@@ -26,7 +26,7 @@ project refuses them, and so does a copy that is left behind.
 ## Decide on a screen
 
 The [web app](web_app.md) has a form for each decision, then shows what would change, and signs after a tick and the table's typed name. It withdraws the same way, and
-**Sign again** opens the form with the old answers. It works in a practice copy only, with made-up data. On this project it shows the same tables and reasons, and you sign by command. Both use the same checks, so a screen can't sign what
+**Sign again** opens the form with the old answers. It works in a practice copy, with made-up data. On this project it shows the same tables and reasons, and you sign by command, until [real sign-in](web_app.md#real-sign-in) is set up. Both use the same checks, so a screen can't sign what
 the command refuses.
 
 ## What a decision changes

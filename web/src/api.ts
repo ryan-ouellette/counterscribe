@@ -8,6 +8,7 @@ export interface Session {
   banner: string
   reads_only: string
   signer: { name: string; role: string; problem: string }
+  lacking?: string[]           // only on the real project, while signing in to it isn't set up yet: what is missing. There is nothing else then
   sign_in?: { state: 'in' | 'out' | 'ended'; name: string; roles: string[]; off: string; trail?: true }    // only where people sign in. trail: only for an Admin. off: why nothing can be signed, or ''
 }
 
@@ -140,6 +141,7 @@ export interface Confirm {
   notes: string[]
   signer: { name: string; role: string }
   proves: boolean              // whether they sign in again for it
+  real: string                 // on the real project: that it goes into the real ledger. Empty in a practice copy
   changes: { table: string; now: Said; after: Said }[]
 }
 export interface Said { status: string; mark: string }

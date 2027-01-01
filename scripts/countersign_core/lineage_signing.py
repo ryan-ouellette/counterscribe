@@ -39,7 +39,7 @@ import datetime as dt
 import re
 from dataclasses import dataclass, field, replace
 
-from . import access, ledger, lineage_decision as ld, lineage_rules, lineage_seen, model_levels, pbi_links, practice, proofs, rules, scan_store, snapshots, web_identity
+from . import access, ledger, lineage_decision as ld, lineage_rules, lineage_seen, model_levels, pbi_links, practice, proofs, real_sign_in, rules, scan_store, snapshots, web_identity
 from .identity import IdentityError, Signer, acting, identity_source, roles_to_sign_in
 from .items import Item
 from .ledger_store import ledger_store
@@ -459,9 +459,24 @@ def days_to_accept(state: State) -> tuple[dt.date, dt.date]:
     return state.today + dt.timedelta(days=1), state.today + dt.timedelta(days=state.settings["exception_max_days"])
 
 
+PRACTICE, REAL = "practice", "real"
+
+
+def signs_where(project: Project) -> str:
+    """Which kind of project a screen could sign in now: PRACTICE, REAL, or nothing. A screen can't tell a person from a program. So on a real project
+    it only reads, unless this is a request of the web app that people sign in to, and everything that can be checked about the service holds."""
+    if practice.made_here(project):
+        return PRACTICE if web_identity.asked() or not practice.has_people(project) else ""
+    return REAL if web_identity.asked() and not real_sign_in.why_not(project) else ""
+
+
 def signs_on_a_screen(project: Project) -> bool:
-    """A screen can't tell a person from a program, so on a real project it only reads, until people sign in there too."""
-    return practice.made_here(project) and (web_identity.asked() or not practice.has_people(project))
+    return bool(signs_where(project))
+
+
+def why_not_this_proof(project: Project, proof: proofs.Proof) -> str:
+    """Asked when something is signed, and never about an entry that is there already."""
+    return real_sign_in.why_not_this(project, proof) or ("" if practice.made_here(project) else real_sign_in.why_not(project))
 
 
 def _links_signed(project: Project, but: str) -> dict[str, list[str]]:

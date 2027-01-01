@@ -370,16 +370,19 @@ def came_back(state: str, claims: list[str], kept: dict[str, Any], confirm: dict
     return plain({"state": state, "claims": claims, "confirm": confirm, "kept": {k: Exact(v) if isinstance(v, str) else v for k, v in kept.items()}})
 
 
-def confirm(found: Checked, name: str, token: str, minutes: int, names: str = "table", proves: bool = False) -> dict[str, Any]:
+REAL_LEDGER = "This goes into the real ledger, for good. It can be withdrawn later, but never taken out."
+
+
+def confirm(found: Checked, name: str, token: str, minutes: int, names: str = "table", proves: bool = False, real: bool = False) -> dict[str, Any]:
     """name: the name as the page shows it, which the person types. names: what it is the name of. token: empty when it can't be done.
-    proves: whether they sign in again for it."""
+    proves: whether they sign in again for it. real: whether it goes into the real ledger, and not a practice copy's."""
     if found.problems:
         return plain({"problems": [{"field": about, "words": words} for about, words in found.problems], "confirm": None})
     ready, (_, who_name, role) = found.ready, found.signer
     typed = sorted({w for w in (found.wish.words, ready.said if found.withdraws else "") if w}, key=len, reverse=True)
     signs = [_around(line, typed) for line in ready.signs]
     return plain({"problems": [], "confirm": {
-        "token": token, "name": name, "names": names, "minutes": minutes, "kind": WORDS[found.kind], "signs": signs, "notes": ready.notes, "proves": proves,
+        "token": token, "name": name, "names": names, "minutes": minutes, "kind": WORDS[found.kind], "signs": signs, "notes": ready.notes, "proves": proves, "real": REAL_LEDGER if real else "",
         "signer": {"name": who_name, "role": role},
         "changes": [{"table": c.table, **{when: dict(zip(("status", "mark"), said)) for when, said in (("now", c.now), ("after", c.after))}}
                     for c in found.changes]}})

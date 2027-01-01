@@ -363,7 +363,7 @@ class WithdrawScreens(Signer):
             page = self.page(url=app.url)
             self.go(page, "Decisions")
             for button in page.get_by_role("button", name=re.compile("^(Withdraw|Sign again) ")).all():
-                expect(button).to_have_accessible_description(re.compile("practice copy only"))
+                expect(button).to_have_accessible_description(re.compile("People don.t sign in to it yet"))
                 button.click(force=True)
             expect(page.get_by_role("textbox")).to_have_count(0)
         self.assertEqual([u for u in self.asked if "reviews" in u or "again?" in u or u.endswith(WITHDRAW)], [])

@@ -2,6 +2,7 @@
 
     said(entry)                what is being signed: the fields of the ledger entry that a proof covers (SAID)
     nonce(said, part)          what the sign-in service is asked to put in the ID token: the hash of that, with a random part
+    names(token)               the names of all its claims, nested ones too, for a person to look through. Never a value
     personal(token)            the names of the claims that hold, or may hold, a name, an address or the like. Never a value
     Proof                      the ID token, the service's public key and the random part. fields(): what the ledger entry records of it
     problems(project, entry, proof)
@@ -10,9 +11,14 @@
     why_not(project, entry)    the same check from what was kept: MISSING, or why it doesn't match, or nothing
     verify(project)            the same for every entry, how many saved proofs no entry uses, and which services and keys the proofs are from
     last(project, signer)      when this signer last proved who they are
+    made_too_early(...)        whether a token says that the person signed in after it was made, past what is allowed. The one place that compares the two
 
-A proof is one file in the git-ignored governance/private/proofs/, named by the hash of all its bytes: the token, the key, the random part and the subject
-claim. The ledger entry holds that hash, so none of them can be changed later without a trace. signing.py saves it first, then the signed
+The allowance: some sign-in services date their tokens a few minutes early (sign_in.fresh.early_token_seconds). The number that was used is saved in the proof, so
+the check later doesn't depend on what the setting says by then, or on which service is used. It is never more than MOST_EARLY, whatever a file says, and a proof
+that was saved without one had none.
+
+A proof is one file in the git-ignored governance/private/proofs/, named by the hash of all its bytes: the token, the key, the random part, the subject
+claim and the allowance. The ledger entry holds that hash, so none of them can be changed later without a trace. signing.py saves it first, then the signed
 definition, then the ledger entry, each on disk before the next. So a stop at any point leaves at most a proof that nothing uses, which is
 harmless and is never deleted, and never a signature without its proof.
 
@@ -42,7 +48,9 @@ FOLDER = FOLDERS[PROOFS]                             # where the files are, when
 ALGORITHMS = {"RS256": "RSA", "PS256": "RSA", "ES256": "EC"}         # each with the kind of key it needs. Never "none", and never a shared secret
 PUBLIC = {"RSA": ("kty", "n", "e"), "EC": ("kty", "crv", "x", "y")}   # all that is kept of a key: a certificate could hold a name
 SAID = ("action", "item", "fingerprint", "reason", "signer", "signer_role", "expires_on")
-KEPT = {"token", "key", "part", "subject_claim"}
+KEPT_BEFORE = {"token", "key", "part", "subject_claim"}          # proofs saved before there was an allowance: it counts as 0
+KEPT = KEPT_BEFORE | {"early"}
+MOST_EARLY = 600                                     # seconds. The most that sign_in.fresh.early_token_seconds may be, and the most that is ever accepted later
 
 # Claims for a person's name, address, phone, picture and the like, without their punctuation. A claim can also be an address of its own: the last part counts
 PERSONAL = frozenset("""name givenname familyname middlename nickname displayname commonname fullname firstname lastname surname preferredusername username
@@ -66,6 +74,11 @@ def said(entry: dict) -> dict[str, str]:
 
 def nonce(what: dict[str, str], part: str) -> str:
     return sha256_text(canonical({"part": part, "said": {k: what[k] for k in SAID}})).removeprefix("sha256:")
+
+
+def made_too_early(signed_in: int, made: int, allowed: int) -> bool:
+    """signed_in: auth_time. made: iat. Both by the service's own clock, so no difference between clocks is allowed here."""
+    return signed_in - made > allowed
 
 
 # ---------------------------------------------------------------- what a token holds
@@ -96,17 +109,35 @@ def _names_a_person(name: str) -> bool:
     return any(re.sub(r"[\W_]", "", n).casefold() in PERSONAL for n in (name, re.split(r"[/:.#]", name)[-1]))
 
 
-def personal(token: str) -> list[str]:
-    """Raises ProofError when it can't be read: then nobody knows what it holds."""
+def _all(token: str) -> list[tuple[str, str, object]]:
     try:
-        found = [*_inside(_part(token, 0)), *_inside(_part(token, 1))]
+        return [*_inside(_part(token, 0)), *_inside(_part(token, 1))]
     except (ValueError, IndexError, RecursionError, binascii.Error):
         raise ProofError("the proof can't be read, so nobody knows what it holds") from None
-    out = []
-    for path, name, value in found:
-        if _names_a_person(name) or ADDRESS.search(name) or isinstance(value, str) and ADDRESS.search(value):
-            out.append(path if SHOWN.fullmatch(path) else "a claim whose name can't be shown")
-    return list(dict.fromkeys(out))
+
+
+def _shown(path: str) -> str:
+    return path if SHOWN.fullmatch(path) else "a claim whose name can't be shown"
+
+
+def names(token: str) -> list[str]:
+    """Of the claims, not of the token's own header. Raises ProofError."""
+    _all(token)
+    return sorted({_shown(path) for path, _, _ in _inside(_part(token, 1))})
+
+
+def personal(token: str) -> list[str]:
+    """Raises ProofError when it can't be read: then nobody knows what it holds."""
+    return list(dict.fromkeys(_shown(path) for path, name, value in _all(token)
+                              if _names_a_person(name) or ADDRESS.search(name) or isinstance(value, str) and ADDRESS.search(value)))
+
+
+def _public(key: dict) -> dict:
+    return {k: key[k] for k in PUBLIC[key["kty"]]}
+
+
+def key_print(key: dict) -> str:
+    return _hash(_bytes(_public(key)))
 
 
 @dataclass(frozen=True)
@@ -115,6 +146,7 @@ class Proof:
     key: dict = field(repr=False)                        # the service's public key, as it publishes it
     part: str = field(repr=False)                        # the random part of the nonce
     subject_claim: str = "sub"
+    early: int | None = None                             # the allowance it was accepted with, in seconds. None: saved before there was one, so 0
 
     @property
     def hash(self) -> str:
@@ -124,10 +156,10 @@ class Proof:
     @property
     def key_print(self) -> str:
         """The key's fingerprint, made the standard way (RFC 7638), so it can be compared with what the service publishes."""
-        return _hash(_bytes(self._public()))
+        return key_print(self.key)
 
     def _public(self) -> dict:
-        return {k: self.key[k] for k in PUBLIC[self.key["kty"]]}
+        return _public(self.key)
 
     def claims(self) -> dict:
         """What the token says, once its signature holds. Raises ValueError. Its times aren't compared with today: a proof is kept for years."""
@@ -146,7 +178,8 @@ class Proof:
         return {"proved_at": moment(json.loads(_text(self.token)).get("auth_time")), "proof": self.hash}
 
     def stored(self) -> bytes:
-        return _bytes({"token": self.token, "key": self._public(), "part": self.part, "subject_claim": self.subject_claim})
+        return _bytes({"token": self.token, "key": self._public(), "part": self.part, "subject_claim": self.subject_claim,
+                       **({} if self.early is None else {"early": self.early})})
 
 
 def _bytes(value: dict) -> bytes:
@@ -185,7 +218,10 @@ def problems(project: Project, entry: dict, proof: Proof) -> list[str]:
             return ["it was made for something else"]
         if not claims.get("auth_time") or moment(claims["auth_time"]) != entry.get("proved_at"):
             return ["it says another time"]
-        if not isinstance(claims.get("iat"), int) or claims["auth_time"] > claims["iat"]:
+        allowed = proof.early or 0
+        if not _seconds(allowed) or not 0 <= allowed <= MOST_EARLY:
+            return [f"it was saved with an allowance that isn't from 0 to {MOST_EARLY} seconds"]
+        if not _seconds(claims.get("iat")) or made_too_early(claims["auth_time"], claims["iat"], allowed):
             return ["it says that the person signed in after it was made"]
         if personal(proof.token):
             return ["it holds a name or an address"]
@@ -210,11 +246,16 @@ def save(project: Project, proof: Proof) -> None:
         raise ProofError("the proof couldn't be kept") from None
 
 
+def _seconds(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def _read(data: bytes) -> Proof:
     said = json.loads(data)
-    if not isinstance(said, dict) or set(said) != KEPT or not isinstance(said["key"], dict) or not all(isinstance(said[k], str) for k in KEPT - {"key"}):
+    if not isinstance(said, dict) or set(said) not in (KEPT, KEPT_BEFORE) or not isinstance(said["key"], dict) \
+            or not all(isinstance(said[k], str) for k in KEPT_BEFORE - {"key"}) or "early" in said and not _seconds(said["early"]):
         raise ValueError("not a proof")
-    return Proof(said["token"], said["key"], said["part"], said["subject_claim"])
+    return Proof(said["token"], said["key"], said["part"], said["subject_claim"], said.get("early"))
 
 
 def why_not(project: Project, entry: dict) -> str:

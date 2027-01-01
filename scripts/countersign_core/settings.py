@@ -102,6 +102,8 @@ SIGN_IN_LOCAL = ("localhost", "127.0.0.1")           # the only hosts plain http
 VIEWER, ADMIN = "Viewer", "Admin"                    # roles that let somebody into the web app and never sign. The ones that sign are ledger.ROLES
 SUBJECT_CLAIMS = ("sub", "oid")                      # oid: Entra, the same person across apps
 _CLAIM = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
+_CLAIM_ADDRESS = re.compile(r"https?://[A-Za-z0-9.-]+(?::\d{1,5})?(?:/[A-Za-z0-9._~-]+)*/[A-Za-z0-9._~-]{1,64}")      # some services only take a name shaped like an address for a claim of your own
+MOST_EARLY = 600                                     # proofs.py has the same number, and a safety check compares them
 _RELEASE = re.compile(r"\d{1,3}\.\d{1,3}\.\d{1,3}")
 _FIELD_KEY = re.compile(r"[a-z][a-z0-9_]{0,63}")
 _CATALOG_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,49}")
@@ -1588,7 +1590,8 @@ def _issuer(key: str, value: Any, _: Project | None) -> list[str]:
 
 
 def _claim(key: str, value: Any, _: Project | None) -> list[str]:
-    return [] if isinstance(value, str) and _CLAIM.fullmatch(value) else [f"{key}: must be the name of one claim: letters, digits and _"]
+    ok = isinstance(value, str) and (_CLAIM.fullmatch(value) or len(value) <= 200 and _CLAIM_ADDRESS.fullmatch(value))
+    return [] if ok else [f"{key}: must be the name of one claim: letters, digits and _, or a name shaped like a web address, with no ? # or @ in it"]
 
 
 def _service_name(key: str, value: Any, _: Project | None) -> list[str]:
@@ -1620,6 +1623,8 @@ def _sign_in_problems(data: Any) -> list[str]:
     """Across blocks: signing in needs a service, an app name there and at least one role, and each role must be one that may sign at all."""
     try:
         if data["adapters"]["web_identity"] != "sso":
+            if data["signing"]["require_sign_in"] is True:
+                return ["signing.require_sign_in: is true, but adapters.web_identity is none, so nobody could sign at all"]
             return []
         block, allowed = data["sign_in"], data["signing"]["allowed_roles"]
         problems = [] if block["issuer"] else ["sign_in.issuer: adapters.web_identity is sso, so it needs the sign-in service's address"]
@@ -1645,7 +1650,7 @@ SHAPE: dict = {
     "adapters": {
         "identity": Leaf(_adapter("identity"), "built; who signs with a command; read from step 4"),
         "web_identity": Leaf(_adapter("web_identity"), "built: none (the web app only reads), sso (people sign in, and again for "
-                                                       "each signature; a practice copy only)"),
+                                                       "each signature, through a service that doesn't run on this computer)"),
         "ledger_store": Leaf(_adapter("ledger_store"), "built; read from step 5"),
         "ai_providers": Leaf(_ai_providers, "built; enforced by the AI gateway (not agents over MCP)"),
         "semantic_model_platform": Leaf(_adapter("semantic_model_platform"), "only dbt is built"),
@@ -1665,6 +1670,7 @@ SHAPE: dict = {
             "roles": Leaf(_bulk_roles, "built; who may sign in bulk"),
             "max_items": Leaf(_whole_number(2, 1000), "built; the largest batch"),
         },
+        "require_sign_in": Leaf(_flag, "built; true: only somebody who signed in to the web app signs, and sign.py refuses"),
     },
     "sign_in": {
         "issuer": Leaf(_issuer, "built; the sign-in service (OpenID Connect). Everything else about it is read from what it publishes"),
@@ -1676,6 +1682,7 @@ SHAPE: dict = {
             "ask": Leaf(_one_of(("max_age", "prompt_login", "both")), "built; how a new sign-in is asked for at each signature. Entra needs prompt_login"),
             "context": Leaf(_context_name, "built; the service's name for a stronger sign-in, such as c1. Empty: none is asked for"),
             "clock_difference_seconds": Leaf(_whole_number(0, 120), "built; how far the service's clock and this one may differ"),
+            "early_token_seconds": Leaf(_whole_number(0, MOST_EARLY), "built; how many seconds before the sign-in the service may date its token. Entra needs 330"),
         },
         "session": {
             "hours": Leaf(_whole_number(1, 24), "built; the longest a person stays signed in"),

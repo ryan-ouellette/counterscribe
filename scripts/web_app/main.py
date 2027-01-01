@@ -1,16 +1,19 @@
 """The web app's service (R-099, R-046; docs/plans/web_app.md): turns a request into one call to the core, and the answer into JSON.
 
-    python scripts/web_app/main.py                                 serve this project. It is only read
+    python scripts/web_app/main.py                                 serve this project, on port 8511. It is only read, until people sign in to it
     python scripts/web_app/main.py --practice [--with-examples] [--people] [--restore BACKUP]    make a practice copy, serve it, and delete it at the end
 
-run_web.ps1 builds the pages first and then starts this. It listens on 127.0.0.1:8510 only (guard.py), logs no request, keeps no page in the
+run_web.ps1 builds the pages first and then starts this. It listens on 127.0.0.1 only, port 8510 for a practice copy and 8511 for this project (guard.py), logs no request, keeps no page in the
 browser's cache and loads nothing from the internet. It never starts on pages that don't match their source (scripts/build_web.py).
 
 With --people as well, made-up people sign in to the practice copy through Keycloak, and its ledger is in PostgreSQL. This starts both in Docker and removes
 both at the end (countersign_core/practice_people.py and practice_database.py). Each signature then needs a new sign-in for that very decision (POST /api/lineage/prove, which writes nothing).
 
-Two calls write: POST /api/lineage/sign, which signs one decision, and POST /api/lineage/withdraw, which takes one back, and only in a practice copy
-that this same process made. guard.py refuses them anywhere else before anything here sees them, and session.py asks again.
+With adapters.web_identity: sso, people sign in to this project itself, through the service that the settings name. It may not run on this computer, and each signature
+needs a new sign-in there. While something is missing in the settings, one page says what, and nothing else is served.
+
+Two calls write: POST /api/lineage/sign, which signs one decision, and POST /api/lineage/withdraw, which takes one back: in a practice copy that this same
+process made, or on the real project as above. guard.py refuses them anywhere else before anything here sees them, and session.py and the core ask again.
 
 This folder is the only place that imports FastAPI, and it imports nothing from the AI side. scripts/check_ai_safety.py checks both.
 Exit code 1 when there are no matching pages, the practice copy can't be made, or the address is taken.
@@ -46,10 +49,11 @@ from countersign_core.project import DEFAULT_ROOT, Project  # noqa: E402
 from countersign_core.settings import MissingSettings, SettingsError, UnreadableSettings, load_setting, load_settings  # noqa: E402
 from countersign_core import practice_database  # noqa: E402
 from countersign_core.practice_people import NotStarted, PracticePeople  # noqa: E402
-from guard import BACK, HOST, PORT, PROVE, SIGN, SIGN_IN, SIGN_OUT, WITHDRAW, Guard  # noqa: E402
-from oidc_client import Client, NotReachable, Provider, port_taken  # noqa: E402
+from guard import BACK, HOST, PORT, PROVE, REAL_PORT, SIGN, SIGN_IN, SIGN_OUT, WITHDRAW, Guard  # noqa: E402
+from oidc_client import Client, NotReachable, port_taken  # noqa: E402
 from session import CantRead, Form, OnlyRead, Reading, Session  # noqa: E402
-from sign_in import SESSION, TRIP, TRIP_MINUTES, UNREACHABLE, SignIn, cookie  # noqa: E402
+from set_up import lacks, provider, secret_of  # noqa: E402
+from sign_in import TRIP_MINUTES, UNREACHABLE, SignIn, cookie  # noqa: E402
 
 KINDS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
 
@@ -71,6 +75,7 @@ RETURN_CODE = "location.replace('/' + document.documentElement.dataset.to)\n"   
 def make_app(session: Session, pages: dict[str, bytes], port: int = PORT) -> Guard:
     """pages: the built files, read once at the start, so an address can only ever name one of them."""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)       # its help pages load from the internet
+    names = session.cookies                              # a practice copy's, or the real project's
 
     def problem(status: int, words: str, then: BackgroundTask | None = None) -> JSONResponse:
         return JSONResponse({"problem": words}, status, background=then)
@@ -111,7 +116,7 @@ def make_app(session: Session, pages: dict[str, bytes], port: int = PORT) -> Gua
 
     @app.get("/api/session")
     def about(request: Request):
-        return session.about(cookie(request.scope["headers"], SESSION))
+        return session.about(cookie(request.scope["headers"], names.session))
 
     # ---- signing in and out, where people do (docs/plans/platform.md, section 2.7). Anywhere else these addresses don't exist
 
@@ -126,23 +131,23 @@ def make_app(session: Session, pages: dict[str, bytes], port: int = PORT) -> Gua
 
     @app.post(SIGN_IN)
     def go(request: Request, back: str = Body("", max_length=200, embed=True)):
-        address, trip = people().start(back, cookie(request.scope["headers"], SESSION))
+        address, trip = people().start(back, cookie(request.scope["headers"], names.session))
         return with_trip(JSONResponse({"to": address}), trip)
 
     def with_trip(answer: Response, trip: str) -> Response:
-        answer.set_cookie(TRIP, trip, max_age=TRIP_MINUTES * 60, path=BACK, httponly=True, samesite="lax")
+        answer.set_cookie(names.trip, trip, max_age=TRIP_MINUTES * 60, path=BACK, httponly=True, samesite="lax")
         return answer
 
     @app.get(BACK)
     def come_back(request: Request):
         """Not a redirect: that would still count as coming from the other site. This page is our own, and its one script opens the next."""
-        trip = cookie(request.scope["headers"], TRIP)
+        trip = cookie(request.scope["headers"], names.trip)
         found = people().come_back(request.query_params.multi_items(), trip)
         answer = Response(RETURN_PAGE.replace("PLACE", html.escape(found.to, quote=True)), media_type=KINDS[".html"])
         if not people().still_away(trip):
-            answer.delete_cookie(TRIP, path=BACK, httponly=True, samesite="lax")
+            answer.delete_cookie(names.trip, path=BACK, httponly=True, samesite="lax")
         if found.sid:
-            answer.set_cookie(SESSION, found.sid, path="/", httponly=True, samesite="strict")
+            answer.set_cookie(names.session, found.sid, path="/", httponly=True, samesite="strict")
         return answer
 
     @app.get(RETURN_SCRIPT)
@@ -152,8 +157,8 @@ def make_app(session: Session, pages: dict[str, bytes], port: int = PORT) -> Gua
 
     @app.post(SIGN_OUT)
     def leave(request: Request):
-        answer = JSONResponse({"to": people().end(cookie(request.scope["headers"], SESSION))})
-        answer.delete_cookie(SESSION, path="/", httponly=True, samesite="strict")
+        answer = JSONResponse({"to": people().end(cookie(request.scope["headers"], names.session))})
+        answer.delete_cookie(names.session, path="/", httponly=True, samesite="strict")
         return answer
 
     @app.get("/api/trail")
@@ -246,31 +251,34 @@ def make_app(session: Session, pages: dict[str, bytes], port: int = PORT) -> Gua
 
     session.open = frozenset({"/", *(f"/{name}" for name in pages), BACK, RETURN_SCRIPT, SIGN_OUT})
     session.signed_out = frozenset({"/api/session", SIGN_IN})
-    return Guard(app, port, session.signs_here, session.during if session.sign_in else None)
+    return Guard(app, port, session.signs_here, session.during if session.sign_in or session.lacking else None)
 
 
 class CantServe(RuntimeError):
     """The address couldn't be opened."""
 
 
-def why_not_real(project: Project) -> str:
-    """Why this project itself isn't served, or nothing. A file that is missing or isn't YAML is shown on the screen, as before."""
+def people_sign_in_here(project: Project) -> bool:
+    """Whether adapters.web_identity says so. Anything there but none counts as yes, and then what is wrong is shown: a mistake never means "only read".
+    A file that is missing or isn't YAML is shown on the screens themselves."""
     try:
-        if load_setting(project, "adapters.web_identity") != "none":
-            return ("adapters.web_identity is sso, and signing in on a real project is not built yet. Set it to none in governance/organization.yml: "
-                    "the web app then only reads")
+        return load_setting(project, "adapters.web_identity") != "none"
     except (MissingSettings, UnreadableSettings):
-        pass
-    except SettingsError as e:
-        return str(e)
-    return ""
+        return False
+    except SettingsError:
+        return True
 
 
-def signing_in(project: Project, secret: str) -> SignIn:
-    found = load_settings(project).get("sign_in")
-    provider = Provider(found["issuer"], found["client_id"], secret, found["subject_claim"], found["roles_claim"], found["fresh"]["clock_difference_seconds"],
-                        found["fresh"]["ask"], found["fresh"]["context"])
-    return SignIn(project, Client(provider), found, f"http://{HOST}:{PORT}", lambda said: print(said, flush=True))
+def started_filling_in(project: Project) -> bool:
+    try:
+        return bool(load_setting(project, "sign_in.issuer"))
+    except SettingsError:
+        return False
+
+
+def signing_in(project: Project, secret: str, practice_copy: bool) -> SignIn:
+    home = f"http://{HOST}:{PORT if practice_copy else REAL_PORT}"
+    return SignIn(project, Client(provider(project, secret, not practice_copy)), load_settings(project).get("sign_in"), home, lambda said: print(said, flush=True))
 
 
 def who_sees_what(project: Project) -> list[str]:
@@ -281,13 +289,36 @@ def who_sees_what(project: Project) -> list[str]:
         raise CantServe(f"the settings that say who sees what can't be used. {e}") from None
 
 
-def serve(project: Project, pages: dict[str, bytes], banner: str = "", sign_in: SignIn | None = None) -> None:
-    print(f"Open http://{HOST}:{PORT} in a browser. Ctrl+C here stops {PRODUCT}.", flush=True)
+def serve(project: Project, pages: dict[str, bytes], banner: str = "", sign_in: SignIn | None = None, lacking: list[str] | None = None) -> None:
+    """banner: only for a practice copy, which has a port of its own."""
+    port = PORT if banner else REAL_PORT
+    print(f"Open http://{HOST}:{port} in a browser. Ctrl+C here stops {PRODUCT}.", flush=True)
     try:
-        uvicorn.run(make_app(Session(project, banner, sign_in), pages, PORT), host=HOST, port=PORT, access_log=False, log_level="warning", proxy_headers=False,
+        uvicorn.run(make_app(Session(project, banner, sign_in, lacking or []), pages, port), host=HOST, port=port, access_log=False, log_level="warning", proxy_headers=False,
                     server_header=False, ws="none")
     except SystemExit:
-        raise CantServe(f"{HOST}:{PORT} couldn't be opened. Is {PRODUCT} already running in another window?") from None
+        raise CantServe(f"{HOST}:{port} couldn't be opened. Is {PRODUCT} already running in another window?") from None
+
+
+def serve_this(project: Project, pages: dict[str, bytes]) -> None:
+    """This project itself: only read, or with people who sign in, or, while something is missing for that, one page that says what."""
+    if not people_sign_in_here(project):
+        print("Serving this project. It is only read here.")
+        if started_filling_in(project):
+            print("sign_in is filled in, but adapters.web_identity is none, so nobody signs in. scripts/check_sign_in.py says whether the service can be used.")
+        return serve(project, pages)
+    if lacking := lacks(project):
+        print("\n".join(["Signing in to this project isn't set up yet, so nothing of it is shown and nothing can be signed. Missing:", *(f"  - {line}" for line in lacking)]))
+        return serve(project, pages, lacking=lacking)
+    for line in who_sees_what(project):
+        print(line, flush=True)
+    sign_in = signing_in(project, secret_of(project), False)
+    print("Serving this project. People sign in to it. What they sign goes into the real ledger, for good.")
+    if not sign_in.client.reachable():
+        print("The sign-in service doesn't answer now, so nobody can sign in yet. The app can stay open: it asks again each time.")
+    with contextlib.closing(sign_in.trail):
+        sign_in.trail.started()
+        serve(project, pages, sign_in=sign_in)
 
 
 def checked(project: Project) -> list[str]:
@@ -381,11 +412,7 @@ def main(argv: list[str] | None = None) -> int:
     copy = None
     try:
         if not args.practice:
-            if why := why_not_real(Project(DEFAULT_ROOT)):
-                print(f"{PRODUCT} didn't start: {why}")
-                return 1
-            print("Serving this project. It is only read here.")
-            serve(Project(DEFAULT_ROOT), pages)
+            serve_this(Project(DEFAULT_ROOT), pages)
             return 0
         people = PracticePeople(f"http://{HOST}:{PORT}", port_taken) if args.people else None
         if people is None:
@@ -406,7 +433,7 @@ def main(argv: list[str] | None = None) -> int:
                 practice.people_sign_in(copy, people.issuer, people.client_id, people.roles, people.links)
                 for line in who_sees_what(copy.project):
                     print(line, flush=True)
-                sign_in = signing_in(copy.project, people.secret)
+                sign_in = signing_in(copy.project, people.secret, True)
                 print("Starting Keycloak. This takes up to two minutes.", flush=True)
                 with people.running(sign_in.client.reachable):
                     print(people.said(), flush=True)

@@ -42,7 +42,7 @@ What is checked:
     web app    the local web app listens on 127.0.0.1 only and refuses other hosts and sites; only its own folder loads a web
                    framework, with nothing from the AI side; its pages load nothing from outside; its packages are pinned. Signing in: a wrong
                    token is refused, one host is reached, nobody gets in without a role, and nothing secret is written down. Signing
-                   there: each signature needs a new sign-in by the same person for that very decision, used once
+                   there: each signature needs a new sign-in by the same person for that very decision, used once; on the real project, at a service elsewhere
     reports    generated reports change only when their content does, so a second pipeline run leaves git clean
 """
 
@@ -1167,7 +1167,8 @@ def _():
         problems.append(f"adapters.identity is {configured!r}, not a built person source")
     # somebody who signed in to the web app: only inside their own request, only through session.py, and nothing can be recorded that way yet
     if org.load_settings(project).get("adapters.web_identity") != "none":
-        problems.append("adapters.web_identity isn't none: the web app has no real sign-in on this project yet")
+        problems.append("adapters.web_identity isn't none: real sign-in settings are for this computer only and are never committed. Set it to none for this run "
+                        "(docs/web_app.md, Real sign-in)")
     if type(identity.identity_source(project)) is not identity.GitSigners:
         problems.append("a command asks something other than git who is signing")
     person = web_identity.Person("https://login.contoso.example", "made-up", "Contoso Owner", ("Business Owner",), "contoso-owner")
@@ -9086,7 +9087,7 @@ def _web_signing():
         yield copy.project, session, form
 
 
-@check("web app", "only the named calls can be sent, and they are refused unless this process made the practice copy")
+@check("web app", "only the named calls can be sent, and they are refused unless something can be signed here")
 def _():
     import os
     from unittest import mock
@@ -9385,6 +9386,46 @@ def _():
         p.saved()[0].unlink()
         assert not signing.verify(p.project).ledger_ok, "an entry without its proof passes"
     return "4 ways to sign without one write nothing; with it, one entry and its proof are written, and without that file the entry no longer passes"
+
+
+@check("web app", "the real project signs only through a service elsewhere, with a proof, and no single setting opens it")
+def _():
+    from unittest import mock
+
+    from countersign_core import lineage_signing, practice, proofs, real_sign_in, settings as org, settings_edit, web_identity
+    sys.path[:0] = [str(SCRIPTS.parent), str(SCRIPTS / "web_app")]
+    from tests.real_project import people, real_project
+    import oidc_client
+    import set_up
+    assert org.MOST_EARLY == proofs.MOST_EARLY == 600, "the settings and the proofs accept different allowances"
+    named = [str(p.relative_to(SCRIPTS.parent)) for folder in ("scripts", "governance", "web/src", "tests") for p in (SCRIPTS.parent / folder).rglob("*")
+             if p.is_file() and p.suffix in (".py", ".yml", ".ts", ".tsx", ".css") and p.name != Path(__file__).name and "private" not in p.parts
+             and "auth0" in p.read_text(encoding="utf-8", errors="replace").lower()]
+    assert not named, f"names one sign-in service: {', '.join(named)}"
+    shut = [("adapters.web_identity", "none"), ("sign_in.issuer", None), ("sign_in.issuer", "http://login.contoso.example/made-up"), ("sign_in.issuer", "https://127.0.0.1/made-up"),
+            ("sign_in.issuer", "https://localhost/made-up"), ("sign_in.roles", {})]
+    with real_project() as (project, there):
+        text = project.settings.read_bytes()
+        person = web_identity.Person(there.issuer, "made-up-1", "Contoso Owner", ("Business Owner",), "contoso-owner")
+        assert not lineage_signing.signs_on_a_screen(project), "a screen of the real project signs although nobody signed in"
+        with web_identity.during(person):
+            assert lineage_signing.signs_where(project) == lineage_signing.REAL, "the project of this check can't sign, so it shows nothing"
+            for key, value in shut:
+                settings_edit.set_value(project.settings, key, value)
+                assert not lineage_signing.signs_on_a_screen(project) and real_sign_in.why_not(project), f"{key}: {value} still signs"
+                project.settings.write_bytes(text)
+            for key, value in (("adapters.web_identity", "sso"), ("sign_in.issuer", there.issuer), ("sign_in.roles", {"cs-owners": "Business Owner"})):
+                settings_edit.set_value(project.settings, "adapters.web_identity", "none")
+                settings_edit.set_value(project.settings, "sign_in", {**org.load_setting(project, "sign_in"), "issuer": None, "roles": {}})
+                settings_edit.set_value(project.settings, key, value)
+                assert not lineage_signing.signs_on_a_screen(project), f"{key} alone opens it"
+                project.settings.write_bytes(text)
+        there.asked.clear()
+        app = people(project, "http://127.0.0.1:1")
+        with contextlib.closing(app.trail), mock.patch.object(oidc_client, "leads_here", return_value=True):
+            assert not app.client.reachable() and not there.asked, "a service on this computer is asked for the real project"
+        assert set_up.lacks(project) and not practice.made_here(project), "a missing secret isn't said"
+    return f"{len(shut)} settings each shut it, none opens it alone, a name that leads back here gets nothing, and no file names one service"
 
 
 @check("web app", "a proof can't be used twice, by another person, or be the first sign-in")

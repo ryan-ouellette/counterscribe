@@ -136,6 +136,7 @@ function Check({ on, c, said }: { on: Deciding; c: Confirm; said: string }) {
       )}
       {c.changes.every((x) => same(x.now, x.after)) && <p>No table's status changes.</p>}
       <form className="fields" noValidate onSubmit={(e) => { e.preventDefault(); if (!missing) on.confirm(c, name) }}>
+        {c.real && <p className="notice real"><b>{c.real}</b></p>}
         <p>{way.doing} as <b>{c.signer.name}</b>, {c.signer.role}.</p>
         <label className="tick"><input type="checkbox" checked={ticked} onChange={(e) => setTicked(e.target.checked)} /> {way.tick}</label>
         <div>

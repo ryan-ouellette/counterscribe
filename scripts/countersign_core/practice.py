@@ -113,7 +113,7 @@ def take_back(copy: Copy, backup: Path) -> None:
 def _sign_in_off() -> dict:
     """A practice copy never takes the project's own sign-in service."""
     return {"issuer": None, "client_id": "counterscribe", "subject_claim": "sub", "roles_claim": "roles", "roles": {},
-            "fresh": {"ask": "max_age", "context": "", "clock_difference_seconds": 30}, "session": {"hours": 8, "idle_minutes": 30}}
+            "fresh": {"ask": "max_age", "context": "", "clock_difference_seconds": 30, "early_token_seconds": 0}, "session": {"hours": 8, "idle_minutes": 30}}
 
 
 @contextlib.contextmanager
@@ -174,6 +174,8 @@ def _settings(project: Project, planned: dict) -> None:
         settings_edit.set_value(project.settings, "adapters", {**settings["adapters"], "web_identity": "none"})
     if "trail_days" not in settings["retention"]:
         settings_edit.set_value(project.settings, "retention", {**settings["retention"], "trail_days": 365})
+    if "require_sign_in" not in settings["signing"]:
+        settings_edit.set_value(project.settings, "signing", {**settings["signing"], "require_sign_in": False})
     if "access" not in settings:
         settings_edit.add_top_level(project.settings, "access", {"models": []})
     scanned = [team for e in settings["service_rules"]["owning_teams"] for team in e["groups"]]     # so a certified model there says why it is refused
@@ -181,7 +183,7 @@ def _settings(project: Project, planned: dict) -> None:
     def contoso(entries: list[dict], name: str) -> list[dict]:
         return [e for e in entries if str(e[name]).removeprefix("pbi:").startswith("contoso-")]
     for key, value in {
-        "adapters.web_identity": "none", "sign_in": _sign_in_off(), "access.models": [],
+        "adapters.web_identity": "none", "sign_in": _sign_in_off(), "access.models": [], "signing.require_sign_in": False,
         "adapters.ai_providers": [], "adapters.governance_catalog": "none", "adapters.service_scanner": "fixture",
         "adapters.model_source": "pbip_folder",
         "model_source.folders": [{"folder": f, "sensitivity": "public", "lowered_because": BECAUSE} for f in MODELS],

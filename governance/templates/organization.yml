@@ -19,8 +19,8 @@ files:                                     # the other governance files, relativ
 adapters:
   identity: git_signers                    # who signs with a command. Built (git config plus signers.yml). Later: sso
   web_identity: none                       # who uses the web app. none: whoever is at this computer, and it only reads.
-                                           # sso: people sign in (sign_in below). Built for a practice copy only: this
-                                           # project refuses to start with it
+                                           # sso: people sign in (sign_in below), and again for each signature. A service on
+                                           # this computer never counts here. Setup: docs/web_app.md, "Real sign-in"
   ledger_store: jsonl                      # built (governance/signoffs.jsonl). Later: postgres
   ai_providers: []                         # the AI models Counterscribe itself may call: none until an admin
                                            # lists one. Built: claude, gemini, ollama. Names only: keys stay
@@ -54,13 +54,15 @@ signing:
     enabled: false                         # true needs at least one role below
     roles: []                              # who may sign in bulk; when it is on, each also in allowed_roles; [] is nobody
     max_items: 50                          # the largest batch, 2 to 1000; a larger set is refused, never cut short
+  require_sign_in: false                   # true: every signature needs a sign-in in the web app, so sign.py refuses to sign or
+                                           # withdraw. Only lineage decisions have a screen, so nothing else could be signed then
 
 sign_in:                                   # signing in to the web app through your own sign-in service (OpenID Connect). Used when
                                            # adapters.web_identity is sso; docs/plans/platform.md, section 2.1
   issuer: null                             # the service's address, https. http is for a practice copy on this computer only
   client_id: counterscribe                 # this app's name at the service
   subject_claim: sub                       # which claim is the person's ID: sub, or oid (Entra: the same person across apps)
-  roles_claim: roles                       # which claim holds a person's roles or groups
+  roles_claim: roles                       # which claim holds a person's roles or groups. A name shaped like a web address is fine
   roles: {}                                # the service's role or group -> Viewer (reads), a role that signs (Business Analyst,
                                            # Business Owner, Product Owner) or Admin (never signs by itself). One that isn't
                                            # listed here gives nothing, and nobody gets into the app without a role
@@ -68,6 +70,8 @@ sign_in:                                   # signing in to the web app through y
     ask: max_age                           # how it is asked for: max_age, prompt_login (Entra) or both
     context: ""                            # the service's name for a stronger sign-in, such as c1. "" asks for none
     clock_difference_seconds: 30           # how far the service's clock and this one may differ: 0 to 120
+    early_token_seconds: 0                 # for a service that dates its tokens before the sign-in: by how many seconds at
+                                           # most, 0 to 600. 330 for Entra. scripts/check_sign_in.py measures it
   session:
     hours: 8                               # signed out after this long, whatever happens: 1 to 24
     idle_minutes: 30                       # and after this long without doing anything: 1 to 480

@@ -570,7 +570,7 @@ class Screens(Browser):
         with serving(self.copy.project) as app:
             page = self.page(url=app.url)
             self.open_table(page, "Contoso Stores", "Staff Uploads")
-            for name, why in (("Add the missing link", "personal location"), ("Explain how it's loaded", "personal location"), ("Accept as an exception", "practice copy only")):
+            for name, why in (("Add the missing link", "personal location"), ("Explain how it's loaded", "personal location"), ("Accept as an exception", "People don't sign in to it yet")):
                 expect(page.get_by_role("button", name=name)).to_have_accessible_description(re.compile(why))
             self.accessible(page)
 

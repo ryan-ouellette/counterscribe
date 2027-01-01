@@ -18,7 +18,7 @@ export function said(state: State, claims: string[], way: Way): string {
       + 'In Entra it is an optional claim under Token configuration of the app registration.'
     case 'weaker': return `That sign-in wasn't as strong as your organization asks for. ${nothing} Try again with the stronger way to sign in.`
     case 'role gone': return `The role you chose is no longer yours. ${nothing}`
-    case 'unreachable': return `The sign-in service can't be reached. ${nothing} Check that it is running, then try again.`
+    case 'unreachable': return `The sign-in service can't be reached. ${nothing} You can still read everything here and sign out. Try again when it answers.`
     case 'refused': return `The sign-in service's answer couldn't be trusted. ${nothing} The window you started the app from says why.`
     case 'replaced': return `You went to the sign-in page again from another window, and that took the place of this one. ${nothing}`
     case 'too long': return `The time for this check ran out while you were on the sign-in page. ${nothing}`

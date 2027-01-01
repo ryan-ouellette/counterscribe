@@ -17,7 +17,7 @@ Coming back from it signs nothing: it marks the proof as good for that session a
 
 Everything is in this process's memory and gone when it stops. The browser holds two random numbers and nothing else:
 
-    SESSION   which session is this browser's. SameSite=Strict, so no other site's page can use it
+    SESSION   which session is this browser's. The real project's have names of their own (REAL_), so none of them works in the other. SameSite=Strict, so no other site's page can use it
     TRIP      which trip to the sign-in page this is. SameSite=Lax, because the way back starts at another site; sent to BACK only, for 10 minutes
 
 What happens here goes in the audit trail (audit_trail.py). A session is only opened, and a proof only counts, once its line is written: when it can't be, nobody gets in and
@@ -35,6 +35,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from typing import NamedTuple
 
 from countersign_core import audit_trail, proofs, web_identity
 from countersign_core.audit_trail import NoTrail, Trail
@@ -42,7 +43,8 @@ from countersign_core.project import Project
 from countersign_core.settings import ADMIN
 from oidc_client import Client, NotReachable, Refused, SignedIn, Trip
 
-SESSION, TRIP = "counterscribe_session", "counterscribe_trip"
+SESSION, TRIP = "counterscribe_session", "counterscribe_trip"                                 # a practice copy's cookies
+REAL_SESSION, REAL_TRIP = "counterscribe_real_session", "counterscribe_real_trip"             # the real project's. A browser sends a cookie to every port of this address
 IN, OUT, ENDED = "in", "out", "ended"
 CANCELLED, UNREACHABLE, NOT_BELIEVED, AGAIN, UNRECORDED = "cancelled", "unreachable", "refused", "again", "no-trail"       # why nobody is signed in: a word in the address
 # how a proof went, next to the first three above: words for the page, which has a sentence for each (web/src/proving.ts)
@@ -53,6 +55,15 @@ PROOF_SECONDS = 60
 MOST = 200                                               # sessions, and trips: the oldest go first, so memory never fills up
 TRAIL = "#/trail"
 PLACE = re.compile(r"#/(?:(?:map|table)/[0-9a-f]{1,40}|map|decisions|trail)?")                           # the app's own screens, and nothing else
+
+
+class Cookies(NamedTuple):
+    session: str
+    trip: str
+
+
+def cookies(practice: bool) -> Cookies:
+    return Cookies(SESSION, TRIP) if practice else Cookies(REAL_SESSION, REAL_TRIP)
 
 
 @dataclass
@@ -359,7 +370,7 @@ class SignIn:
             opened.person = replace(opened.person, roles=roles, given=found.roles)       # what they may see and do here follows what the service says now
         if w.stands_for["signer_role"] not in roles:
             return ROLE_GONE, "the person doesn't have that role any more"
-        w.proof = proofs.Proof(token, key, w.part, self.client.provider.subject_claim)
+        w.proof = proofs.Proof(token, key, w.part, self.client.provider.subject_claim, self.client.provider.early)
         return PROVED, ""
 
 

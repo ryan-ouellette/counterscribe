@@ -60,7 +60,7 @@ class Service(unittest.TestCase):
         with serving(self.copy.project, pages=PAGES) as app:
             said = app.json("/api/session")
         self.assertEqual((said["practice"], said["banner"]), (False, ""))
-        self.assertIn("practice copy only", said["reads_only"])
+        self.assertIn("People don't sign in to it yet", said["reads_only"])
 
     # ---- Coverage
 
@@ -218,7 +218,7 @@ class Service(unittest.TestCase):
         self.assertIn(lineage_rules.SEE, json.dumps(page["todo"]))
 
     def test_the_real_project_gives_the_core_s_reason_first(self):
-        only_here = "Signing on this screen works in a practice copy only. Use sign.py, or wait for sign-in."
+        only_here = "People don't sign in to it yet, and signing on this screen needs that. Use sign.py."
         with serving(self.copy.project, pages=PAGES) as app:
             pages = [self.table("Contoso Stores", n, app) for n in ("Staff Uploads", "Price List", "Old Promotions")]
             decided = [d for g in app.json("/api/lineage/decisions")["groups"] for d in g["items"]]
@@ -511,7 +511,7 @@ class Build(unittest.TestCase):
                 "import main\n"
                 "main.build_web.built_pages = lambda: {'index.html': b'page'}\n"
                 "taken = socket.create_server(('127.0.0.1', 0))\n"
-                f"main.PORT = taken.getsockname()[1]\n{then}\n"
+                f"main.PORT = main.REAL_PORT = taken.getsockname()[1]\n{then}\n"
                 f"print('exit', main.main({list(options)!r}))\n")
         return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
 
@@ -577,7 +577,9 @@ class Rules(unittest.TestCase):
         self.finds(rule, main, "access_log=False", "access_log=True", "access_log")
         self.finds(rule, main, 'parser.add_argument("--practice"', 'parser.add_argument("--host")\n    parser.add_argument("--practice"', "--host")
         self.finds(rule, main, "KINDS = {", "import os\nX = os.environ\nKINDS = {", "reads the environment")
-        self.finds(rule, main, "uvicorn.run(", "print(", "0 servers")
+        self.finds(rule, main, "uvicorn.run(", "print(", "servers are started in")
+        self.finds(rule, main, "KINDS = {", "uvicorn.run(None, host=HOST, access_log=False)\nKINDS = {", "servers are started in")
+        self.finds(rule, "scripts/web_app/desk.py", "host=HOST", 'host="0.0.0.0"', "without host=HOST")
 
     def test_another_way_to_write_is_found(self):
         rule, main, session = web_rules.write_problems, "scripts/web_app/main.py", "scripts/web_app/session.py"
@@ -598,8 +600,8 @@ class Rules(unittest.TestCase):
         self.finds(rule, session, "import threading", "import threading\nimport urllib.request", "only oidc_client.py may reach")
         self.finds(rule, session, "    def reading(self", "    def other(self):\n        web_identity.during(None)\n\n    def reading(self", "not once in session.py")
         self.finds(rule, client, "    def reachable(self)", "    def other(self):\n        self._opener.open('')\n\n    def reachable(self)", "not once in _send")
-        self.finds(rule, main, 'answer.set_cookie(SESSION, found.sid, path="/", httponly=True, samesite="strict")', 'answer.set_cookie(SESSION, found.sid, path="/", httponly=True, samesite="lax")', "sets a cookie")
-        self.finds(rule, main, 'answer.set_cookie(SESSION, found.sid, path="/", httponly=True,', 'answer.set_cookie(SESSION, found.sid, path="/", httponly=False,', "sets a cookie")
+        self.finds(rule, main, 'answer.set_cookie(names.session, found.sid, path="/", httponly=True, samesite="strict")', 'answer.set_cookie(names.session, found.sid, path="/", httponly=True, samesite="lax")', "sets a cookie")
+        self.finds(rule, main, 'answer.set_cookie(names.session, found.sid, path="/", httponly=True,', 'answer.set_cookie(names.session, found.sid, path="/", httponly=False,', "sets a cookie")
         self.finds(web_rules.write_problems, "scripts/web_app/guard.py", "SIGN_POSTS = (SIGN_IN, SIGN_OUT)", "SIGN_POSTS = (SIGN_IN,)", "lets .* through")
 
     def test_another_way_to_a_model_is_found(self):

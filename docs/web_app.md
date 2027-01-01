@@ -2,7 +2,7 @@
 
 Counterscribe's own screens, on your computer only. They show where each Power BI table's data comes from, where the trail stops, and what owners decided
 about it. There are four: **Coverage**, **Map**, a page for each **table**, and **Decisions**. **You can sign a decision, withdraw it and sign it again, in a
-practice copy only.** This project itself is only read here: sign with `sign.py`. The plan is in `docs/plans/web_app.md`.
+practice copy.** This project itself is only read here, until people sign in to it ("Real sign-in", below): sign with `sign.py`. The plan is in `docs/plans/web_app.md`.
 
 ## Open it
 
@@ -20,7 +20,7 @@ On this project, read only:
 powershell -ExecutionPolicy Bypass -File .\run_web.ps1
 ```
 
-Then open http://127.0.0.1:8510. **Press Ctrl+C in the window to stop it.** If you close the window instead, a practice copy's folder may stay in your temp
+Then open http://127.0.0.1:8510 for the practice copy, or http://127.0.0.1:8511 for this project. **Press Ctrl+C in the window to stop it.** If you close the window instead, a practice copy's folder may stay in your temp
 folder. Nothing in it can sign any more, and you can delete it.
 
 ## Let made-up people sign in
@@ -66,7 +66,7 @@ sign-in for that very decision** ("Prove it's you", below). Without `-People`, p
 | The sign-in service's answer couldn't be trusted | A check of the token failed. The window says which, and never what the token held |
 | That sign-in was already used, took too long, or was replaced | Start again on that page |
 
-The settings are `adapters.web_identity` and `sign_in` in `governance/organization.yml`. **This project itself refuses to start with real sign-in** until it is built for it.
+The settings are `adapters.web_identity` and `sign_in` in `governance/organization.yml`. For this project itself, see "Real sign-in".
 Which role or group gives which role is in `sign_in.roles`: Viewer, a role that signs, or Admin. One that isn't listed gives nothing.
 
 ## Prove it's you
@@ -276,7 +276,7 @@ Its own map, why it has its status, what uses it, what was decided, what to do, 
 missing link, explain how it's loaded, or accept it as an exception. In a practice copy each one opens a form ("Sign a decision", below). One that can't be used says why:
 
 - the core's own reason, when signing would be refused (the same check that `sign.py` makes);
-- on the real project, that signing here works in a practice copy only. The core's own reason still comes first there, because `sign.py` would refuse too.
+- on the real project, that people don't sign in to it yet, or what is wrong with that. The core's own reason still comes first there, because `sign.py` would refuse too.
 
 When nobody can sign on this computer, one line says so in place of those reasons.
 
@@ -289,7 +289,7 @@ signed, and the confirm step says what the new one replaces.
 
 ## Sign a decision
 
-In a practice copy only, in three steps.
+In a practice copy, or on this project with real sign-in, in three steps.
 
 1. **Fill in the form.** A link needs the tables it is filled from (1 to 10, of the same warehouse) and a note. An explanation needs what fills it, the kind of
    source and a team. An exception needs a reason and its last day. Name a team or a role, never a person. **Continue** checks it and writes nothing. Every
@@ -309,7 +309,7 @@ The table's page then says the new status. Coverage, Map and Decisions show it t
 
 ## Withdraw a decision
 
-In a practice copy only, on a table's page or on Decisions. Press **Withdraw** beside the decision, say why, and press **Continue**. The page shows what is taken back
+In a practice copy, or on this project with real sign-in, on a table's page or on Decisions. Press **Withdraw** beside the decision, say why, and press **Continue**. The page shows what is taken back
 and each table it touches, now and after. Tick, type the table's name, and press **Withdraw**. It has the same protection as signing, and the same messages. A
 decision that no table's trail reaches any more asks for the place's name instead.
 
@@ -399,10 +399,43 @@ Where people sign in:
 - No token, code, secret or name is in a log, an error, an address or the browser's storage. The list of people holds no names, and git ignores it.
 - **One gap:** a browser sends a cookie for 127.0.0.1 to every port on it, so another local server you open could read screens as you. It can't sign.
 
-Fifteen safety checks prove these on every run.
+Sixteen safety checks prove these on every run.
 
 **It can't tell a person from a program.** Another program on this computer, or an AI that controls the browser, could tick, type and press Sign or Withdraw. A proof stops that,
-as long as only you can sign in: a password that the browser fills in by itself is no help. The real project is only read here until real sign-in is built for it.
+as long as only you can sign in: a password that the browser fills in by itself is no help. So the real project is only read here until people sign in to it at a service elsewhere.
+
+## Real sign-in
+
+People can sign in to this project itself, at a sign-in service that speaks OpenID Connect and doesn't run on this computer. Then they sign lineage decisions here, each with a new sign-in, **into the real ledger, for good**. Everything else is still
+signed with `sign.py`. [A guide for one such service](setup/sign-in-auth0.md) has every step.
+
+**What has to be there.** No single one opens it. While something is missing, one page says what, and nothing else is shown:
+
+- `adapters.web_identity: sso`;
+- `sign_in`: the service's address with https, this app's name there, and which role gives which role here;
+- the secret, as `COUNTERSIGN_OIDC_SECRET` in `.env`. It is never read in CI or offline mode;
+- for each person, a line in `access.models` for what they may see.
+
+**Three commands, in this order.** A person runs them, with the app stopped:
+
+| Command | What it does |
+| --- | --- |
+| `python scripts/check_sign_in.py` | You sign in twice. It says whether the service can be used, and what to change when it can't. It signs nothing and saves no token |
+| `python scripts/link_sign_in.py YOUR-SIGNER-ID` | Gives your sign-in the signer ID you have already. It shows both sides first, and never compares names or addresses |
+| `run_web.ps1` | Starts the app, on port 8511 |
+
+**When the service dates its tokens early,** the check measures by how much. `sign_in.fresh.early_token_seconds` allows it, up to 600 seconds. The number is saved inside each proof, so `sign.py verify` never needs the setting: an old proof still verifies when
+you change the number or the service.
+
+**When the service is down,** whoever is signed in can still read and sign out. Nobody can sign, and the page says why.
+
+**`signing.require_sign_in: true`** makes `sign.py sign` and `revoke` refuse, so nobody signs without a proof. It is `false` here, because only lineage decisions have a screen.
+
+**A practice copy and this project can't be mixed up.** They have different ports (8510 and 8511) and different cookies, a proof counts only from the service in the settings, and only a practice copy has the yellow banner.
+
+**What no program here can check:** that you used a passkey, and that the service really runs somewhere else, when a virtual machine or a tunnel on this computer answers for it.
+
+**Never commit** your `sign_in` values, `web_identity: sso`, or lines of `access.models` and `lineage.decisions` that name real people. The safety checks fail while `web_identity` isn't `none`: set it back before a full pipeline run.
 
 ## Colors and accessibility
 

@@ -1,12 +1,13 @@
 """What the web app is serving: which project, who is signing, and the newest reading of its lineage (docs/plans/web_app.md, section 2).
 
 Holds no rule about lineage or signing: it calls the core and keeps the answer. The real project is only ever read here. banner is what
-main.py hands over when it made a practice copy itself. sign_in is there when people sign in to use it (sign_in.py): then every request is one
+main.py hands over when it made a practice copy itself. lacking says what the real project's sign-in settings still miss: then one page shows it,
+and every other request is refused. sign_in is there when people sign in to use it (sign_in.py): then every request is one
 person's, or nobody's, and each signature needs a proof that this person signed in again for that very decision (docs/plans/platform.md, section 2.2).
 What each person may see comes from access.py, asked again at every request: everybody shares one run of the lineage rules, and each screen is made
 from what _seen leaves of it for whoever is asking.
-Signing needs more than that: the core is asked, each time, whether this process made the project's folder (lineage_signing.signs_on_a_screen). No setting,
-file or request can claim either.
+Signing needs more than that: the core is asked, each time, where this is (lineage_signing.signs_where): a folder this process made, or the real project with
+people who sign in at a service elsewhere. The one goes with the banner and the other without, and no setting, file or request can claim either.
 
     review(form)               a filled-in form checked: the problems beside their fields, or the confirm step with a one-time token
     sign(token, tick, name)    signs what that token stands for, when everything is still as it was shown
@@ -40,9 +41,11 @@ from countersign_core.model_files import staged_or_tracked_data_files
 from countersign_core.project import Project
 from countersign_core.settings import ADMIN, SettingsError, UnreadableSettings, load_setting
 from reviews import MINUTES, NotUsable, Review, Reviews
-from sign_in import LATE, PROVED, SESSION, SignIn, Waiting, cookie
+from sign_in import LATE, PROVED, SignIn, Waiting, cookie, cookies
 
-READS_ONLY = "Signing on this screen works in a practice copy only. Use sign.py, or wait for sign-in."
+READS_ONLY = "People don't sign in to it yet, and signing on this screen needs that. Use sign.py."
+NOT_NOW = "Nothing can be signed here now: the sign-in settings were changed. Stop the app and start it again: it then says what is missing."
+NOT_SET_UP = "Signing in to this project isn't set up yet"
 NO_TIME = "The sign-in service didn't say when you signed in, so nothing can be signed. Its admin has to add auth_time to the ID token."
 CANT_SIGN = "Your role can look, but it can't sign."
 SIGN_IN_FIRST = "Sign in first"
@@ -124,8 +127,9 @@ class Run:
 
 
 class Session:
-    def __init__(self, project: Project, banner: str = "", sign_in: SignIn | None = None):
-        self.project, self.banner, self.sign_in = project, banner, sign_in
+    def __init__(self, project: Project, banner: str = "", sign_in: SignIn | None = None, lacking: Iterable[str] = ()):
+        self.project, self.banner, self.sign_in, self.lacking = project, banner, sign_in, list(lacking)
+        self.cookies = cookies(bool(banner))
         self.open: frozenset[str] = frozenset()          # what anybody may ask for: the page itself and signing out. main.py says which
         self.signed_out: frozenset[str] = frozenset()    # and what somebody who isn't signed in needs as well, to do so
         self._lock = threading.Lock()                    # requests run side by side: one works it out, the others wait for it
@@ -135,22 +139,32 @@ class Session:
         self._reviews = Reviews()
 
     def only_read(self) -> bool:
-        return not (self.banner and lineage_signing.signs_on_a_screen(self.project)) or self.sign_in is not None and not self.sign_in.can_prove(_SID.get())
+        return not self._where_it_says() or self.sign_in is not None and not self.sign_in.can_prove(_SID.get())
+
+    def _where_it_says(self) -> bool:
+        """Whether something can be signed here, and what the screens say about it (a banner, or none) is what the core says."""
+        where = lineage_signing.signs_where(self.project)
+        return not self.lacking and (where == lineage_signing.PRACTICE and bool(self.banner) or where == lineage_signing.REAL and not self.banner and self.sign_in is not None)
 
     def signs_here(self) -> bool:
         """Whether anything may be sent here at all, asked before it is known whose request it is."""
         with contextlib.nullcontext() if self.sign_in is None else web_identity.during(None):
-            return bool(self.banner) and lineage_signing.signs_on_a_screen(self.project)
+            return self._where_it_says()
 
     def off(self) -> str:
         """Why nothing can be signed, where that is so."""
-        return "" if not self.only_read() else NO_TIME if self.sign_in else READS_ONLY
+        if not self.only_read():
+            return ""
+        return READS_ONLY if self.sign_in is None else NO_TIME if self._where_it_says() else NOT_NOW
 
     @contextlib.contextmanager
     def during(self, path: str, headers: list[tuple[bytes, bytes]]) -> Iterator[tuple[int, dict] | None]:
         """One request, as its own person's. Gives the answer it is refused with, or None. The only place that says who a request is from, and
         whether they get in. Every address is refused unless it is listed, so a new one is closed until somebody has a role."""
-        sid = cookie(headers, SESSION)
+        if self.lacking:
+            yield None if path in self.open or path == ABOUT else (503, {"problem": NOT_SET_UP})
+            return
+        sid = cookie(headers, self.cookies.session)
         person, _ = self.sign_in.who(sid)
         with web_identity.during(person):
             _SID.set(sid if person else "")              # each request runs in a context of its own
@@ -161,6 +175,8 @@ class Session:
 
     def about(self, sid: str = "") -> dict:
         """The top of every screen. Worked out for each request, never once at the start."""
+        if self.lacking:
+            return {"practice": False, "banner": "", "reads_only": "", "signer": {"name": "", "role": "", "problem": NOT_SET_UP}, "lacking": self.lacking}
         said = {"practice": bool(self.banner), "banner": self.banner, "reads_only": "" if self.sign_in else self.off(),
                 "signer": lineage_screens.who(self.project)}
         if self.sign_in is None:
@@ -371,7 +387,7 @@ class Session:
         name = lineage_screens.clean(name).strip()       # as the page shows it, so it can be typed
         kept = kept or {**vars(form), "sources": picked or []}                      # what was typed, so nothing is lost on the way to the sign-in page
         token = "" if found.problems else self._reviews.add(found, name, names, kept, self._whose())
-        return {**lineage_screens.confirm(found, name, token, MINUTES, names, self.sign_in is not None),
+        return {**lineage_screens.confirm(found, name, token, MINUTES, names, self.sign_in is not None, not self.banner),
                 "decisions": lineage_screens.as_they_are([*lineage_signing.decided(state), *lineage_signing.withdrawn(state)])}
 
     def prove(self, token: str, checked: bool, name: str, opened: str) -> tuple[dict, str]:
@@ -404,7 +420,7 @@ class Session:
             review = self._reviews.peek(found.token, self._whose())
             if not self._still_theirs(review):
                 raise lineage_screens.Gone("Nothing is waiting here.")
-            confirm = lineage_screens.confirm(review.seen, review.name, found.token if found.state == PROVED else "", MINUTES, review.names, True)["confirm"]
+            confirm = lineage_screens.confirm(review.seen, review.name, found.token if found.state == PROVED else "", MINUTES, review.names, True, not self.banner)["confirm"]
             return lineage_screens.came_back(found.state, found.claims, found.kept, confirm)
         if found.kept.get("table"):                      # what was typed can name a table that isn't theirs to see any more
             lineage_screens.find_table(self.reading().view, found.kept["table"])

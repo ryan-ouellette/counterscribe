@@ -409,7 +409,7 @@ class SignScreens(Signer):
             for name in (LINK, EXPLAIN, ACCEPT):
                 button = page.get_by_role("button", name=name)
                 expect(button).to_have_count(1)
-                expect(button).to_have_accessible_description(re.compile("practice copy only"))
+                expect(button).to_have_accessible_description(re.compile("People don.t sign in to it yet"))
                 button.click(force=True)
             expect(self.decide(page).get_by_role("heading", level=3)).to_have_count(0)
             expect(page.get_by_role("textbox")).to_have_count(0)

@@ -7,12 +7,17 @@
         begin_proof(back_to, nonce)     the same as begin, asking for a new sign-in and for no name: the proof behind one signature (countersign_core/proofs.py)
         finish_proof(code, trip, back_to)
                                         (the SignedIn, the token, the service's public key). Whether it is new enough, and whose, is asked in sign_in.py
+        token(code, trip, back_to)      (claims, token, key) once the token's own checks hold, for scripts/check_sign_in.py: nothing is said yet about when, or who
+        person(claims)                  the SignedIn those claims give, or Refused
+        published()                     every key the service publishes now
         sign_out(back_to)               where to send the browser to end the service's own session, or "" when it has no such page
     port_taken(issuer)                  whether something listens at that address already
+    leads_here(address)                 whether an address leads back to this computer
 
 The one file of the web app that may reach the network, and only the host in sign_in.issuer. The service's other addresses are read from what it
 publishes there, and each must be on that same host: a configuration that points anywhere else is refused before anything is sent. No redirect
-is followed, no proxy is used, every call has a timeout and every answer a size cap. Offline mode and CI allow this computer only.
+is followed, no proxy is used, every call has a timeout and every answer a size cap. Offline mode and CI allow this computer only. For the real project
+(Provider.away) it is the other way round: before every call the host is looked up, and one that leads back to this computer is refused.
 
 An ID token is believed only when every check below holds. Asking for something is never enough. A refusal is one of REASONS: fixed words, never
 anything from the token, the code, the secret or the service's answer. PyJWT does the cryptography.
@@ -23,10 +28,12 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import secrets
 import socket
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -34,7 +41,7 @@ from dataclasses import dataclass, field
 
 import jwt
 
-from countersign_core import runtime
+from countersign_core import proofs, runtime
 from countersign_core.settings import SIGN_IN_LOCAL
 
 ALGORITHMS = {"RS256": "RSA", "PS256": "RSA", "ES256": "EC"}         # each with the kind of key it needs. Never "none", and never a shared secret
@@ -59,6 +66,7 @@ REASONS = {
     "expired": "the token's time had run out. Is this computer's clock right?",
     "order": "the token says that the person signed in after it was made",
     "early": "the token's time is still to come. Is this computer's clock right?",
+    "ahead": "the token says that the person signed in later than it is now. Is this computer's clock right?",
     "nonce": "the token belongs to another sign-in",
     "missing": "the token lacks something it must have",
 }
@@ -87,6 +95,9 @@ class Provider:
     clock_difference: int = 30
     ask: str = "max_age"                                             # one of ASK
     context: str = ""                                                # the name of a stronger sign-in, when the organization has one
+    early: int = 0                                                   # how many seconds before the sign-in it may date its tokens (early_token_seconds)
+    away: bool = False                                               # it may not run on this computer
+    longest: int = 0                                                 # how old a sign-in may be that opens a session, in seconds. 0: isn't asked for
 
 
 @dataclass(frozen=True)
@@ -130,6 +141,23 @@ def port_taken(issuer: str) -> bool:
         return s.connect_ex((SIGN_IN_LOCAL[1], port)) == 0
 
 
+def leads_here(address: str) -> bool:
+    """Raises OSError when the name can't be looked up. A machine inside this one, or a tunnel, has an address of its own: that can't be told from here."""
+    _, host, port = _place(address)
+    for family, _, _, _, place in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM):
+        number = ipaddress.ip_address(place[0].partition("%")[0])
+        number = getattr(number, "ipv4_mapped", None) or number
+        if number.is_loopback or number.is_unspecified:
+            return True
+        with socket.socket(family, socket.SOCK_DGRAM) as s:            # only an address of this computer itself can be taken. Nothing is sent
+            try:
+                s.bind((place[0], 0, *place[2:]))
+                return True
+            except OSError:
+                pass
+    return False
+
+
 class Client:
     def __init__(self, provider: Provider):
         self.provider = provider
@@ -147,6 +175,13 @@ class Client:
             raise NotReachable("the sign-in service names an address on another host, so nothing was sent")
         if runtime.offline() and ours[1] not in SIGN_IN_LOCAL:
             raise NotReachable("offline mode is on, so the sign-in service isn't asked")
+        if self.provider.away:
+            try:
+                here = ours[0] != "https" or leads_here(address)
+            except (OSError, ValueError):
+                raise NotReachable("the sign-in service's name can't be looked up") from None
+            if here:
+                raise NotReachable("the sign-in service runs on this computer, so it doesn't count for the real project")
         sent = {"Accept": "application/json", **(headers or {})}
         if ours[1] in SIGN_IN_LOCAL:                     # by number: Windows takes seconds to find that nothing listens under the name's other number
             parts = urllib.parse.urlsplit(address)
@@ -198,16 +233,19 @@ class Client:
         except NotReachable:
             return False
 
+    def published(self) -> list[dict]:
+        status, found = self._send(self._configuration()["jwks_uri"])
+        if status != 200 or not isinstance(found.get("keys"), list):
+            raise NotReachable("the sign-in service doesn't publish its keys")
+        return [k for k in found["keys"] if isinstance(k, dict) and isinstance(k.get("kid"), str) and k.get("use", "sig") == "sig"]
+
     def _key(self, kid: str) -> dict:
         """A key the service publishes. The list is read again when it doesn't have this one, because services change their keys."""
         for again in (False, True):
             with self._lock:
                 known = self._keys
             if known is None or again:
-                status, found = self._send(self._configuration()["jwks_uri"])
-                if status != 200 or not isinstance(found.get("keys"), list):
-                    raise NotReachable("the sign-in service doesn't publish its keys")
-                known = {k["kid"]: k for k in found["keys"] if isinstance(k, dict) and isinstance(k.get("kid"), str) and k.get("use", "sig") == "sig"}
+                known = {k["kid"]: k for k in self.published()}
                 with self._lock:
                     self._keys = known
             if kid in known:
@@ -217,7 +255,9 @@ class Client:
     # ---- the way there and back
 
     def begin(self, back_to: str) -> tuple[str, Trip]:
-        return self._begin(back_to, _random(), scope=SCOPE)
+        """Asks how old the sign-in is, where the service is asked by age: without that, many leave out when it was, and then nothing could be signed."""
+        age = {"max_age": str(self.provider.longest)} if self.provider.longest and "max_age" in ASK[self.provider.ask] else {}
+        return self._begin(back_to, _random(), scope=SCOPE, **age)
 
     def begin_proof(self, back_to: str, nonce: str) -> tuple[str, Trip]:
         more, context = dict(ASK[self.provider.ask]), self.provider.context
@@ -242,12 +282,16 @@ class Client:
         return address + ("&" if "?" in address else "?") + urllib.parse.urlencode(values)
 
     def finish(self, code: str, trip: Trip, back_to: str) -> SignedIn:
-        return self._person(self._checked(self._token(code, trip, back_to), trip.nonce)[0])
+        return self.person(self.token(code, trip, back_to)[0])
 
     def finish_proof(self, code: str, trip: Trip, back_to: str) -> tuple[SignedIn, str, dict]:
+        claims, token, key = self.token(code, trip, back_to)
+        return self.person(claims), token, key
+
+    def token(self, code: str, trip: Trip, back_to: str) -> tuple[dict, str, dict]:
         token = self._token(code, trip, back_to)
         claims, key = self._checked(token, trip.nonce)
-        return self._person(claims), token, key
+        return claims, token, key
 
     def _token(self, code: str, trip: Trip, back_to: str) -> str:
         if not 1 <= len(code) <= MOST_CODE:
@@ -308,7 +352,7 @@ class Client:
             raise Refused("nonce")
         return claims, key
 
-    def _person(self, claims: dict) -> SignedIn:
+    def person(self, claims: dict) -> SignedIn:
         subject, name, roles = claims.get(self.provider.subject_claim), claims.get("name"), claims.get(self.provider.roles_claim, [])
         if not isinstance(subject, str) or not 1 <= len(subject) <= 255:
             raise Refused("missing")
@@ -319,8 +363,10 @@ class Client:
         at, strong = claims.get("auth_time"), [claims.get("acr"), *(claims["acrs"] if isinstance(claims.get("acrs"), list) else [claims.get("acrs")])]
         if at is not None and (not isinstance(at, int) or isinstance(at, bool) or at <= 0):
             raise Refused("form")
-        if at is not None and at > claims["iat"]:        # both by the service's own clock, so no difference is allowed
+        if at is not None and proofs.made_too_early(at, claims["iat"], self.provider.early):
             raise Refused("order")
+        if at is not None and at > time.time() + self.provider.clock_difference:       # its own check: with an allowance, a token's iat says nothing about it
+            raise Refused("ahead")
         return SignedIn(subject, shown, tuple(roles), at, tuple(s for s in strong if isinstance(s, str)))
 
 

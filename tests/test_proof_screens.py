@@ -290,7 +290,7 @@ class ProofScreens(SignInBrowser):
         page = self.ready()
         with mock.patch.object(self.there, "configuration", {}):
             page.get_by_role("button", name=PROVE).click()
-            expect(page.get_by_role("heading", name="Nothing was signed. The sign-in service can't be reached")).to_be_focused()
+            expect(page.get_by_role("heading", name="The sign-in service can't be reached. Nothing was signed. You can still read everything here and sign out.")).to_be_focused()
         self.assertEqual(self.signed(), 0)
 
     def test_a_narrow_window(self):

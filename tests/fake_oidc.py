@@ -11,11 +11,16 @@ The app is on 127.0.0.1 and this is on localhost, so a browser treats them as tw
         service.ignores = True                  give the last sign-in again, whatever the app asks for
         service.asked                           every request it got: (method, path, headers, form)
 
+    with FakeOidc(outside="https://login.contoso.example/made-up") as service:
+        with service.reached_from_here(): ...   the same service under an https address elsewhere, as the real project needs. Nothing leaves this computer: what the app
+                                                sends there is handed to the server here, and in a browser test the page's own requests are as well (carry)
+
 It checks what a real one checks: the address to go back to, the app's secret, the one-time code and the PKCE secret."""
 
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import html
 import json
@@ -23,8 +28,10 @@ import secrets
 import threading
 import time
 import urllib.parse
+import urllib.request
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
 
 import jwt
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
@@ -81,6 +88,7 @@ class Code:
 class FakeOidc:
     client: str = "counterscribe"
     people: dict[str, Someone] = field(default_factory=lambda: dict(PEOPLE))
+    outside: str = ""
 
     def __enter__(self) -> FakeOidc:
         self.asked: list[tuple[str, str, dict, dict]] = []
@@ -95,7 +103,7 @@ class FakeOidc:
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self.server.daemon_threads = True
         self.port = self.server.server_address[1]
-        self.issuer = f"http://localhost:{self.port}/realms/made-up"
+        self.issuer = self.outside or f"http://localhost:{self.port}/realms/made-up"
         self.configuration = {"issuer": self.issuer, "authorization_endpoint": f"{self.issuer}/auth", "token_endpoint": f"{self.issuer}/token",
                               "jwks_uri": f"{self.issuer}/certs", "end_session_endpoint": f"{self.issuer}/logout",
                               "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post"]}
@@ -111,6 +119,29 @@ class FakeOidc:
             self.server.shutdown()
             self.thread.join(10)
             self.server.server_close()
+
+    # ---- under an address elsewhere
+
+    def here(self, address: str) -> str:
+        parts = urllib.parse.urlsplit(address)
+        return parts._replace(scheme="http", netloc=f"127.0.0.1:{self.port}").geturl()
+
+    @contextlib.contextmanager
+    def reached_from_here(self, leads_here=lambda _: False):
+        """leads_here: what looking the name up says. No test looks one up."""
+        there, opened = urllib.parse.urlsplit(self.issuer).netloc, urllib.request.OpenerDirector.open
+
+        def through(opener, request, *args, **more):
+            if isinstance(request, urllib.request.Request) and urllib.parse.urlsplit(request.full_url).netloc == there:
+                request = urllib.request.Request(self.here(request.full_url), data=request.data, headers=dict(request.header_items()))
+            return opened(opener, request, *args, **more)
+        with mock.patch.object(urllib.request.OpenerDirector, "open", through), mock.patch.object(oidc_client, "leads_here", leads_here), \
+                mock.patch.object(oidc_client.runtime, "offline", return_value=False):
+            yield
+
+    def carry(self, page) -> None:
+        """The browser's side of it: this page's own visits to that address are answered from here too."""
+        page.context.route(f"{self.issuer}/**", lambda route: route.fulfill(response=route.fetch(url=self.here(route.request.url), max_redirects=0)))
 
     # ---- tokens
 
@@ -129,8 +160,8 @@ class FakeOidc:
 
     # ---- the app's side
 
-    def provider(self) -> oidc_client.Provider:
-        return oidc_client.Provider(self.issuer, self.client, SECRET)
+    def provider(self, **more) -> oidc_client.Provider:
+        return oidc_client.Provider(self.issuer, self.client, SECRET, **more)
 
     def sign_in(self, copy: practice.Copy, home: str, access: list[dict] = EVERYBODY, **more) -> SignIn:
         """People sign in to this practice copy, at this service. access: who sees what. Everybody with a role sees everything, unless a test is about that."""
@@ -171,7 +202,7 @@ class FakeOidc:
                 parts = urllib.parse.urlsplit(self.path)
                 asked = dict(urllib.parse.parse_qsl(parts.query))
                 outer.asked.append(("GET", self.path, dict(self.headers), {}))
-                where = f"http://localhost:{outer.port}{parts.path}"
+                where = outer.issuer[:-len(urllib.parse.urlsplit(outer.issuer).path)] + parts.path
                 if where == f"{outer.issuer}/.well-known/openid-configuration":
                     return self.say(200, json.dumps(outer.configuration).encode())
                 if where == f"{outer.issuer}/certs":

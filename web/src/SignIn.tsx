@@ -64,6 +64,20 @@ export function NoAccess({ name, left }: { name: string; left: () => void }) {
   )
 }
 
+/** The only page while the real project's sign-in settings lack something. It names settings and never shows a value. */
+export function NotSetUp({ lacking }: { lacking: string[] }) {
+  useEffect(() => { document.title = `Not set up | ${NAME}` }, [])
+  return (
+    <section className="card sign-in">
+      <h1>Signing in isn't set up yet.</h1>
+      <p>This is the real project. Until everything below is there, nothing of it is shown and nothing can be signed.</p>
+      <h2>Missing</h2>
+      <ul className="lacking">{lacking.map((line) => { const [, what, why] = /^([\w.]+): (.*)$/s.exec(line) ?? ['', '', line]; return <li key={line}>{what && <b>{what}</b>}{what && ': '}{why}.</li> })}</ul>
+      <p>The settings are in <b>governance/organization.yml</b>. Correct them, stop the app in the window it was started from, and start it again.</p>
+    </section>
+  )
+}
+
 /** Who is signed in, and the way out. */
 export function Who({ session, left }: { session: Session; left: () => void }) {
   const { signer, sign_in } = session

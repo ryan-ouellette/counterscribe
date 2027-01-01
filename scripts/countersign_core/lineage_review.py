@@ -302,7 +302,7 @@ def _write(project: Project, seen: Checked, how: Callable[[Checked, Callable[[],
     """The new ledger entry. Raises Changed when anything isn't as it was shown, and NotWritten when the ledger refuses: nothing is written then.
     how: gets the decision as it is now, and what works it out once more if somebody writes before this does."""
     if not ls.signs_on_a_screen(project):
-        raise NotHere("signing on a screen works in a practice copy only")
+        raise NotHere("nothing can be signed on a screen of this project now")
     try:
         now = still(project, seen)
         with web_identity.using(seen.role):          # the role that was picked, for the last look at who is signing

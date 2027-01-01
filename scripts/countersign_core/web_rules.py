@@ -49,9 +49,12 @@ def import_problems(scripts: Path) -> list[str]:
     return problems
 
 
+STARTS = ["desk.py", "main.py"]
+
+
 def listen_problems(scripts: Path) -> list[str]:
-    """The address is one fixed text in guard.py, and the only server started is given it by name."""
-    problems, started = [], 0
+    """The address is one fixed text in guard.py, and each server started is given it by name: the app's own, and the page of the two commands that need a sign-in."""
+    problems, started = [], []
     guard = ast.parse((scripts / APP_DIR / "guard.py").read_text(encoding="utf-8"))
     hosts = [ast.unparse(n.value) for n in ast.walk(guard) if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "HOST" for t in n.targets)]
     if hosts != [repr(ONLY_HOST)]:
@@ -59,8 +62,10 @@ def listen_problems(scripts: Path) -> list[str]:
     for path in sorted((scripts / APP_DIR).glob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and ast.unparse(node.func) == "uvicorn.Server" and [ast.unparse(a.func) if isinstance(a, ast.Call) else "" for a in node.args] == ["uvicorn.Config"]:
+                continue                                 # what it is given is looked at below
             if isinstance(node, ast.Call) and ast.unparse(node.func).startswith("uvicorn."):
-                started += 1
+                started.append(path.name)
                 given = {k.arg: ast.unparse(k.value) for k in node.keywords}
                 if given.get("host") != "HOST" or given.get("access_log") != "False" or None in given:
                     problems.append(f"{path.name}:{node.lineno} starts a server without host=HOST and access_log=False")
@@ -70,8 +75,8 @@ def listen_problems(scripts: Path) -> list[str]:
                 problems.append(f"{path.name}:{node.lineno} reads the environment")
             if isinstance(node, ast.Constant) and node.value in ("--host", "--port", "0.0.0.0", "::", "localhost"):
                 problems.append(f"{path.name}:{node.lineno} names {node.value!r}")
-    if started != 1:
-        problems.append(f"{started} servers are started, not one")
+    if sorted(started) != STARTS:
+        problems.append(f"servers are started in {started}, not once each in {STARTS}")
     return problems
 
 
@@ -114,7 +119,7 @@ def write_problems(scripts: Path) -> list[str]:
 
 
 NETWORK = {"urllib.request", "http.client", "socket", "ssl", "requests", "httpx", "aiohttp", "urllib3", "jwt"}
-COOKIES = {"SESSION": ("'strict'", "'/'"), "TRIP": ("'lax'", "BACK")}          # by the name of its constant in sign_in.py: SameSite, and where it is sent
+COOKIES = {"names.session": ("'strict'", "'/'"), "names.trip": ("'lax'", "BACK")}      # by its name in sign_in.Cookies: SameSite, and where it is sent
 
 
 CHOOSES = {"countersign_core/lineage_review.py", "countersign_core/lineage_signing.py"}           # where the role a person picked is used

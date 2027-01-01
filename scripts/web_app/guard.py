@@ -7,8 +7,8 @@ The address is fixed here, with no setting for it. A request must name exactly t
 at this computer is refused. One that says it comes from another site (Origin, Sec-Fetch-Site) is refused, and no site is ever given
 permission to read an answer.
 
-Anything but GET is refused, apart from the addresses in POSTS, and those too unless signs() says that this process made the practice copy
-it serves (docs/plans/web_app.md, section 5.1). Such a request must come from this app's own pages, say so (Origin), be JSON, and be small.
+Anything but GET is refused, apart from the addresses in POSTS, and those too unless signs() says that something can be signed here: in a practice copy
+that this process made, or on the real project once people sign in to it (docs/plans/platform.md, section 6.2). Such a request must come from this app's own pages, say so (Origin), be JSON, and be small.
 
 When people sign in (docs/plans/platform.md, section 2.7), three more addresses exist: SIGN_IN and SIGN_OUT, sent the same way, and BACK, where the
 sign-in page sends the browser. BACK is the one other address that another site may open, as a page of its own, and it signs nothing. during() says
@@ -22,7 +22,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 
 HOST = "127.0.0.1"
-PORT = 8510                                              # Streamlit has 8501, OpenMetadata 8585
+PORT, REAL_PORT = 8510, 8511                             # a practice copy, and the real project: never at one address. Streamlit has 8501, OpenMetadata 8585
 SIGN, WITHDRAW = "/api/lineage/sign", "/api/lineage/withdraw"             # the only calls that write
 PROVE = "/api/lineage/prove"                             # where people sign in: to the sign-in page, for one decision. It writes nothing
 POSTS = ("/api/lineage/reviews", "/api/lineage/reviews/look", PROVE, SIGN, WITHDRAW)
@@ -42,7 +42,7 @@ HEADERS = {
 }
 
 
-NOT_HERE = "Nothing can be signed here: signing on a screen works in a practice copy only"
+NOT_HERE = "Nothing can be signed on a screen of this project now"
 Headers = list[tuple[bytes, bytes]]
 
 

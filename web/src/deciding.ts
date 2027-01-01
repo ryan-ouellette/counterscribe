@@ -216,7 +216,8 @@ export function useDeciding({ t, forms, setForms, started, done, cards = [] }: A
         leavingToProve(found.which)
         window.location.assign(found.to)
       } catch (e) { // this call never writes, so there is nothing to look up
-        if (here.current) go({ is: 'stopped', said: `Nothing was ${way.done}. ${upper(asProblem(e).message)}` })
+        const { why, message } = asProblem(e)
+        if (here.current) go({ is: 'stopped', said: why === 'unreachable' ? whatCameOfIt(why, [], way) : `Nothing was ${way.done}. ${upper(message)}` })
       }
     }),
     look: (token: string) => once(() => look(token, way, taking)),

@@ -7,7 +7,7 @@ import { MOTTO, NAME, RISK_ICON } from './generated/core'
 import { arrived, COVERAGE, DECISIONS, toMap, TRAIL, usePlace, type Place } from './go'
 import { Map } from './Map'
 import { Failed, Icon, People } from './parts'
-import { NoAccess, SignIn, Who } from './SignIn'
+import { NoAccess, NotSetUp, SignIn, Who } from './SignIn'
 import { NO_ACCESS } from './signingIn'
 import { TablePage } from './TablePage'
 import { Trail } from './Trail'
@@ -52,6 +52,12 @@ export function App() {
   )
   if (problem) return <main><Failed title="The app couldn't start" problem={problem} again={load} /></main>
   if (!session) return null
+  if (session.lacking) return (
+    <>
+      <header><div className="top"><Brand /></div></header>
+      <main id="content" tabIndex={-1}><NotSetUp lacking={session.lacking} /></main>
+    </>
+  )
   const { sign_in, signer } = session
   const place: Place = asked.screen === 'trail' && !sign_in?.trail ? { screen: 'coverage', id: '' } : asked // as for any address that doesn't exist
   if (state !== 'in') return (

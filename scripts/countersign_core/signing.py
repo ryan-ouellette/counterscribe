@@ -223,7 +223,7 @@ def readiness(project: Project | None = None,
 def _context(project: Project, signer: str | None, identity: Identity | None, role: str | None = None,
              items: dict[str, Item] | None = None, source: IdentitySource | None = None):
     who = acting(project, signer, role, identity=identity, source=source)
-    problems = list(who.problems)
+    problems = [*who.problems, *_needs_sign_in(project, who)]
     problems += [f"ledger: {p}" for p in _ledger_problems(ledger_store(project))]
     if items == {}:                        # only Power BI items: the dbt rubric rules and tests don't apply
         return who, problems, SignContext(project, dbt_access(project), load_rubric(project), {})
@@ -458,8 +458,10 @@ def _record(project: Project, new: list[dict], head: str, items: list = (), proo
 
 def _proof_holds(project: Project, new: list[dict], proof: proofs.Proof | None) -> None:
     if proof is None:
+        if load_setting(project, "signing.require_sign_in"):           # whatever way led here
+            raise ledger.LedgerError("Nothing was written: signing.require_sign_in is true, and there is no proof")
         return
-    if len(new) != 1 or (why := proofs.problems(project, new[0], proof)):
+    if len(new) != 1 or (why := proofs.problems(project, new[0], proof) or [w for w in [lineage_signing.why_not_this_proof(project, proof)] if w]):
         raise ledger.LedgerError("Nothing was written: the proof isn't one for this decision" + (f" ({why[0]})" if len(new) == 1 else ""))
     _later_than_the_last(project, new[0], proof)
 
@@ -1040,6 +1042,14 @@ def revoke(project: Project | None, ref: str, signer: str, reason: str, *,
     return _record(project, [entry()], seen or head, proof=proof, again=once_more if again else None)[0]
 
 
+def _needs_sign_in(project: Project, who: Acting) -> list[str]:
+    """signing.require_sign_in: a signature by command is refused, with what that leaves. Nothing about reading or checking the ledger changes."""
+    if who.source_name == ledger.SIGN_IN or not load_setting(project, "signing.require_sign_in"):
+        return []
+    return ["signing.require_sign_in is true, so only somebody who signed in to the web app signs or withdraws. It has screens for lineage decisions only: "
+            "for anything else, that setting has to be false"]
+
+
 def _revoke_entry(project: Project, ref: str, signer: str, reason: str, who: Acting, proof: proofs.Proof | None) -> dict:
     section, more = ledger.METADATA, {}
     if pbi_items.is_pbi(ref) or metric_link.is_link(ref):     # works for an item that is gone from the model too
@@ -1081,7 +1091,7 @@ def _revoke_entry(project: Project, ref: str, signer: str, reason: str, who: Act
         owner, kind, signed_fingerprint = item.owner, item.kind, item.fingerprint
         status = item_statuses(project, items)[item_id]
         has_signature = status.entry is not None and status.status != ledger.REVOKED
-    problems = list(who.problems)
+    problems = [*who.problems, *_needs_sign_in(project, who)]
     if owner and owner != signer:
         problems.append(f"the owner is {owner}; only the owner can revoke it")
     if not reason.strip():

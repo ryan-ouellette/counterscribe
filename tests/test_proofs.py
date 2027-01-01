@@ -538,7 +538,8 @@ class Saving(unittest.TestCase):
         token = before.token[:-1] + chr(ord(before.token[-1]) + 1)
         n = before.key["n"]
         changes = {"token": token, "key": {**before.key, "n": n + "="}, "part": before.part + " ", "subject_claim": "sub "}
-        self.assertEqual(set(changes), proofs.KEPT)
+        self.assertEqual(set(changes), proofs.KEPT_BEFORE)
+        changes["early"] = 60                                              # the allowance: added, and changed
         for name, value in changes.items():
             with self.subTest(name):
                 changed = dataclasses.replace(before, **{name: value})
