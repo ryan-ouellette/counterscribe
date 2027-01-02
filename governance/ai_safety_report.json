@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-31T21:59:15",
+  "checked_at": "2027-01-01T22:06:07",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 249,
+  "passed": 254,
   "failed": 0,
   "not_checked": 0,
-  "total": 249,
+  "total": 254,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "118 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "122 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -158,7 +158,7 @@
       "check": "the MCP server, the gateway and the AI tools can't reach LedgerStore.append, signing, snapshots, inbox or review",
       "status": "passed",
       "passed": true,
-      "detail": "ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server load none of anchors, audit_trail, backups, catalog_approvals, catalog_entries, catalog_shells, catalog_writes, inbox, kept, ledger_move, ledger_store, lineage_review, lineage_signing, model_writeback, pbi_items, pbi_links, pbi_review, postgres_store, postgres_tables, practice, practice_database, practice_people, review, signing, snapshots, directly or indirectly, so no ledger store (and no LedgerStore.append) exists in their process"
+      "detail": "ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server load none of anchors, audit_trail, backups, catalog_approvals, catalog_entries, catalog_shells, catalog_writes, description_review, description_screens, inbox, kept, ledger_move, ledger_store, lineage_review, lineage_signing, model_writeback, pbi_items, pbi_links, pbi_review, postgres_store, postgres_tables, practice, practice_database, practice_model, practice_people, review, signing, snapshots, directly or indirectly, so no ledger store (and no LedgerStore.append) exists in their process"
     },
     {
       "group": "structure",
@@ -242,7 +242,7 @@
       "check": "only the identity source works out who is signing",
       "status": "passed",
       "passed": true,
-      "detail": "only identity.py reads git user.name and user.email; 22 entry points and AI-side scripts never construct, import or pass an identity or an identity source"
+      "detail": "only identity.py reads git user.name and user.email; 23 entry points and AI-side scripts never construct, import or pass an identity or an identity source"
     },
     {
       "group": "identity",
@@ -417,7 +417,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "686 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "710 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -981,10 +981,10 @@
     },
     {
       "group": "bulk sign-off",
-      "check": "only signing.commit_batch writes a batch, only sign.py calls it, and no AI-side script or the review app can reach it",
+      "check": "a batch is written in two named places only, one for sign.py and one for the screens, and no AI-side script or the review app can reach either",
       "status": "passed",
       "passed": true,
-      "detail": "set in one function, called by sign.py only; signing.py is barred from AI-side scripts, commit_batch from the app"
+      "detail": "set in two functions: one called by sign.py only, one reached from description_review.py only; both are barred from AI-side scripts, commit_batch from the app"
     },
     {
       "group": "bulk sign-off",
@@ -1390,7 +1390,7 @@
       "check": "a second organization works from settings alone, and no organization's names are in the code",
       "status": "passed",
       "passed": true,
-      "detail": "4 tables, 4 statuses from its own settings; 50 warehouse, source and team names looked for in 162 scripts"
+      "detail": "4 tables, 4 statuses from its own settings; 50 warehouse, source and team names looked for in 167 scripts"
     },
     {
       "group": "lineage",
@@ -1635,7 +1635,7 @@
       "check": "only the web app's folder loads a web framework, and it loads nothing from the AI side",
       "status": "passed",
       "passed": true,
-      "detail": "118 core modules load no web framework; the web app's service loads none of the AI side (ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server)"
+      "detail": "122 core modules load no web framework; the web app's service loads none of the AI side (ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server)"
     },
     {
       "group": "web app",
@@ -1656,7 +1656,7 @@
       "check": "only the named calls can be sent, and they are refused unless something can be signed here",
       "status": "passed",
       "passed": true,
-      "detail": "5 calls can be sent and two of them write, each through one place in the core; without this process's own practice copy the guard and the service each refuse all of them"
+      "detail": "11 calls can be sent; three of them sign or withdraw and two change a draft, each through one place in the core; without this process's own practice copy the guard and the service each refuse all of them"
     },
     {
       "group": "web app",
@@ -1698,7 +1698,7 @@
       "check": "no token, code, secret or name from signing in is in a log, a page, an error or a file",
       "status": "passed",
       "passed": true,
-      "detail": "8 answers, 12 files and what the window says hold none, after a sign-in, two refusals and somebody without access"
+      "detail": "8 answers, 13 files and what the window says hold none, after a sign-in, two refusals and somebody without access"
     },
     {
       "group": "web app",
@@ -1706,6 +1706,27 @@
       "status": "passed",
       "passed": true,
       "detail": "4 ways to sign without one write nothing; with it, one entry and its proof are written, and without that file the entry no longer passes"
+    },
+    {
+      "group": "web app",
+      "check": "nothing is signed before the sign-in for it, by this computer's clock and the sign-in service's",
+      "status": "passed",
+      "passed": true,
+      "detail": "ok"
+    },
+    {
+      "group": "web app",
+      "check": "one sign-in for a list holds for exactly that list, and a refused list leaves nothing behind",
+      "status": "passed",
+      "passed": true,
+      "detail": "5 proofs for another list and 1 for a list that changed sign none of the 3; with the right one all 3 are written, and each fails once one of them is taken away or changed"
+    },
+    {
+      "group": "web app",
+      "check": "descriptions are signed on a screen only in FEC Practice of a practice copy, and its permission opens nothing else",
+      "status": "passed",
+      "passed": true,
+      "detail": "29 other things refused: other models, dbt items, filing reviews, metric links, catalog entries, new metrics, another program's copy and this project"
     },
     {
       "group": "web app",
@@ -1733,14 +1754,28 @@
       "check": "every call asks who may see it, and nobody sees a model that no setting gives them",
       "status": "passed",
       "passed": true,
-      "detail": "8 addresses, each tried by a Viewer, an Admin and an Analyst that no setting gives a model"
+      "detail": "12 addresses, each tried by a Viewer, an Admin and an Analyst that no setting gives a model"
     },
     {
       "group": "web app",
       "check": "nothing somebody can't see shows in a count, a search, a map, a decision or an error",
       "status": "passed",
       "passed": true,
-      "detail": "18 hidden names on none of 23 answers; 27 hidden tables answer like one that isn't there"
+      "detail": "20 hidden names on none of 23 answers; 30 hidden tables answer like one that isn't there"
+    },
+    {
+      "group": "web app",
+      "check": "the Descriptions screens show nothing somebody can't see, also in counts, a search, a way to the next item or an error",
+      "status": "passed",
+      "passed": true,
+      "detail": "56 hidden names on none of 27 answers; 12 hidden items and a hidden model answer like ones that aren't there"
+    },
+    {
+      "group": "web app",
+      "check": "FEC Practice differs from the real model only as listed, and names no real metric",
+      "status": "passed",
+      "passed": true,
+      "detail": "15 files; taken out or changed: 20 lines (description), 6 lines (ending or link), 6 lines (name, ID or data folder)"
     },
     {
       "group": "web app",
