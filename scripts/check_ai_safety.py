@@ -9416,6 +9416,35 @@ def _description_model() -> str:
     return description_screens.model_id(practice_model.KEY)
 
 
+@check("web app", "nothing is signed before the sign-in for it, by this computer's clock and the sign-in service's")
+def _():
+    from unittest import mock
+
+    from countersign_core import clocks, proofs, signing
+    with _proving() as p:
+        before, cookie = p.entries(), p.enter("owner")
+
+        def press(behind) -> tuple[str, list]:
+            body, waits = p.ready(cookie, f"Made up, {behind} seconds"), []
+            assert p.go(cookie, body) == "proved", "the right way isn't proved, so this proves nothing"
+            at = [p.there.times["owner"] - behind]
+
+            def sleep(seconds):
+                waits.append(seconds)
+                at[0] += seconds
+            with mock.patch.object(clocks, "_wall", lambda: at[0]), mock.patch.object(clocks, "_sleep", sleep):
+                return p.press(cookie, body), waits
+        for behind in (6, 28):
+            assert press(behind) == ("clocks", []), f"{behind} seconds behind isn't refused at once"
+        assert p.entries() == before and not p.saved(), "a refusal because of the clocks leaves something behind"
+        assert press(5) == ("signed", [5]), "it doesn't wait for 5 seconds, so the refusals prove nothing"
+        entry = p.entries()[-1]
+        assert entry["signed_at"] == entry["proved_at"] == proofs.moment(p.there.times["owner"]), "a time was changed to make them fit"
+        assert signing.verify(p.project).proofs.ok, "times in the same second don't pass"
+        early = {**entry, "signed_at": proofs.moment(p.there.times["owner"] - 1)}
+        assert "before the person signed in" in proofs.why_not(p.project, early), "an entry signed before its sign-in passes"
+
+
 @check("web app", "one sign-in for a list holds for exactly that list, and a refused list leaves nothing behind")
 def _():
     from countersign_core import description_screens as ds, practice_model as pm, signing

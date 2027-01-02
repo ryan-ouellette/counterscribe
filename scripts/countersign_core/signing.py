@@ -44,7 +44,7 @@ import datetime as dt
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 
-from . import (anchors, audit_trail, catalog_entries, catalog_entry, catalog_shells, ledger, lineage_decision, lineage_signing, metric_link, pbi_items, pbi_links,
+from . import (anchors, audit_trail, catalog_entries, catalog_entry, catalog_shells, clocks, ledger, lineage_decision, lineage_signing, metric_link, pbi_items, pbi_links,
                practice, practice_model, proofs, rules, snapshots)
 from .ledger_store import LedgerStore, ledger_store, problems_of_place
 from .dbt_state import DbtAccess, dbt_access, tests_result
@@ -459,7 +459,7 @@ def plan_descriptions(project: Project, keys: list[str], confirmed: Collection[s
 # ---------------------------------------------------------------- writing
 
 def _now() -> str:
-    return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+    return clocks.now()
 
 
 def _record(project: Project, new: list[dict], head: str, items: list = (), proof: proofs.Proof | None = None,
@@ -495,6 +495,8 @@ def _proof_holds(project: Project, new: list[dict], proof: proofs.Proof | None) 
         return
     if why := proofs.problems(project, new, proof) or [w for w in [lineage_signing.why_not_this_proof(project, proof)] if w]:
         raise ledger.LedgerError(f"Nothing was written: the proof isn't one for {'this decision' if len(new) == 1 else 'exactly this list'} ({why[0]})")
+    if not all(clocks.in_order(e) for e in new):                       # whoever could wait has done so. Never here, where no other program can write
+        raise clocks.ClocksDiffer()
     _later_than_the_last(project, new[0], proof)
 
 

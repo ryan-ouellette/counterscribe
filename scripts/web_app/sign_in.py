@@ -37,7 +37,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import NamedTuple
 
-from countersign_core import audit_trail, proofs, web_identity
+from countersign_core import audit_trail, clocks, proofs, web_identity
 from countersign_core.audit_trail import NoTrail, Trail
 from countersign_core.project import Project
 from countersign_core.settings import ADMIN
@@ -297,6 +297,12 @@ class SignIn:
                 return None, LATE
             proof, found.state, found.proof, found.kept = found.proof, DONE, None, {}
             return proof, ""
+
+    def wait_for_the_clock(self, sid: str, token: str) -> bool:
+        """Whether there was something to wait for. It holds nothing while it waits, and the proof isn't used yet: take_proof asks afterwards whether it still is good."""
+        with self._lock:
+            proof = next((w.proof for w in self._waiting.values() if sid and w.sid == sid and w.token == token and w.state == PROVED), None)
+        return proof is not None and clocks.wait_until(proof.fields()["proved_at"])
 
     def _too_old(self, w: Waiting) -> None:
         if self._clock() > w.until and w.state in (AWAY, PROVED):

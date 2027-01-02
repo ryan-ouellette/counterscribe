@@ -29,6 +29,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from . import access, anchors, audit_trail, ledger, lineage_decision as ld, lineage_rules, lineage_signing as ls, proofs, signing, web_identity
+from .clocks import ClocksDiffer
 from .identity import CHOOSE_ROLE, acting
 from .ledger_store import NO_TRAIL, LedgerBusy, LedgerDown, LedgerUnsure, NoTrail, in_database, ledger_store, problems_of_place, settled
 from .lineage_rules import Row
@@ -110,11 +111,16 @@ class NotHere(RuntimeError):
 
 class NotWritten(RuntimeError):
     """The ledger refused, and nothing was written. busy: another program was writing, so trying again may work. down: its database didn't answer.
-    trail: the audit trail can't be written, and nothing is signed without it."""
+    trail: the audit trail can't be written, and nothing is signed without it. clock: this computer's clock is too far behind the sign-in service's (clocks.py)."""
 
-    def __init__(self, busy: bool, down: bool = False, trail: bool = False):
+    def __init__(self, busy: bool, down: bool = False, trail: bool = False, clock: bool = False):
         super().__init__("the ledger refused it")        # its own words can name an item, so they stay out
-        self.busy, self.down, self.trail = busy, down, trail
+        self.busy, self.down, self.trail, self.clock = busy, down, trail, clock
+
+    @property
+    def result(self) -> str:
+        """What the service answers."""
+        return "busy" if self.busy else "down" if self.down else "no trail" if self.trail else "clocks" if self.clock else "refused"
 
 
 def moves(project: Project) -> str:
@@ -315,6 +321,8 @@ def _write(project: Project, seen: Checked, how: Callable[[Checked, Callable[[],
         raise NotWritten(False, down=True) from None
     except NoTrail:
         raise NotWritten(False, trail=True) from None
+    except ClocksDiffer:
+        raise NotWritten(False, clock=True) from None
     except ledger.LedgerError as e:                  # refused because of what somebody else just did, or for a reason of its own
         now = check(project, seen.wish, seen.role)
         if isinstance(e, ledger.LedgerConflict) or not now.same_as(seen):

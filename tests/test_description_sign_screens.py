@@ -14,6 +14,7 @@ from playwright.sync_api import expect, sync_playwright
 from tests.fake_oidc import PEOPLE, FakeOidc
 from tests.support import ROOT
 from tests.test_batch_proof import GAP, GUESSES, READY
+from tests.test_clocks import AGREE
 from tests.test_practice import not_a_test_run
 from tests.test_sign_in_screens import SignInBrowser
 from tests.test_web_screens import LAPTOP, NARROW, open_browser
@@ -229,6 +230,25 @@ class SignTexts(SignInBrowser):
         self.accessible(page)
         self.shot(page, "9-refused-because-one-changed")
         self.assertEqual(self.entries(), [])
+
+    def test_the_clocks_don_t_agree_and_the_picks_stay(self):
+        page = self.together()
+        page.get_by_role("checkbox", name="support_oppose").uncheck()
+        page.get_by_role("checkbox", name="purpose").check()
+        page.get_by_role("button", name="Read all 4 and sign").click()
+        with self.there.computer_behind(28):
+            self.prove(page, ALL.format(4))
+            expect(page.get_by_text(f"Nothing was signed. {AGREE}", exact=True)).to_be_visible()
+        self.accessible(page)
+        self.shot(page, "13-the-clocks-don-t-agree")
+        self.assertEqual(self.entries(), [])
+        page.get_by_role("button", name="Back", exact=True).click()
+        expect(page.get_by_role("checkbox", name="support_oppose")).not_to_be_checked()
+        expect(page.get_by_role("checkbox", name="purpose")).to_be_checked()
+        page.get_by_role("button", name="Read all 4 and sign").click()
+        self.prove(page, ALL.format(4))                                    # the clock was put right
+        expect(page.get_by_role("status").filter(has_text="Signed")).to_be_visible()
+        self.assertEqual(len(self.entries()), 4)
 
     def marked(self, page, name: str, old: str, now: str = WORDS):
         """The item that changed: its label has an icon and a word, it has a border of its own, and both wordings are there."""

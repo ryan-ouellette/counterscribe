@@ -448,10 +448,10 @@ class Decisions(unittest.TestCase):
                     self.assertIn(wanted, said)
 
     def test_the_same_decision_through_both_is_the_same_line(self):
-        fixed = "2026-12-30T12:00:00+00:00"
         wish = fd.wish("door-counts", words=ODD["other languages"] + " It's \"done\"'); DROP TABLE x; --")
         seen = self.check(wish)
         proof = self.proof(seen)
+        fixed = proof.fields()["proved_at"]
         with mock.patch.object(signing, "_now", return_value=fixed):
             self.write(seen, proof)
         conn = self.as_role("cs_app")

@@ -306,6 +306,9 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 **Commit 2 is built:** change or reject a draft, and sign one or several. One sign-in covers exactly the list that was read, in that order (`proofs.stands_for`): each entry has the same proof, and when one
 of them is missing, extra, changed or moved, none of them counts. All or nothing, in both kinds of ledger. A best guess has to be ticked by name. The ledger's format didn't change. 253 safety checks.
 
+**The clock rule** (`countersign_core/clocks.py`; `docs/web_app.md`, "Two clocks"): a signed-in entry's `signed_at` is never before its `proved_at`. The app waits 5 seconds at most for this computer's clock, before
+anything is locked or checked, and refuses otherwise. Where the ledger is written it only refuses. `verify` fails an entry with the two the wrong way round. Neither time is ever changed. 254 safety checks.
+
 ## Before it: a hostable app with real sign-in (N-001, N-004)
 
 `docs/plans/platform.md` (approved 2026-12-29 with the owner's changes; seven commits). **Commit 1 is built:** signing in to a practice copy through Keycloak

@@ -501,11 +501,12 @@ There are 249 safety checks today. None is removed. These change, and each still
 | Now | 249 | |
 | 1 | 251 | FEC Practice differs from the real model only as listed; the Descriptions screens show nothing hidden, also in counts |
 | 2 | 253 | A batch's proof holds for exactly its list; descriptions are signed on a screen only inside the new limit |
-| 3 | 254 | A screen writes only signed text, only inside the copy, and only after the look |
-| 4 | 256 | The web app can only ask for drafts, never reach AI; a draft made earlier never looks new |
-| 5 | 257 | The catalog program's three metrics and its tokens |
-| 6 | 259 | Access: nobody gives it to themselves, and nothing is saved that doesn't fit; the Overview holds no secret |
-| 7, optional | 260 | Practice people and the real project never mix |
+| The clock rule, after 2 | 254 | Nothing is signed before the sign-in for it, by both clocks (`docs/web_app.md`, "Two clocks") |
+| 3 | 255 | A screen writes only signed text, only inside the copy, and only after the look |
+| 4 | 257 | The web app can only ask for drafts, never reach AI; a draft made earlier never looks new |
+| 5 | 258 | The catalog program's three metrics and its tokens |
+| 6 | 260 | Access: nobody gives it to themselves, and nothing is saved that doesn't fit; the Overview holds no secret |
+| 7, optional | 261 | Practice people and the real project never mix |
 
 **Lines in CLAUDE.md that need your OK:**
 

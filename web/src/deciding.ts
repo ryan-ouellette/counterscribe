@@ -40,6 +40,7 @@ export const stopped = (way: Way): Record<string, string> => ({
   busy: `Couldn't save. Nothing was ${way.done}. Another program was writing to the ledger. Try again in a moment.`,
   down: `Couldn't save. Nothing was ${way.done}. The ledger's database doesn't answer. Try again in a moment.`,
   refused: `Nothing was ${way.done}. The ledger refused it.`,
+  clocks: `Nothing was ${way.done}. This computer's clock and the sign-in service's clock don't agree. Ask your administrator to check the clock, then try again.`,
   'not proved': `Nothing was ${way.done}. You didn't prove that it's you for this decision.`,
   'no trail': whatCameOfIt('no trail', [], way),
   'proof too old': `${whatCameOfIt('late', [], way)}`,

@@ -46,7 +46,7 @@ NOT_SEEN, LINKED, ANCHORED, BACKED_UP, RESTORED, EXPORTED, REMOVED, SETTINGS = (
 LOADED, REWORDED, PUT_ASIDE = "earlier_drafts_loaded", "draft_changed", "draft_rejected"
 _NOT_WRITTEN = {"changed": "the facts had changed", "busy": "another program was writing", "down": "the database didn't answer", "refused": "the ledger refused it",
                 "used": "the check was used or unknown", "expired": "the check was too old", "not_confirmed": "it wasn't confirmed", "not_proved": "there was no proof",
-                "late": "the proof was too old", "no_trail": "this trail couldn't be written"}
+                "late": "the proof was too old", "no_trail": "this trail couldn't be written", "clocks": "this computer's clock and the sign-in service's don't agree"}
 _NOT_IN = {"cancelled": "they came back without signing in", "unreachable": "the sign-in service couldn't be reached", "refused": "the answer couldn't be trusted",
            "again": "it was used, too old or replaced", "no_role": "they have no role here"}
 _NOT_PROVED = {**{k: _NOT_IN[k] for k in _ON_THE_WAY}, "different_person": "somebody else signed in", "no_time": "the service didn't say when they signed in",

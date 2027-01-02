@@ -24,6 +24,7 @@ from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, field
 
 from . import access, description_screens as screens, ledger, model_drafting as md, pbi_review, practice, practice_model, proofs, signing, web_identity
+from .clocks import ClocksDiffer
 from .drafts import DraftError
 from .identity import CHOOSE_ROLE, acting, roles_to_sign_in
 from .ledger_store import NO_TRAIL, LedgerBusy, LedgerDown, LedgerUnsure, NoTrail
@@ -393,6 +394,8 @@ def sign(project: Project, seen: Checked, proof: proofs.Proof | None = None) -> 
         raise NotWritten(False, down=True) from None
     except NoTrail:
         raise NotWritten(False, trail=True) from None
+    except ClocksDiffer:
+        raise NotWritten(False, clock=True) from None
     except ledger.LedgerError as e:
         try:
             now = still(project, seen)

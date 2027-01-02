@@ -41,7 +41,7 @@ from tests.web_server import service as _  # noqa: F401  (puts scripts/web_app o
 import oidc_client  # noqa: E402
 from sign_in import SignIn  # noqa: E402
 
-from countersign_core import practice, settings, settings_edit  # noqa: E402
+from countersign_core import clocks, practice, settings, settings_edit  # noqa: E402
 
 ROLES = {"cs-viewers": "Viewer", "cs-admins": "Admin", "cs-owners": "Business Owner", "cs-analysts": "Business Analyst", "cs-product": "Product Owner"}
 EVERYBODY = [{"match": "*", "see": list(ROLES), "sign": list(ROLES)}]
@@ -109,9 +109,13 @@ class FakeOidc:
                               "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post"]}
         self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
         self.thread.start()
+        # A sign-in here can be dated a little ahead, so no two are in one second. The app's own clock goes along, or a test would really wait for it
+        self.along = mock.patch.object(clocks, "_wall", lambda: max(time.time(), *self.times.values(), 0))
+        self.along.start()
         return self
 
     def __exit__(self, *_) -> None:
+        self.along.stop()
         self.stop()
 
     def stop(self) -> None:
@@ -119,6 +123,10 @@ class FakeOidc:
             self.server.shutdown()
             self.thread.join(10)
             self.server.server_close()
+
+    def computer_behind(self, seconds: float):
+        """This computer's clock, that much behind every sign-in here, as if it stood still."""
+        return mock.patch.object(clocks, "_wall", lambda: max(self.times.values()) - seconds)
 
     # ---- under an address elsewhere
 

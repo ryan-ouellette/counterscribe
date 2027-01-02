@@ -193,6 +193,8 @@ class Descriptions:
 
     def _signed(self, token: str, checked: bool) -> dict[str, Any]:
         session = self._session
+        if not session._clock_is_there(token):
+            return {"result": "not proved"}
         with session._signing:
             proof = None
             if session.sign_in:                          # first, so a check is still good when only the proof is missing
@@ -210,7 +212,7 @@ class Descriptions:
             except description_review.Changed as e:
                 return self._another(e)
             except description_review.NotWritten as e:
-                return {"result": "busy" if e.busy else "down" if e.down else "no trail" if e.trail else "refused"}
+                return {"result": e.result}
         return {"result": "signed", "count": len(written)}
 
     def look(self, token: str) -> dict[str, Any]:

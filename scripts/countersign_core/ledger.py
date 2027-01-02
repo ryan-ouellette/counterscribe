@@ -180,14 +180,14 @@ def _identity_problems(number: int, entry: dict) -> list[str]:
     problems = [f"line {number}: {f} on the entry of somebody who signed in; their name and address are never recorded" for f in GIT_FIELDS if f in entry]
     if "@" in str(entry.get("signer")):
         problems.append(f"line {number}: the signer is written as an address, not as a signer ID")
-    if _moment(entry.get("proved_at")) is None:
+    if moment(entry.get("proved_at")) is None:
         problems.append(f"line {number}: proved_at isn't a time such as 2027-03-26T09:30:00+00:00")
     if not isinstance(entry.get("proof"), str) or not PROOF.fullmatch(entry["proof"]):
         problems.append(f"line {number}: proof isn't the hash of a saved proof")
     return problems
 
 
-def _moment(value: object) -> dt.datetime | None:
+def moment(value: object) -> dt.datetime | None:
     """A time in UTC, to the second, written exactly as 2027-03-26T09:30:00+00:00."""
     try:
         found = dt.datetime.fromisoformat(value) if isinstance(value, str) else None

@@ -146,7 +146,7 @@ export interface Confirm {
 }
 export interface Said { status: string; mark: string }
 
-export type Written = { result: 'signed' | 'withdrawn'; decision?: string } | { result: 'old' | 'used' | 'not confirmed' | 'busy' | 'down' | 'refused' | 'not proved' | 'proof too old' | 'no trail' }
+export type Written = { result: 'signed' | 'withdrawn'; decision?: string } | { result: 'old' | 'used' | 'not confirmed' | 'busy' | 'down' | 'refused' | 'not proved' | 'proof too old' | 'no trail' | 'clocks' }
   | { result: 'changed'; changed: string[]; review: Review }
 /** On the way to the sign-in page, or why not. */
 export type Proving = { result: 'prove'; to: string; which: string } | Exclude<Written, { result: 'signed' | 'withdrawn' }>
@@ -245,7 +245,7 @@ export interface ChangedText { id: string; name: string; where: string; start: s
 export interface TextsChanged { items: ChangedText[]; since: string; rest: string[]; last: string }
 export interface TextsReview { problems: { field: string; item: string; words: string }[]; changed: TextsChanged | null; confirm: TextsConfirm | null }
 export type TextsWritten = { result: 'signed'; count: number } | { result: 'changed'; review: TextsReview }
-  | { result: 'old' | 'used' | 'not confirmed' | 'busy' | 'down' | 'refused' | 'not proved' | 'proof too old' | 'no trail' }
+  | { result: 'old' | 'used' | 'not confirmed' | 'busy' | 'down' | 'refused' | 'not proved' | 'proof too old' | 'no trail' | 'clocks' }
 export type TextsProving = { result: 'prove'; to: string; which: string } | Exclude<TextsWritten, { result: 'signed' }>
 export interface TextsWaiting { state: State; claims: string[]; confirm: TextsConfirm | null; kept: { items: string[]; ticked: string[]; together: boolean; role: string } }
 export type DraftChanged = { result: 'saved' | 'rejected'; item: DescriptionItem } | { result: 'changed'; words: string; item: DescriptionItem } | { result: 'not saved'; words: string }

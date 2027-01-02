@@ -14,6 +14,7 @@ from unittest import mock
 from playwright.sync_api import expect
 
 from tests.fake_oidc import PEOPLE
+from tests.test_clocks import AGREE
 from tests.test_sign_in_screens import SignInBrowser
 from tests.test_web_screens import LAPTOP, NARROW
 
@@ -203,6 +204,30 @@ class ProofScreens(SignInBrowser):
         self.tick(page)
         self.prove(page)
         expect(page.get_by_role("status").filter(has_text="Signed.")).to_be_visible()
+
+    def test_the_clocks_don_t_agree(self):
+        """Said, and everything typed is still there: for a decision, and for Withdraw."""
+        page = self.ready()
+        with self.there.computer_behind(28):
+            self.prove(page)
+            expect(page.get_by_text(f"Nothing was signed. {AGREE}", exact=True)).to_be_visible()
+        page.get_by_role("button", name="Back to the form").click()
+        self.assertEqual([page.get_by_label("How it's loaded").input_value(), page.get_by_label("Kind of source").input_value()], [WORDS, "file upload"])
+        self.assertEqual(self.signed(), 0)
+        self.go_on(page)
+        self.tick(page)
+        self.prove(page)
+        page.get_by_role("button", name="Withdraw what you just signed").click()
+        page.get_by_label("Reason").fill("The team loads them another way now")
+        self.go_on(page)
+        self.tick(page)
+        with self.there.computer_behind(28):
+            self.prove(page, button=TAKE)
+            expect(page.get_by_text(f"Nothing was withdrawn. {AGREE}", exact=True)).to_be_visible()
+        self.accessible(page)
+        page.get_by_role("button", name="Back to the form").click()
+        expect(page.get_by_label("Reason")).to_have_value("The team loads them another way now")
+        self.assertEqual(self.signed(), 1)
 
     def test_the_back_button(self):
         page = self.ready()

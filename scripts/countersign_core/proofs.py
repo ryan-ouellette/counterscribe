@@ -14,6 +14,8 @@
     last(project, signer)      when this signer last proved who they are
     made_too_early(...)        whether a token says that the person signed in after it was made, past what is allowed. The one place that compares the two
 
+An entry that says it was signed before the person signed in for it doesn't count, whatever its proof says (clocks.py).
+
 A batch (signing.py) has one proof for all its entries. What is hashed is then the whole list, in order, how many there are, and which ones the person added back
 by hand. So the proof holds for exactly that list: with one entry missing, extra, changed or moved, it holds for none of them. The hash of a batch is of another form
 than that of one entry, so neither can stand in for the other, also when a batch has only one.
@@ -43,7 +45,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
-from . import ledger, web_identity
+from . import clocks, ledger, web_identity
 from .fingerprint import canonical, sha256_text
 from .kept import FOLDERS, PROOFS, KeptError, kept
 from .ledger_store import ledger_store
@@ -306,6 +308,8 @@ def why_not(project: Project, entry: dict, batches: dict[str, str] | None = None
 def _why_not(project: Project, entries: list[dict]) -> str:
     if not entries:
         return f"{WRONG}: it isn't in the ledger"
+    if not all(clocks.in_order(e) for e in entries):     # the entry says so itself, so also where its proof isn't
+        return f"{WRONG}: it says that it was signed before the person signed in for it"
     entry = entries[0]
     if not ledger.PROOF.fullmatch(str(entry.get("proof"))):
         return MISSING

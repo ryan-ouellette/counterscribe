@@ -93,8 +93,14 @@ in the app's memory, never in the address or the browser.
 | The time for this check ran out | More than 10 minutes passed. Press **Check again** |
 | Your proof wasn't used in time | A proof is good for one minute after you come back. Press **Check again** |
 | You went to the sign-in page again from another window | One proof at a time for each session. The newer one counts |
+| This computer's clock and the sign-in service's clock don't agree | See "Two clocks" below. Ask your administrator to check the clock, then press **Check again** |
 | Nothing was signed, because the facts changed. Or: Someone signed this decision in the meantime | It says what changed. Read, tick, type and prove it again |
 | The answer couldn't be trusted, or the service can't be reached | As when signing in: the window you started the app from says why |
+
+**Two clocks.** A signature has two times, and they come from two clocks: `proved_at`, when the sign-in service says you signed in for it, and `signed_at`, when this computer wrote it. Nobody signs before
+they proved who they are, so `signed_at` may never be the earlier one. The same second is fine. If this computer's clock is up to 5 seconds behind, the app waits until it has caught up, and only then checks everything and signs. If it is
+further behind, nothing is signed. Neither time is ever changed or rounded to make them fit. This holds for one description, a list, a lineage decision and Withdraw. `verify` fails an entry with the two the wrong way round and names it. An entry
+signed with git has one clock, so this isn't asked about it.
 
 **What is kept.** With `-People` all of it is in the database, not in files. The ledger entry says that a sign-in stands behind it, when you proved it, and the hash of the whole proof. The proof itself is kept beside the ledger (for a ledger in a file: in `governance/private/proofs/`): the token, the
 service's public key, a random part and the name of the claim that says who you are. It holds no name and no email, and is never in git. Entry, definition and proof are saved together or not at all.
@@ -111,6 +117,7 @@ database's password is only in that one's memory. For a ledger in a file, the co
 | not checked: whether this key really belongs to the sign-in service | This command uses no network, so it can't know. Compare the fingerprint with the keys that the service publishes |
 | Proof missing | The entry's proof isn't there. That decision stops counting, and the check fails |
 | Proof doesn't match | The file was changed in any part, belongs to something else, or uses the sign-in of another entry. The same |
+| It says that it was signed before the person signed in for it | The entry's two times are the wrong way round. It stops counting, and the check fails. See "Two clocks" above |
 | Proofs that no entry uses | A signature that was stopped halfway. Harmless, and never deleted |
 
 ## Who sees what

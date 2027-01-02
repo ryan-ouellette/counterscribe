@@ -58,7 +58,7 @@ WITHDRAW = "withdraw"                                    # the kind of a form th
 _SID: ContextVar[str] = ContextVar("session_number", default="")                   # the session this request came with
 NOT_THERE = lineage_screens.NO_TABLE
 WHY = {"used": "used", "old": "expired", "not confirmed": "not_confirmed", "busy": "busy", "down": "down", "refused": "refused", "changed": "changed", "not proved": "not_proved",
-       "proof too old": "late", "no trail": "no_trail"}  # how the audit trail says why nothing was written
+       "proof too old": "late", "no trail": "no_trail", "clocks": "clocks"}  # how the audit trail says why nothing was written
 NOT_SIGNED_NOW = "That decision isn't signed any more. Read again to see what is."
 
 
@@ -454,7 +454,16 @@ class Session:
             self.sign_in.trail.count(audit_trail.NOT_WITHDRAWN if withdraws else audit_trail.NOT_SIGNED, web_identity.current().signer, WHY[found["result"]])
         return found
 
+    def _clock_is_there(self, token: str) -> bool:
+        """Before anything is locked or checked, so every check comes after the wait, and nobody else waits with them: this computer's clock may be a few seconds
+        behind the sign-in service's (clocks.py). No: meanwhile they aren't who they were when this request came in."""
+        if self.sign_in is None or not self.sign_in.wait_for_the_clock(_SID.get(), token):
+            return True
+        return self.sign_in.who(_SID.get())[0] == web_identity.current()
+
     def _written(self, token: str, checked: bool, name: str, withdraws: bool, how: Callable) -> dict:
+        if not self._clock_is_there(token):
+            return {"result": "not proved"}
         with self._signing:
             proof = None
             if self.sign_in:                             # first, so a check is still good when only the proof is missing
@@ -474,7 +483,7 @@ class Session:
             except lineage_review.Changed as e:
                 return self._changed(e, review)
             except lineage_review.NotWritten as e:
-                return {"result": "busy" if e.busy else "down" if e.down else "no trail" if e.trail else "refused"}
+                return {"result": e.result}
             finally:
                 self._forget()
         return {"result": DONE[withdraws], **({"decision": lineage_screens.decision_id(review.seen.writes[1])} if self.sign_in else {})}
