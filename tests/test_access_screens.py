@@ -14,6 +14,7 @@ from tests.fake_oidc import PEOPLE, FakeOidc
 from tests.support import ROOT
 from tests.test_practice import not_a_test_run
 from tests.test_web_screens import LAPTOP, NARROW, open_browser
+from tests.waiting import each
 from tests.web_server import serving
 
 from countersign_core import access, lineage_screens, lineage_seen, practice, settings_edit
@@ -92,7 +93,7 @@ class AccessScreens(proving.SignInBrowser):
         self.shot(page, "3-something-you-dont-have-access-to")
         decide = page.locator("section.card").filter(has=page.get_by_role("heading", level=2, name="Decide", exact=True))
         expect(decide).to_contain_text(access.PART_HIDDEN)
-        for button in decide.get_by_role("button").all():
+        for button in each(decide.get_by_role("button")):
             expect(button).to_have_attribute("aria-disabled", "true")
             expect(button).to_have_accessible_description(f"Not available: {access.PART_HIDDEN}")
         if SHOTS:

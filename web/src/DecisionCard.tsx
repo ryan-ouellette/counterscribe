@@ -4,6 +4,7 @@ import { cardOf, type Deciding } from './deciding'
 import { toTable } from './go'
 import { Blocked, upper, type Action } from './parts'
 import { Above, AfterForm, fieldOf, Roles, Step, Wrong } from './Steps'
+import { momentInZone } from './times'
 
 interface Card { d: Decision; on: Deciding; group?: string; here?: string; nobody?: string; again: (d: Decision) => void }
 
@@ -26,7 +27,7 @@ export function DecisionCard({ d: read, on, group = '', here, nobody, again }: C
       {d.source_kind && <p>{upper(d.source_kind)}, {d.team}</p>}
       {d.until && <p>Accepted until {d.until}{d.times > 1 && `, accepted ${d.times} times`}</p>}
       <p className="muted small">
-        {gone ? 'Withdrawn' : 'Signed'} by a {d.role || 'signer whose role was not recorded'} on {d.signed_on}.{' '}
+        {gone ? 'Withdrawn' : 'Signed'} by a {d.role || 'signer whose role was not recorded'} on {momentInZone(d.signed_at)}.{' '}
         {!gone && `${upper(d.state)}${d.counts ? '' : ', so it counts for nothing'}.`}
       </p>
       {d.remarks.map((r) => <p key={r} className="small">{upper(r)}</p>)}

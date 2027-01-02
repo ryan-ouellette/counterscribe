@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
@@ -175,6 +176,23 @@ class SettingsTest(TempProject):
         self.set_setting("retention.backup_days", 30)
         self.set_setting("notices.naming_notice_every_days", 14)
         self.assertEqual(load_settings(self.project).get("retention.backup_days"), 30)   # recorded-only values may change
+
+    def test_the_time_zone_is_the_viewers_or_a_real_one(self):
+        for zone in ("local", "UTC", "America/New_York", "Asia/Kolkata", "America/Argentina/Buenos_Aires"):
+            with self.subTest(zone):
+                self.set_setting("display.time_zone", zone)
+                self.assertEqual(load_settings(self.project).get("display.time_zone"), zone)
+        for zone, says in (("America/New York", "did you mean America/New_York?"), ("america/new_york", "did you mean America/New_York?"), ("EST", "isn't a time zone"),
+                           ("Factory", "isn't a time zone"), ("../../etc/passwd", "isn't a time zone"), ("", "isn't a time zone"), (-5, "must be local or the name of a time zone"),
+                           (None, "must be local or the name of a time zone")):
+            with self.subTest(zone):
+                self.set_setting("display.time_zone", zone)
+                self.assertIn(says, self.problems()[0])
+        with mock.patch.object(S, "_time_zones", return_value=frozenset()):           # a computer without the list: never taken as right
+            self.set_setting("display.time_zone", "America/New_York")
+            self.assertIn("can't be checked", self.problems()[0])
+            self.set_setting("display.time_zone", "local")
+            self.assertEqual(load_settings(self.project).get("display.time_zone"), "local")
 
     def test_signing_in_is_off_and_its_settings_are_checked(self):
         for path in (DEMO, TEMPLATE):

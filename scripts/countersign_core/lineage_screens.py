@@ -355,7 +355,7 @@ def again(signed: Fact, place: str, answers: dict[str, str], sources: Iterable[t
     node and name of each table a link names. wrong: beside which field, and why that answer no longer fits."""
     return plain({"id": decision_id(signed.item), "kind": signed.kind, "title": AGAIN.format(WORDS[signed.kind]), "place": place_id(place), "sources": [{"id": place_id(key), "name": name} for key, name in sources],
                   **{field: Exact(answers[field]) for field in ("words", "source_kind", "team", "until")},
-                  "signed_on": day_words(signed.signed_on), "remarks": signed.remarks(), "wrong": [{"field": about_, "words": words} for about_, words in wrong]})
+                  "signed_at": Exact(signed.signed_at), "remarks": signed.remarks(), "wrong": [{"field": about_, "words": words} for about_, words in wrong]})
 
 
 def _around(line: str, said: list[str]) -> str:
@@ -394,7 +394,7 @@ def _said_of(f: Fact) -> dict[str, Any]:
     """One signed decision: what was said, by which role and when, and whether it counts. Never who signed."""
     kind = WORDS[f.kind]
     return {"id": decision_id(f.item), "kind": kind[0].upper() + kind[1:], "about": f.label, "filled_from": list(f.sources), "words": Exact(f.words),
-            "source_kind": f.source_kind, "team": f.team, "state": f.state, "counts": f.counts, "role": f.signer_role, "signed_on": day_words(f.signed_on),
+            "source_kind": f.source_kind, "team": f.team, "state": f.state, "counts": f.counts, "role": f.signer_role, "signed_at": Exact(f.signed_at),
             "until": day_words(f.expires_on) if f.expires_on else "", "times": f.times, "remarks": f.remarks()}
 
 

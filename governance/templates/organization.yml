@@ -55,7 +55,7 @@ signing:
     roles: []                              # who may sign in bulk; when it is on, each also in allowed_roles; [] is nobody
     max_items: 50                          # the largest batch, 2 to 1000; a larger set is refused, never cut short
   require_sign_in: false                   # true: every signature needs a sign-in in the web app, so sign.py refuses to sign or
-                                           # withdraw. Only lineage decisions have a screen, so nothing else could be signed then
+                                           # withdraw. Then only lineage decisions can be signed, and in a practice copy descriptions too
 
 sign_in:                                   # signing in to the web app through your own sign-in service (OpenID Connect). Used when
                                            # adapters.web_identity is sso; docs/plans/platform.md, section 2.1
@@ -515,3 +515,7 @@ retention:
 notices:
   naming_notice_every_days: 7              # recorded only: the naming digest
   admin_alert_after: 5                     # recorded only: notices with no rename, waiver or snooze
+
+display:
+  time_zone: local                         # the web app's times: local (each person's own time zone), or one for everybody, such as
+                                           # America/New_York. Times are always kept in UTC

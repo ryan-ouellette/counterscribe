@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { ask, asProblem, isStopped, send, type DescriptionDraft, type DescriptionItem, type DraftChanged, type Problem } from './api'
 import { Stands } from './Descriptions'
 import { LOOKS, RISK_ICON } from './generated/core'
-import { DESCRIPTIONS, takeProving, toDescription } from './go'
-import { Blocked, Failed, Icon, moment, momentDay, Title, upper, Working, Yours } from './parts'
+import { DESCRIPTIONS, PUBLISH, takeProving, toDescription } from './go'
+import { Blocked, Failed, Icon, Title, upper, Working, Yours } from './parts'
 import { AfterPicking, Before, Mark, marked, WhatChanged } from './Signing'
 import { useSigningTexts } from './signingTexts'
 import { Above, Result, Roles } from './Steps'
+import { moment, momentDay, momentInZone } from './times'
 
 const YES = LOOKS['Traced']!.icon
 const NO = LOOKS['Broken chain']!.icon
@@ -49,6 +50,7 @@ function Item({ item, put, readAgain }: { item: DescriptionItem; put: (i: Descri
         {item.facts.map((f) => <span key={f} className="muted">{f}</span>)}
       </p>
       {item.why && <p className="muted">{item.why}.</p>}
+      {item.group === 'waiting' && !item.cant.length && <p>The signed text isn't in the model file yet. <a href={PUBLISH}>Go to Publish</a></p>}
       <Yours of={item} />
       <div className="texts">
         <section className="card">
@@ -59,7 +61,7 @@ function Item({ item, put, readAgain }: { item: DescriptionItem; put: (i: Descri
           <section className="card">
             <h2>Signed</h2>
             {item.signed.text && <p className="text">{item.signed.text}</p>}
-            <p className="muted small">By the {item.signed.role} on {item.signed.on}.{item.signed.guess && ' It was a best guess.'}</p>
+            <p className="muted small">By the {item.signed.role} on {momentInZone(item.signed.at)}.{item.signed.guess && ' It was a best guess.'}</p>
           </section>
         )}
       </div>
@@ -110,7 +112,7 @@ function Do({ item, put, readAgain }: { item: DescriptionItem; put: (i: Descript
   const changed = step.is === 'pick' ? step.changed : null
   const other = changed?.items[0]
   useEffect(() => { if (changed) setSure(false) }, [changed]) // they ticked other words
-  if (step.is === 'signed') return <Result title="Signed.">It isn't in the model yet.</Result>
+  if (step.is === 'signed') return <Result title="Signed.">It isn't in the model yet. <a href={PUBLISH}>Publish it</a></Result>
   const first = d?.guess && !sure ? 'Tick that you checked this best guess.' : item.roles.length && !role ? 'Choose the role you sign in.' : ''
   return (
     <section className="card">

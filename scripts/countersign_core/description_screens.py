@@ -23,7 +23,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import access, ledger, model_drafting as md, pbi_items as pi
-from .lineage_decision import day_words
 from .lineage_screens import Exact, Gone, _listed, plain, short_id
 from .lineage_view import plural
 from .pbip_model import Table
@@ -211,7 +210,7 @@ def find(state: State, which: str) -> tuple[str, md.ModelRun, md.Target]:
 
 
 def moment(at: Any) -> str:
-    """A time in UTC, for the page to show in the time zone of the person looking (parts.tsx). Nothing when it can't be read."""
+    """A time in UTC, for the page to show in the time zone of the person looking (times.ts). Nothing when it can't be read."""
     try:
         found = dt.datetime.fromisoformat(str(at or ""))
     except ValueError:
@@ -268,7 +267,7 @@ def _signed(state: State, key: str, patterns: Any) -> dict[str, Any] | None:
     if s.entry is None or s.entry.get("action") != "sign":
         return None
     text = (s.definition or {}).get("description")
-    return {"text": Exact(NOT_SHOWN if patterns.found_in(text) else text) if text else "", "role": s.entry.get("signer_role") or "", "on": day_words(s.entry["signed_on"]),
+    return {"text": Exact(NOT_SHOWN if patterns.found_in(text) else text) if text else "", "role": s.entry.get("signer_role") or "", "at": moment(s.entry["signed_at"]),
             "guess": (s.definition or {}).get("basis") == "best_guess", "why": s.reason}
 
 

@@ -43,7 +43,7 @@ from .identity import Acting, Identity, acting
 from .ledger_store import ledger_store
 from .model_files import ModelFileRefused, checked_path, read_model_bytes
 from .model_pieces import model_items
-from .model_write_log import LEFT_OUT, REFUSED, UNDONE, WRITTEN, read_log
+from .model_write_log import LEFT_OUT, REFUSED, UNDONE, WRITTEN, last_written, read_log
 from .pbip_model import LINK_ANNOTATION, Measure, Model, parse_link, read_model
 from .project import DEFAULT_ROOT, Project
 from .rubric import load_rubric, rubric_version
@@ -70,7 +70,11 @@ LEFT_OUT_WORDS = {"unsigned": "not signed", "edited": "edited since signing", "c
 
 
 class WritebackError(Exception):
-    """Nothing was written, and why."""
+    """Nothing was written, and why. reasons: the same by its codes, where there are some."""
+
+    def __init__(self, text: str, reasons: "list[Reason] | tuple[Reason, ...]" = ()):
+        super().__init__(text)
+        self.reasons = tuple(reasons)
 
 
 @dataclass(frozen=True)
@@ -180,6 +184,7 @@ class Plan:
     max_bytes: int = 0
     hides: Callable[[str], Any] = lambda text: ()               # the identity patterns: never print a match
     again: Callable[[], "Plan"] | None = None                   # makes the same plan from what is there now
+    refuses: Callable[[Path], Reason | None] = lambda folder: None      # a screen's own limit, asked again right before each file is replaced
 
     @property
     def stops(self) -> list[Reason]:
@@ -544,13 +549,6 @@ def _make_files(plan: Plan, run: Any, texts: dict[str, Block]) -> None:
 
 # ---------------------------------------------------------------- planning a write
 
-def _last_written(entries: list[dict], key: str, text_sha: str) -> str | None:
-    """The date this very text was last written to the item, from the write log."""
-    dates = [e["at"][:10] for e in entries if e["event"] == WRITTEN
-             for i in e.get("items", []) if i.get("item") == key and i.get("after") == text_sha != i.get("before")]
-    return dates[-1] if dates else None
-
-
 def _why_not(run: Any, target: Any, s: pbi_items.PbiStatus, version: int) -> tuple[str, str] | None:
     """(code, reason) when an item can't be written; None when its signed text can be."""
     if s.status == ledger.UNSIGNED:
@@ -721,7 +719,7 @@ def plan_write(project: Project, model: str, filters: Filters | None = None, inc
         if not in_model:
             why = _why_not(run, target, s, version)
             if why is None:
-                date = _last_written(log, key, pbi_items.text_sha(s.definition["description"]))
+                date = last_written(log, key, pbi_items.text_sha(s.definition["description"]))
                 put_back = bool(date) and key in include         # --include is then used up on the description
                 if date and not put_back:
                     why = "taken_out", f"written on {date} and taken out since: add it back with --include"
@@ -840,6 +838,28 @@ def backups(project: Project, model: str | None = None) -> list[BackupInfo]:
         except WritebackError as e:
             line = str(e)
         found.append(BackupInfo(folder.name, folder.parent.name, line))
+    return found
+
+
+@dataclass(frozen=True)
+class Kept:
+    """One backup, for a screen: what it was made for, and the hash of each file before and after."""
+    backup_id: str
+    made_for: str                               # WRITTEN or UNDONE
+    undoes: str | None
+    at: str                                     # in UTC
+    count: int
+    files: dict[str, tuple[bytes, str]]         # file -> (exactly what it held, the hash of what was written over it)
+
+
+def history(project: Project, model: str) -> list[Kept]:
+    """Every backup of one model, oldest first. Raises WritebackError when one is damaged."""
+    found = []
+    for folder in _backup_folders(project, model):
+        manifest, files = _read_backup(folder)
+        at = dt.datetime.strptime(folder.name[:16], "%Y%m%dT%H%M%SZ").replace(tzinfo=dt.timezone.utc).isoformat(timespec="seconds")
+        found.append(Kept(folder.name, manifest["made_for"], manifest.get("undoes"), at, sum(len(f["items"]) for f in manifest["files"]),
+                          {f["file"]: (files[f["file"]], f["sha256_after"]) for f in manifest["files"]}))
     return found
 
 
@@ -1009,12 +1029,19 @@ def _replace_model_file(folder: Path, change: FileChange, max_bytes: int) -> Rea
                 pass
 
 
-def write_plan(plan: Plan, count: int) -> Outcome:
+def _is_still(plan: Plan, f: FileChange) -> bool:
+    try:
+        return read_model_bytes(plan.folder, f.file, plan.max_bytes) == f.before
+    except (OSError, ModelFileRefused):
+        return False
+
+
+def write_plan(plan: Plan, count: int, whole: bool = False) -> Outcome:
     """Write a plan a person has read. count: the number they typed. Everything is read again first; a file
-    where anything differs from the plan is refused as a whole, and the others go on."""
+    where anything differs from the plan is refused as a whole, and the others go on. whole (a screen): then nothing is written at all."""
     if plan.stops:
         log_refusal(plan)
-        raise WritebackError("; ".join(r.text for r in plan.stops))
+        raise WritebackError("; ".join(r.text for r in plan.stops), plan.stops)
     if not plan.files or count != plan.count:
         raise WritebackError(f"that isn't the number of {plan.noun}s")
     now = plan.again()
@@ -1022,7 +1049,7 @@ def write_plan(plan: Plan, count: int) -> Outcome:
         now.write_problems.append(Reason("ledger_changed", "the ledger changed since the diff was shown: run this again"))
     if now.stops:
         log_refusal(now)
-        raise WritebackError("; ".join(r.text for r in now.stops))
+        raise WritebackError("; ".join(r.text for r in now.stops), now.stops)
 
     result = Outcome(refused_files=list(plan.refused_files))
     fresh = {f.file: f for f in now.files}
@@ -1033,6 +1060,10 @@ def write_plan(plan: Plan, count: int) -> Outcome:
             ready.append(f)
         else:
             result.refused_files.append((f.file, Reason("file_changed", f"{f.file} changed since the diff was shown")))
+    not_as_shown = WritebackError("the model changed since it was shown, so nothing was written", [Reason("file_changed", "the model changed since it was shown")])
+    if whole and (result.refused_files or len(now.files) != len(plan.files)):
+        _log(plan, REFUSED, plan.count, reason="file_changed", undoes=plan.undoes)
+        raise not_as_shown
     backup = None
     if ready:
         try:
@@ -1040,15 +1071,21 @@ def write_plan(plan: Plan, count: int) -> Outcome:
         except OSError:
             raise WritebackError("the backup couldn't be saved, so nothing was written to the model") from None
         result.backup_id = backup.name
+    if whole and not all(_is_still(plan, f) for f in ready):        # the last look at all of them, before the first one is replaced
+        shutil.rmtree(backup, ignore_errors=True)
+        _log(plan, REFUSED, plan.count, reason="file_changed", undoes=plan.undoes)
+        raise not_as_shown
 
     log_name, logging = plan.project.rel(plan.project.model_writes_log), True
     for f in ready:
         if not logging:
             result.refused_files.append((f.file, Reason("write_log", f"{f.file} wasn't written: {log_name} can't be added to")))
             continue
-        why = _replace_model_file(plan.folder, f, plan.max_bytes)
+        why = plan.refuses(plan.folder) or _replace_model_file(plan.folder, f, plan.max_bytes)
         if why is not None:
-            result.refused_files.append((f.file, why))
+            result.refused_files += [(x.file, why) for x in (ready[ready.index(f):] if whole else [f])]
+            if whole:                                            # what is written already stays, and nothing more is added to it
+                break
             continue
         result.written.append(f)
         try:

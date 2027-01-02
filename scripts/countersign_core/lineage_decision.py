@@ -90,6 +90,7 @@ class Signed:
     why: str = ""                                    # why the stored definition can't be used
     signer_role: str = ""
     signed_on: str = ""
+    signed_at: str = ""                              # the same signature's time, in UTC
     times: int = 1                                   # how often it was signed, renewals included
 
 
@@ -118,6 +119,7 @@ class Fact:
     team: str = ""
     signer_role: str = ""
     signed_on: str = ""
+    signed_at: str = ""
     expires_on: str = ""
     confirm: bool = False                            # it still counts, and was signed so long ago that someone should confirm it
     ends_soon: bool = False

@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { asProblem, ask, isStopped, useNewest, type Place, type Places, type TablePage } from './api'
 import type { Deciding } from './deciding'
-import { Blocked, day, plural, upper } from './parts'
+import { Blocked, plural, upper } from './parts'
 import { Above, AfterForm, fieldOf, Roles, Step, Told, Wrong } from './Steps'
+import { day, momentInZone } from './times'
 
 // Making a decision about a table: the buttons, and the form of each kind. The steps after a form are in Steps.tsx.
 
@@ -54,7 +55,7 @@ function Form({ t, on, step, cancel }: { t: TablePage; on: Deciding; step: Extra
   return (
     <Step on={on} title={on.title}>
       <Above said={said} calm={calm} />
-      {old && <p>These are the answers signed on {old.signed_on}.{old.remarks.map((r) => ` ${upper(r)}.`)}</p>}
+      {old && <p>These are the answers signed on {momentInZone(old.signed_at)}.{old.remarks.map((r) => ` ${upper(r)}.`)}</p>}
       <Wrong on={on} id={id} problems={problems} labels={labels} old={step.old} />
       <form className="fields" noValidate onSubmit={(e) => { e.preventDefault(); on.check() }}>
         {action.places.length > 1 ? (

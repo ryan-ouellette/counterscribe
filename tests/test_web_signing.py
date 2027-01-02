@@ -189,7 +189,7 @@ class Signing(Service):
         def look(value, key=""):
             for k, v in value.items() if isinstance(value, dict) else ((key, v) for v in value) if isinstance(value, list) else ():
                 look(v, k)
-            if isinstance(value, str) and re.search(r"\d{4}-\d\d-\d\d", value) and key not in ("read_at", "first_day", "last_day"):
+            if isinstance(value, str) and re.search(r"\d{4}-\d\d-\d\d", value) and key not in ("read_at", "first_day", "last_day", "signed_at"):
                 left.append(value)
         look(seen)
         self.assertEqual(set(left), {words})

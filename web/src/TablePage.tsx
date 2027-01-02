@@ -6,9 +6,10 @@ import { DecisionCard } from './DecisionCard'
 import { COVERAGE, takeProving, takeWanted, toMap } from './go'
 import { ACCEPTED_ICON } from './generated/core'
 import { Unread } from './Map'
-import { Failed, Icon, local, Nobody, Status, Title, upper, Working, Yours } from './parts'
+import { Failed, Icon, Nobody, Status, Title, upper, Working, Yours } from './parts'
 import { Picture } from './Picture'
 import { Result } from './Steps'
+import { local } from './times'
 
 export function TablePage({ id }: { id: string }) {
   const { answer: t, before, problem, readAgain } = useRead<Page>(`/api/lineage/tables/${encodeURIComponent(id)}`)

@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import mark from '../counterscribe-mark.svg'
-import { ask, asProblem, isStopped, useNewest, whenRead, whenSignedOut, type Problem, type Session } from './api'
+import { ask, asProblem, isStopped, useNewest, whenRead, whenSignedOut, whenWaiting, Problem, type Session } from './api'
 import { Coverage, EVERYTHING } from './Coverage'
 import { Decisions } from './Decisions'
 import { Description } from './Description'
 import { Descriptions, NEEDS } from './Descriptions'
 import { MOTTO, NAME, RISK_ICON } from './generated/core'
-import { arrived, COVERAGE, DECISIONS, DESCRIPTIONS, toMap, TRAIL, usePlace, type Place } from './go'
+import { arrived, COVERAGE, DECISIONS, DESCRIPTIONS, PUBLISH, toMap, TRAIL, usePlace, type Place } from './go'
 import { Map } from './Map'
 import { Failed, Icon, People } from './parts'
 import { NoAccess, NotSetUp, SignIn, Who } from './SignIn'
 import { NO_ACCESS } from './signingIn'
+import { Publish } from './Publish'
 import { TablePage } from './TablePage'
+import { showIn } from './times'
 import { Together } from './Together'
 import { Trail } from './Trail'
 
@@ -19,6 +21,7 @@ export function App() {
   const [session, setSession] = useState<Session>()
   const [problem, setProblem] = useState<Problem>()
   const [decisions, setDecisions] = useState<number | null>(null)
+  const [waits, setWaits] = useState<number | null>(null)
   const [wanted, setWanted] = useState(EVERYTHING) // what Coverage shows, so going back to it finds it as it was
   const [listed, setListed] = useState(NEEDS)
   const asked = usePlace()
@@ -27,14 +30,14 @@ export function App() {
   const load = useCallback(() => {
     setProblem(undefined)
     ask<Session>('/api/session', {}, newest()).then(
-      (found) => { setProblem(undefined); setSession(found) },
+      (found) => { const cant = showIn(found.time_zone); setProblem(cant ? new Problem(cant) : undefined); setSession(found) },
       (e) => isStopped(e) || setProblem(asProblem(e)))
   }, [newest])
   useEffect(load, [load])
 
   // Nobody is signed in any more: every screen goes at once, and the service says why
   const shown = useRef(false)
-  const start = useCallback(() => { setSession(undefined); setDecisions(null); load() }, [load])
+  const start = useCallback(() => { setSession(undefined); setDecisions(null); setWaits(null); load() }, [load])
   useEffect(() => whenSignedOut(start), [start])
   useEffect(() => {
     const back = (e: PageTransitionEvent) => { if (e.persisted) start() } // the browser kept this page as it was, and somebody may have signed out since
@@ -46,6 +49,7 @@ export function App() {
   useEffect(() => { if (session && state === 'in') { shown.current = true; arrived() } }, [session, state])
 
   useEffect(() => whenRead((found) => setDecisions(found.decisions)), [])
+  useEffect(() => whenWaiting(setWaits), [])
 
   // Nothing is shown before it is known whether this is a practice copy
   if (problem?.why === NO_ACCESS) return (
@@ -87,6 +91,7 @@ export function App() {
             <Tab to={DECISIONS} on={place.screen === 'decisions'}>{decisions === null ? 'Decisions' : `Decisions (${decisions})`}</Tab>
             <span className="group" aria-hidden="true">Descriptions</span>
             <Tab to={DESCRIPTIONS} on={place.screen === 'descriptions' || place.screen === 'together'}>Models</Tab>
+            <Tab to={PUBLISH} on={place.screen === 'publish'}>{waits === null ? 'Publish' : `Publish (${waits})`}</Tab>
             {sign_in?.trail && <span className="group" aria-hidden="true">Admin</span>}
             {sign_in?.trail && <Tab to={TRAIL} on={place.screen === 'trail'}>Audit trail</Tab>}
           </nav>
@@ -127,6 +132,7 @@ function Screen({ place, list, coverage, descriptions }: { place: Place; list: (
     case 'decisions': return <Decisions />
     case 'descriptions': return place.id ? <Description key={place.id} id={place.id} /> : descriptions
     case 'together': return <Together key={place.id} id={place.id} list={(show) => list(place.id, show)} />
+    case 'publish': return <Publish />
     case 'trail': return <Trail />
     default: return coverage
   }

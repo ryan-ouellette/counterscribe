@@ -2,7 +2,8 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import type { Confirm, Said } from './api'
 import type { Deciding, Problems } from './deciding'
 import { DECISIONS } from './go'
-import { local, plural, Status, upper } from './parts'
+import { plural, Status, upper } from './parts'
+import { local } from './times'
 
 // What signing and withdrawing show alike: a step's heading, what is wrong with a form, the confirm step, and how it ended when nothing was written.
 
@@ -166,8 +167,9 @@ function Is({ said }: { said: Said }) {
 }
 
 /** After it was written: the keyboard's place moves here, and what changes in it later is read aloud. */
-export function Result({ title, children }: { title: string; children: ReactNode }) {
+/** not: nothing came of it, or not all, so it must not look like a success. */
+export function Result({ title, not, children }: { title: string; not?: boolean; children: ReactNode }) {
   const place = useRef<HTMLParagraphElement>(null)
   useEffect(() => place.current?.focus(), [])
-  return <p ref={place} tabIndex={-1} role="status" className="card signed"><b>{title}</b> {children}</p>
+  return <p ref={place} tabIndex={-1} role="status" className={not ? 'card failed' : 'card signed'}><b>{title}</b> {children}</p>
 }

@@ -44,6 +44,10 @@ SIGNING, WITHDRAWING, NOT_SIGNED, NOT_WITHDRAWN = "signing", "withdrawing", "sig
 NOT_SEEN, LINKED, ANCHORED, BACKED_UP, RESTORED, EXPORTED, REMOVED, SETTINGS = (
     "not_theirs", "person_linked", "anchor_written", "backed_up", "restored", "exported", "old_lines_removed", "settings_changed")
 LOADED, REWORDED, PUT_ASIDE = "earlier_drafts_loaded", "draft_changed", "draft_rejected"
+PUBLISHING, PUBLISHED, NOT_PUBLISHED = "publishing_started", "published", "publish_refused"            # started is written before the model is touched
+UNDOING, PUT_BACK, NOT_PUT_BACK = "putting_back_started", "put_back", "putting_back_refused"
+_NOT_IN_THE_MODEL = {"changed": "the model or the signatures had changed", "desktop": "Power BI Desktop was running, or that couldn't be told", "in_use": "the file was in use",
+                     "used": "the look was used or unknown", "expired": "the look was too old", "in_part": "it stopped in the middle", "refused": "the model couldn't be written to"}
 _NOT_WRITTEN = {"changed": "the facts had changed", "busy": "another program was writing", "down": "the database didn't answer", "refused": "the ledger refused it",
                 "used": "the check was used or unknown", "expired": "the check was too old", "not_confirmed": "it wasn't confirmed", "not_proved": "there was no proof",
                 "late": "the proof was too old", "no_trail": "this trail couldn't be written", "clocks": "this computer's clock and the sign-in service's don't agree"}
@@ -62,10 +66,13 @@ WORDS: dict[str, tuple[str, dict[str, str]]] = {
     LINKED: ("Gave a person a signer ID", {}), ANCHORED: ("Wrote an anchor", {}), BACKED_UP: ("Made a backup", {}), RESTORED: ("Restored a backup", {}),
     EXPORTED: ("Exported the ledger", {}), REMOVED: ("Removed old lines of this trail", {}), SETTINGS: ("Started with other settings than the last time", {}),
     LOADED: ("Loaded drafts that were made earlier", {}), REWORDED: ("Changed a draft", {}), PUT_ASIDE: ("Rejected a draft", {}),
+    PUBLISHING: ("Started to publish descriptions to a model", {}), PUBLISHED: ("Published descriptions to a model", {}), NOT_PUBLISHED: ("Didn't publish to a model", _NOT_IN_THE_MODEL),
+    UNDOING: ("Started to put a model back", {}), PUT_BACK: ("Put a model back as it was before it was published to", {}), NOT_PUT_BACK: ("Didn't put a model back", _NOT_IN_THE_MODEL),
 }
 STARTED = {SIGNING: "Started to sign a decision, and never finished", WITHDRAWING: "Started to withdraw a decision, and never finished"}
 KINDS = {"in": ("Signing in and out", (SIGNED_IN, NOT_IN, SIGNED_OUT)), "proofs": ("Proofs", (PROVED, NOT_PROVED)),
-         "decisions": ("Decisions", (SIGNING, WITHDRAWING, NOT_SIGNED, NOT_WITHDRAWN)), "drafts": ("Drafts of descriptions", (LOADED, REWORDED, PUT_ASIDE)), "hidden": ("Asked for something hidden", (NOT_SEEN,)),
+         "decisions": ("Decisions", (SIGNING, WITHDRAWING, NOT_SIGNED, NOT_WITHDRAWN)), "drafts": ("Drafts of descriptions", (LOADED, REWORDED, PUT_ASIDE)),
+         "models": ("Publishing to a model", (PUBLISHING, PUBLISHED, NOT_PUBLISHED, UNDOING, PUT_BACK, NOT_PUT_BACK)), "hidden": ("Asked for something hidden", (NOT_SEEN,)),
          "care": ("Settings, people, backups and anchors", (SETTINGS, LINKED, ANCHORED, BACKED_UP, RESTORED, EXPORTED, REMOVED))}
 
 WHO = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")

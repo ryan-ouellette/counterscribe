@@ -541,7 +541,7 @@ def _():
 PERSON_MODULES = {"signing", "lineage_signing", "snapshots", "kept", "inbox", "review", "ledger_store", "pbi_items", "pbi_links",
                   "pbi_review", "model_writeback", "catalog_entries", "catalog_writes", "catalog_shells",
                   "catalog_approvals", "practice", "practice_model", "practice_people", "lineage_review", "postgres_store", "postgres_tables", "practice_database",
-                  "audit_trail", "anchors", "backups", "ledger_move", "description_screens", "description_review"}
+                  "audit_trail", "anchors", "backups", "ledger_move", "description_screens", "description_review", "description_publish"}
 AI_SCRIPTS = ("ai_gateway", "draft_catalog", "draft_metric", "draft_model", "mcp_server")
 
 
@@ -8868,9 +8868,9 @@ def _():
     assert not elsewhere and not any(ast.unparse(n) in ("os.environ", "os.getenv") for n in ast.walk(tree) if isinstance(n, ast.Attribute)), \
         f"the permission can be reached from {elsewhere or 'the environment'}"
     asks = sorted(p.name for p in SCRIPTS.rglob("*.py") if p.name not in ("practice.py", "check_ai_safety.py") and "made_here" in p.read_text(encoding="utf-8"))
-    # lineage_signing and description_review: what a screen may sign. The other two only refuse with it: a ledger in a database, to any project that isn't a practice
+    # lineage_signing and description_review: what a screen may sign. description_publish: what it may write into the copy's own model. The other two only refuse with it: a ledger in a database, to any project that isn't a practice
     # copy (platform plan, commit 3)
-    assert asks == ["description_review.py", "lineage_signing.py", "postgres_store.py", "settings.py"], f"the permission is asked by {asks}"
+    assert asks == ["description_publish.py", "description_review.py", "lineage_signing.py", "postgres_store.py", "settings.py"], f"the permission is asked by {asks}"
     listed = (yaml.safe_load((PROJECT_ROOT / "governance" / "signers.yml").read_text(encoding="utf-8")) or {})["signers"]
     with _test_run(False), practice.make(real) as copy:              # as a person runs it: this isn't a test run
         root = copy.project.root
@@ -9132,14 +9132,15 @@ def _():
                             refused += 1
                     texts = one.descriptions
                     for call in (lambda: texts.edit("x", "x", ""), lambda: texts.reject("x", "x", ""), lambda: texts.review([], [], [], True, ""), lambda: texts.prove(token, True),
-                                 lambda: texts.sign(token, True), lambda: texts.look(token)):
+                                 lambda: texts.sign(token, True), lambda: texts.look(token), one.publishing.look_back, lambda: one.publishing.write(token),
+                                 lambda: one.publishing.put_back(token), lambda: one.publishing.ended(token)):
                         try:
                             call()
                         except OnlyRead:
                             refused += 1
-        assert refused == 36 and ledger_file.read_bytes() == before, "the service itself doesn't refuse, or something was written"
+        assert refused == 48 and ledger_file.read_bytes() == before, "the service itself doesn't refuse, or something was written"
         assert all(guard.Guard(None, signs=lambda: not session.only_read()).refusal("POST", path, headers) is None for path in guard.POSTS), "the practice copy is refused too, so this proves nothing"
-    return f"{len(guard.POSTS)} calls can be sent; three of them sign or withdraw and two change a draft, each through one place in the core; without this process's own practice copy the guard and the service each refuse all of them"
+    return f"{len(guard.POSTS)} calls can be sent; three of them sign or withdraw, two change a draft and two write to the copy's model, each through one place in the core; without this process's own practice copy the guard and the service each refuse all of them"
 
 
 def _needs_all_four(project, session, confirm, press, done: str, name: str) -> str:
@@ -9565,6 +9566,83 @@ def _():
     return f"{len(refused)} other things refused: other models, dbt items, filing reviews, metric links, catalog entries, new metrics, another program's copy and this project"
 
 
+def _at_home() -> dict[str, bytes]:
+    """The real model's own files, by name from git: nothing in .pbi/ is ever opened, not even to compare it."""
+    import subprocess
+    found = subprocess.run(["git", "ls-files", "-z", "powerbi"], cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=60)
+    if found.returncode != 0:
+        raise NotChecked("git ls-files failed: run this inside the git checkout")
+    listed = [f for f in found.stdout.split("\0") if f]
+    assert listed and not [f for f in listed if ".pbi/" in f], "git's list of the model's files is empty or holds .pbi/"
+    return {f: (PROJECT_ROOT / f).read_bytes() for f in listed}
+
+
+@check("web app", "a screen writes only signed text to a model, only inside the practice copy, and only what was just shown")
+def _():
+    import dataclasses
+    from unittest import mock
+    from countersign_core import (description_publish as dp, description_review as dr, description_screens as ds, lineage_review, model_writeback as mw, practice, practice_model as pm)
+    callers = sorted(p.relative_to(SCRIPTS).as_posix() for p in SCRIPTS.rglob("*.py")
+                     if p.name not in ("check_ai_safety.py", "model_writeback.py", "app_settings.py") and "write_plan(" in p.read_text(encoding="utf-8"))
+    assert callers == ["apply_model.py", "countersign_core/description_publish.py"], f"a model is also written to from {callers}"
+    real = _Project(PROJECT_ROOT)
+    at_home = _at_home()
+    tries = []
+    with _test_run(False), practice.make(real) as copy, mock.patch.object(mw, "desktop_state", lambda: mw.CLOSED):
+        project, folder = copy.project, copy.project.root / pm.FOLDER
+        before = _model_bytes(folder)
+        keys = {g[2]: pm.key_of(g) for g in pm.GAPS}
+        assert not dp.to_publish(project).lines, "text that nobody signed would be written"
+        dr.sign(project, dr.check(project, [ds.item_id(keys[n]) for n in ("amount", "interest_group")], together=True))
+        seen = dp.to_publish(project)
+        assert {x.key for x in seen.lines} == {keys["amount"], keys["interest_group"]} and seen.plan, "the right way is refused, so this proves nothing"
+
+        def no(what, call, also=()) -> None:
+            try:
+                call()
+            except (dp.NotDone, dp.NotHere, dp.NotSeen, *also):
+                tries.append(what)
+            else:
+                raise AssertionError(f"{what} isn't refused")
+            assert _at_home() == at_home, f"{what}: the real model changed"
+            assert _model_bytes(folder) == before, f"{what}: something was written"
+        home = PROJECT_ROOT / "powerbi" / "FEC.SemanticModel"
+        for what, changes in (("the real model's folder", {"folder": home}), ("the real project", {"project": real}), ("the copy's own folder by another way", {"folder": project.root}),
+                              ("the copy's copy of the real model", {"folder": project.root / "powerbi" / "FEC.SemanticModel"})):
+            no(what, lambda: dp.write(project, dataclasses.replace(seen, plan=dataclasses.replace(seen.plan, **changes))))
+        for path in (str(home / seen.plan.files[0].file), "../../powerbi/FEC.SemanticModel/" + seen.plan.files[0].file, "definition/.pbi/x.tmdl"):
+            files = [dataclasses.replace(seen.plan.files[0], file=path), *seen.plan.files[1:]]
+            no("a made-up path", lambda: dp.write(project, dataclasses.replace(seen, plan=dataclasses.replace(seen.plan, files=files))))
+        other = [dataclasses.replace(f, after=f.after.replace(b"///", b"/// Nobody signed this.", 1)) for f in seen.plan.files]
+        no("other words than the signed ones", lambda: dp.write(project, dataclasses.replace(seen, plan=dataclasses.replace(seen.plan, files=other))))
+        no("this project", lambda: dp.write(real, seen))
+        with mock.patch.object(practice, "made_here", return_value=False):
+            no("a copy that another program made", lambda: dp.write(project, seen))
+        aside = folder.with_name("aside")
+        folder.rename(aside)
+        _make_directory_link(folder, home)
+        try:
+            dp.write(project, seen)
+        except (dp.NotDone, dp.NotHere, dp.NotSeen, lineage_review.NotSeen):
+            tries.append("a link to the real model")
+        else:
+            raise AssertionError("it writes through a link")
+        finally:
+            folder.unlink() if folder.is_symlink() else folder.rmdir()
+            aside.rename(folder)
+        assert _at_home() == at_home and _model_bytes(folder) == before, "something was written through a link"
+        assert dp.write(project, seen).holds and _model_bytes(folder) != before, "the right way is refused, so this proves nothing"
+        now = _model_bytes(folder)
+        try:
+            dp.write(project, seen)
+        except dp.NotDone:
+            tries.append("the same list twice")
+        assert _model_bytes(folder) == now and tries[-1] == "the same list twice", "one list was written twice"
+        assert dp.put_back(project, dp.to_put_back(project)).holds and _model_bytes(folder) == before, "undoing doesn't give the same bytes"
+    assert _at_home() == at_home, "the real model changed"
+    return f"{len(tries)} other ways refused with nothing written: the real model by folder, project, path and link, other words, another program's copy, this project, and a list used twice"
+
+
 @check("web app", "the real project signs only through a service elsewhere, with a proof, and no single setting opens it")
 def _():
     from unittest import mock
@@ -9683,7 +9761,7 @@ def _():
                  "/api/lineage/tables/{which}": ("", 404), "/api/lineage/tables/{which}/sources": ("?place=x", 404), "/api/lineage/tables/{which}/again": ("?decision=x", 404),
                  "/api/lineage/waiting": ("?which=x", 404)}
         asked |= {"/api/descriptions": ("", 200), "/api/descriptions/items/{which}": ("", 404), "/api/descriptions/together": (f"?model={_description_model()}", 404),
-                  "/api/descriptions/waiting": ("?which=x", 404)}
+                  "/api/descriptions/waiting": ("?which=x", 404), "/api/descriptions/publish": ("", 200), "/api/descriptions/publish/undo": ("", 404)}
         routes = {r.path for r in app.app.app.routes if r.path.startswith(("/api/lineage", "/api/descriptions")) and "GET" in (r.methods or ())}
         assert routes == set(asked), f"addresses that this check doesn't know: {sorted(routes ^ set(asked))}"
         names = {m.name for m in now.view.models} | {t.row.table for m in now.view.models for t in m.tables if re.search(r"[a-z][ _][A-Za-z]", t.row.table)}
@@ -9692,8 +9770,8 @@ def _():
                 got, _, body = app.ask(path.replace("{which}", table) + more, headers={"Cookie": cookie})
                 assert got in (status, 403), f"{path} answers {got} to somebody without a model"
                 said = json.loads(body)
-                assert not any(n in body.decode() for n in names) and not any(said.get(k) for k in ("items", "total", "choices", "groups", "decisions", "notes", "models", "gone", "problem" if got == 200 else "gone")), f"{path} gives something"
-                assert got != 200 or said["no_models"] == access.NO_MODELS, f"{path} doesn't say why it is empty"
+                assert not any(n in body.decode() for n in names) and not any(said.get(k) for k in ("items", "total", "choices", "groups", "decisions", "notes", "models", "left_out", "last", "to_publish", "gone", "problem" if got == 200 else "gone")), f"{path} gives something"
+                assert got != 200 or said.get("no_models", said.get("cant")) == access.NO_MODELS, f"{path} doesn't say why it is empty"
     return f"{len(asked)} addresses, each tried by a Viewer, an Admin and an Analyst that no setting gives a model"
 
 

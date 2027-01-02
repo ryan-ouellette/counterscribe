@@ -67,11 +67,11 @@ class TrailScreens(proving.SignInBrowser):
         expect(self.rows(page)).to_have_count(1)
         self.accessible(page)
         self.shot(page, "2-audit-trail-with-a-filter")
-        page.get_by_label("To").fill("2025-01-01")
+        page.get_by_label("To", exact=True).fill("2025-01-01")
         expect(page.get_by_role("alert")).to_have_text("The first day is after the last one.")
         page.get_by_label("From").fill("")
         expect(page.get_by_role("status").filter(has_text="No line matches.")).to_be_visible()
-        page.get_by_label("To").fill("")
+        page.get_by_label("To", exact=True).fill("")
         page.get_by_label("Show").select_option("")
         page.set_viewport_size(NARROW)
         expect(self.rows(page).first).to_contain_text("Signed in")
@@ -96,7 +96,7 @@ class TrailScreens(proving.SignInBrowser):
         self.zone = "Asia/Tokyo"
         page = self.signed_in("Contoso Admin", LAPTOP, "/#/trail")
         for day, many in (("2026-11-29", 1), ("2026-11-28", 0)):
-            page.get_by_label("To").fill(day)
+            page.get_by_label("To", exact=True).fill(day)
             page.get_by_label("From").fill(day)
             expect(page.get_by_role("status").filter(has_text="1 line" if many else "No line matches.")).to_be_visible()
             expect(self.rows(page)).to_have_count(many)
@@ -128,7 +128,7 @@ class TrailScreens(proving.SignInBrowser):
                 typed = self.what_is_there(page)
                 page.reload()
                 again = self.what_is_there(page)
-                found[address] = first, typed, again, [c.replace(address, "") for c in calls]
+                found[address] = first, typed, again, sorted(c.replace(address, "") for c in calls)       # which of two answers comes first is chance
             with self.subTest(who):
                 self.assertEqual(found["#/trail"], found["#/made-up"])
                 self.assertFalse([c for c in found["#/trail"][3] if "trail" in c])

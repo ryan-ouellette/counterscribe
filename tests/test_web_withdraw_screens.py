@@ -12,6 +12,7 @@ from playwright.sync_api import expect
 from tests import fake_decisions as fd
 from tests.test_web_screens import HOLD, NARROW, ZOOMED
 from tests.test_web_sign_screens import ACCEPT, EXPLAIN, LINK, REASON, Signer
+from tests.waiting import each
 from tests.web_server import changed, serving
 
 from countersign_core import signing
@@ -362,7 +363,7 @@ class WithdrawScreens(Signer):
         with serving(self.copy.project) as app:
             page = self.page(url=app.url)
             self.go(page, "Decisions")
-            for button in page.get_by_role("button", name=re.compile("^(Withdraw|Sign again) ")).all():
+            for button in each(page.get_by_role("button", name=re.compile("^(Withdraw|Sign again) "))):
                 expect(button).to_have_accessible_description(re.compile("People don.t sign in to it yet"))
                 button.click(force=True)
             expect(page.get_by_role("textbox")).to_have_count(0)

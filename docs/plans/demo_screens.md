@@ -1,6 +1,6 @@
 # Plan: draft, review, sign and publish on screens, with a first Admin section
 
-Written 2027-01-01. **Approved 2027-01-01 with your five changes,** which are worked in below. **Commits 1 and 2 are built.** It follows `docs/plans/platform.md` (finished).
+Written 2027-01-01. **Approved 2027-01-01 with your five changes,** which are worked in below. **Commits 1 to 3 are built.** It follows `docs/plans/platform.md` (finished).
 
 **Your changes:** changing access is the last thing to cut, and not without asking you. People in Auth0 are a commit of their own, the last one, and optional. They need a second free Auth0 account. Renewing the two OpenMetadata tokens is one of your steps. And two commits share one
 review and one full pipeline run.
@@ -544,6 +544,25 @@ The code has 3,038 tests written today (counted in the files, not run). This add
 4. **Changing access, last of all.** You want to hear about it first. Without it the screen would only read.
 
 **Not to cut:** the batch's proof, the look before publishing, and the words "best guess" and "made earlier". Without those it would look better than it is.
+
+### What commit 3 does differently
+
+Your text for commits 3 and 4 (2027-01-01) wins over this plan. What came out differently, and why:
+
+| The plan said | It is | Why |
+| --- | --- | --- |
+| Publish sits with the Models | An entry of its own in the menu, **Publish (4)**, with what isn't in the model yet | The next step is then visible from every page |
+| Times in the browser's own time zone | `display.time_zone`: `local`, or one zone for everybody. The zone is beside the time on a signature, a decision and the audit trail | You asked for it. It needs no new package: Python and the browser each have their list. On Windows, Python's comes with a package that is pinned already (psycopg brings tzdata) |
+| A changed item or file is left out or refused by itself | Everything is refused, and nothing is written | You asked for "exactly that list or nothing". The command `apply_model.py` still goes file by file |
+| After Undo, the list is as it was | What was taken out is under "Published before, and taken out since", with a button that puts it on the list again. Until then the menu doesn't count it | This is today's rule of the writer: what somebody took out never goes in again by itself |
+| "Only descriptions change. No formula, name, status or data." | Without "status" | A status belongs to the catalog, which is commit 5 |
+| "Nothing was written to it", then **Look again** | The list is read again at once. The page says that nothing was published and why, marks what is new or different on the list, and names what isn't on it any more. Until it is read, nothing can be pressed | You asked for it. "Look again" above a button that works didn't say what to do |
+| Undo whenever | Refused when the file changed since, and a second time | You asked for it. Undoing would also take out the other change |
+| Published halfway | "Only 2 of 4 were written." One file is replaced after the other, so this can happen only when another program holds the second file | Nothing more is written after the first refusal. Publish the rest, or undo it |
+
+**The last day of an exception** still goes by the date of the computer the app runs on, as the day of a signature does. **Decided by the owner on 2027-01-02, to be built with commits 5 and 6:** once a zone is named in `display.time_zone`, last days
+follow it. With `local` they stay on the computer's date. It matters before the app runs on a server, because a server's date is usually UTC's: an exception "until 26 March" would then end at 8 in the evening in New York. It changes when a signed exception ends, so it gets
+tests of its own.
 
 ## 9. What only you can do
 

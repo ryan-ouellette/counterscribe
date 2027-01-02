@@ -18,6 +18,7 @@ from tests.test_clocks import AGREE
 from tests.test_practice import not_a_test_run
 from tests.test_sign_in_screens import SignInBrowser
 from tests.test_web_screens import LAPTOP, NARROW, open_browser
+from tests.waiting import each, fits, settled
 from tests.web_server import serving
 
 from countersign_core import description_review as dr, description_screens as ds, kept, practice, practice_model as pm
@@ -59,7 +60,7 @@ class SignTexts(SignInBrowser):
 
     def shot(self, page, name: str) -> None:
         if SHOTS:
-            page.screenshot(path=SHOTS / f"{name}.png", full_page=True)
+            settled(page).screenshot(path=SHOTS / f"{name}.png", full_page=True)
 
     def item(self, name: str, who: str = "Contoso Owner", size=LAPTOP):
         page = self.signed_in(who, size, f"/#/descriptions/{GAP[name]}")
@@ -139,10 +140,11 @@ class SignTexts(SignInBrowser):
         self.prove(page, ONE)
         expect(page.get_by_role("status").filter(has_text="Signed.")).to_be_focused()
         expect(page.get_by_text("Signed, not in the model yet")).to_be_visible()
+        expect(page.get_by_text(re.compile(r"^By the Business Owner on \d+ \w{3} 20\d\d at \d+:\d\d [AP]M [A-Z]{2,5}"))).to_be_visible()
         self.accessible(page)
         entries = self.entries()
         self.assertEqual((len(entries), entries[0]["item"], "batch_id" in entries[0]), (1, pm.key_of(next(g for g in pm.GAPS if g[2] == "amount")), False))
-        self.assertNotIn("back", page.url)
+        expect(page).not_to_have_url(re.compile("back"))
 
     def test_a_best_guess_is_signed_only_when_it_was_ticked(self):
         page = self.item("purpose")
@@ -182,9 +184,9 @@ class SignTexts(SignInBrowser):
         expect(page.get_by_role("button", name="Sign it")).to_have_count(0)
         expect(page.get_by_role("button", name="Change the wording")).to_be_visible()
         page = self.item("amount", "Contoso Viewer")
-        for button in page.locator(".blocked").get_by_role("button").all():
+        for button in each(page.locator(".blocked").get_by_role("button")):
             expect(button).to_have_attribute("aria-disabled", "true")
-        self.assertEqual(page.get_by_role("button", name="Change the wording").count(), 0)
+        expect(page.get_by_role("button", name="Change the wording")).to_have_count(0)
 
     # ---- the list
 
@@ -212,7 +214,7 @@ class SignTexts(SignInBrowser):
         self.shot(page, "8-the-eight-after-the-proof")
         entries = self.entries()
         self.assertEqual((len(entries), len({e["proof"] for e in entries}), len({e["batch_id"] for e in entries}), sum(bool(e.get("batch_exception")) for e in entries)), (8, 1, 1, 4))
-        page.get_by_role("link", name="See them in the list").click()
+        page.get_by_role("link", name="see them in the list").click()
         expect(page.get_by_text("8 · Signed, not in the model yet")).to_be_visible()
 
     def test_one_changed_on_the_way_and_none_is_signed(self):
@@ -225,7 +227,7 @@ class SignTexts(SignInBrowser):
         page.get_by_role("alert").get_by_role("link", name="amount").click()
         expect(item).to_be_focused()
         expect(item).to_be_in_viewport()
-        self.assertIn("#/together/", page.url)
+        expect(page).to_have_url(re.compile("#/together/"))
         expect(page.get_by_label("I have read all 4")).not_to_be_checked()   # they read it again, and prove it again
         self.accessible(page)
         self.shot(page, "9-refused-because-one-changed")
@@ -276,7 +278,7 @@ class SignTexts(SignInBrowser):
             expect(page.locator(".changed")).to_have_count(2)
             alert.get_by_role("link", name="support_oppose").click()
             expect(item).to_be_focused()
-            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), size["width"])
+            fits(page)
             self.accessible(page)
             self.shot(page, "9b-refused-because-two-changed" + ("-narrow" if size == NARROW else ""))
         self.assertEqual(self.entries(), [])
@@ -370,7 +372,7 @@ class SignTexts(SignInBrowser):
         page = self.together(size=NARROW)
         page.get_by_role("button", name="Read all 4 and sign").click()
         page.get_by_label("I have read all 4").check()
-        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), page.viewport_size["width"])
+        fits(page)
         self.accessible(page)
         self.shot(page, "7c-signing-four-narrow")
 
@@ -378,7 +380,7 @@ class SignTexts(SignInBrowser):
         page = self.together("Contoso Analyst")
         expect(page.get_by_text("You can read these, but not sign them.")).to_be_visible()
         expect(page.get_by_role("button", name=re.compile("and sign"))).to_have_count(0)
-        for box in page.get_by_role("checkbox").all():
+        for box in each(page.get_by_role("checkbox")):
             expect(box).to_be_disabled()
 
 

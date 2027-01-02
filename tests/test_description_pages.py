@@ -13,6 +13,7 @@ from tests.support import ROOT
 from tests.test_description_screens import AMOUNT, NO_DRAFT, PURPOSE, which
 from tests.test_practice import not_a_test_run
 from tests.test_web_screens import LAPTOP, NARROW, ZOOMED, Browser, open_browser
+from tests.waiting import each, fits, settled
 from tests.web_server import serving
 
 from countersign_core import description_screens as ds, practice
@@ -32,10 +33,10 @@ class Pages(Browser):
 
     def shot(self, page, name: str) -> None:
         if SHOTS:
-            page.screenshot(path=SHOTS / f"{name}.png", full_page=True)
+            settled(page).screenshot(path=SHOTS / f"{name}.png", full_page=True)
 
     def fits(self, page) -> None:
-        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), page.viewport_size["width"])
+        fits(page)
 
 
 class DescriptionPages(Pages):
@@ -57,7 +58,7 @@ class DescriptionPages(Pages):
         page.locator("nav").get_by_role("link", name="Models").click()
         page.get_by_role("heading", level=1, name="Descriptions").wait_for()
         expect(page.get_by_role("heading", level=1)).to_be_focused()
-        self.assertEqual(page.title(), "Descriptions | Counterscribe")
+        expect(page).to_have_title("Descriptions | Counterscribe")
         page.get_by_label("Kind").select_option("measure")
         expect(page.get_by_role("table").locator("tbody tr")).to_have_count(3)
         page.get_by_role("link", name="Share of Spending Opposing").click()
@@ -65,7 +66,7 @@ class DescriptionPages(Pages):
         expect(page.locator("nav a[aria-current=page]")).to_have_text("Models")
         page.get_by_role("link", name="Back to the list").click()
         expect(page.get_by_role("table").locator("tbody tr")).to_have_count(3)        # as it was left
-        self.assertNotIn("Share", page.url)
+        expect(page).not_to_have_url(re.compile("Share"))
 
     def test_an_item_based_on_dbt(self):
         page = self.item(AMOUNT)
@@ -108,13 +109,16 @@ class DescriptionPages(Pages):
         expect(page.get_by_text("There is no draft for this yet.")).to_be_visible()
         page.get_by_role("link", name="Next to describe").click()
         expect(page.get_by_role("heading", level=1)).not_to_have_text(NO_DRAFT[2])
-        self.assertRegex(page.url, r"#/descriptions/[0-9a-f]{12}$")
+        expect(page).to_have_url(re.compile(r"#/descriptions/[0-9a-f]{12}$"))
 
     def test_what_can_t_be_done_says_why(self):
-        page = self.item(NO_DRAFT)
-        for button in page.locator(".blocked").get_by_role("button").all():
+        page = self.open()
+        page.get_by_role("combobox", name="Model").select_option(label="Contoso Sales")
+        page.get_by_label("Show").select_option("all")
+        page.get_by_role("table", name="Items of Contoso Sales").locator("tbody a").first.click()
+        for button in each(page.locator(".blocked").get_by_role("button")):
             expect(button).to_have_attribute("aria-disabled", "true")
-            expect(button).to_have_accessible_description(re.compile("only read"))
+            expect(button).to_have_accessible_description(re.compile("only the descriptions of FEC Practice"))
 
     def test_nothing_matches_and_an_address_that_isn_t_there(self):
         page = self.open()
@@ -153,7 +157,7 @@ class OnTheRealProject(Pages):
         page.get_by_role("heading", level=1, name="purpose", exact=True).wait_for()
         expect(page.get_by_text("Signed and in the model")).to_be_visible()
         buttons = page.locator(".blocked").get_by_role("button")
-        for button in buttons.all():
+        for button in each(buttons):
             expect(button).to_have_attribute("aria-disabled", "true")
         expect(page.locator(".blocked")).to_contain_text("only read")
         does = re.compile("Save|Reject|Prove|Sign|Change")

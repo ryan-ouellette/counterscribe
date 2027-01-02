@@ -40,8 +40,9 @@ from countersign_core import access, audit_trail, description_screens, lineage_r
 from countersign_core.lineage_decision import EXCEPTION, KINDS, LINK, LOAD, WITHDRAWN, Fact, about
 from countersign_core.model_files import staged_or_tracked_data_files
 from countersign_core.project import Project
-from countersign_core.settings import ADMIN, SettingsError, UnreadableSettings, load_setting
+from countersign_core.settings import ADMIN, VIEWER_ZONE, MissingSettings, SettingsError, UnreadableSettings, load_setting
 from descriptions import IDS, Descriptions
+from publishing import Publishing
 from reviews import MINUTES, NotUsable, Review, Reviews
 from sign_in import LATE, PROVED, SignIn, Waiting, cookie, cookies
 
@@ -139,7 +140,7 @@ class Session:
         self._shown_as: dict[access.Asking, tuple[str, str, str]] = {}       # what somebody who can't see everything was shown last: its hash, ID and time
         self._signing = threading.Lock()                 # one signature or withdrawal at a time, from the last check until it is written
         self._reviews = Reviews()
-        self.descriptions = Descriptions(self)
+        self.descriptions, self.publishing = Descriptions(self), Publishing(self)
 
     def only_read(self) -> bool:
         return not self._where_it_says() or self.sign_in is not None and not self.sign_in.can_prove(_SID.get())
@@ -176,11 +177,21 @@ class Session:
             else:
                 yield (401, {"problem": SIGN_IN_FIRST}) if person is None else (403, {**NO_ACCESS, "name": person.name} if path == ABOUT else NO_ACCESS)
 
+    def _time_zone(self) -> str:
+        """What the pages show times in. A bad value is said and never replaced: somebody would read the wrong hour. A file that can't be read at all is said by
+        every screen that needs it."""
+        try:
+            return load_setting(self.project, "display.time_zone")
+        except (MissingSettings, UnreadableSettings):
+            return VIEWER_ZONE
+        except SettingsError as e:
+            raise CantRead(str(e)) from None
+
     def about(self, sid: str = "") -> dict:
         """The top of every screen. Worked out for each request, never once at the start."""
         if self.lacking:
-            return {"practice": False, "banner": "", "reads_only": "", "signer": {"name": "", "role": "", "problem": NOT_SET_UP}, "lacking": self.lacking}
-        said = {"practice": bool(self.banner), "banner": self.banner, "reads_only": "" if self.sign_in else self.off(),
+            return {"practice": False, "banner": "", "time_zone": VIEWER_ZONE, "reads_only": "", "signer": {"name": "", "role": "", "problem": NOT_SET_UP}, "lacking": self.lacking}
+        said = {"practice": bool(self.banner), "banner": self.banner, "time_zone": self._time_zone(), "reads_only": "" if self.sign_in else self.off(),
                 "signer": lineage_screens.who(self.project)}
         if self.sign_in is None:
             return said

@@ -27,8 +27,11 @@ SIGN, WITHDRAW = "/api/lineage/sign", "/api/lineage/withdraw"             # the 
 PROVE = "/api/lineage/prove"                             # where people sign in: to the sign-in page, for one decision. It writes nothing
 # the same for descriptions: SIGN_TEXTS is the only one that signs. EDIT and REJECT change a draft, which is nothing anybody signed
 SIGN_TEXTS, PROVE_TEXTS, EDIT, REJECT = "/api/descriptions/sign", "/api/descriptions/prove", "/api/descriptions/edit", "/api/descriptions/reject"
+# writing what is signed into the model of a practice copy, and putting it back: each once, for exactly the list that was shown
+PUBLISH, UNDO, PUBLISH_LOOK = "/api/descriptions/publish", "/api/descriptions/publish/undo", "/api/descriptions/publish/look"
 POSTS = ("/api/lineage/reviews", "/api/lineage/reviews/look", PROVE, SIGN, WITHDRAW,
-         "/api/descriptions/reviews", "/api/descriptions/reviews/look", PROVE_TEXTS, SIGN_TEXTS, EDIT, REJECT)
+         "/api/descriptions/reviews", "/api/descriptions/reviews/look", PROVE_TEXTS, SIGN_TEXTS, EDIT, REJECT,
+         PUBLISH, UNDO, PUBLISH_LOOK)
 SIGN_IN, SIGN_OUT, BACK = "/auth/in", "/auth/out", "/auth/callback"       # only where people sign in
 SIGN_POSTS = (SIGN_IN, SIGN_OUT)
 MOST_BYTES = 20_000                                      # a filled-in form is far smaller

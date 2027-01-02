@@ -36,6 +36,7 @@ import difflib
 import functools
 import re
 import urllib.parse
+import zoneinfo
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable
@@ -539,6 +540,32 @@ def _identity_patterns(key: str, value: Any, _: Project | None) -> list[str]:
         if compiled.search(""):
             problems.append(f"{where}: matches empty text, so every value would be restricted")
     return problems
+
+
+VIEWER_ZONE = "local"                                    # display.time_zone: the time zone of the person looking, as their browser knows it
+NOT_A_ZONE = {"Factory", "localtime"}                    # in the list of time zones, but no place's
+
+
+@functools.cache
+def _time_zones() -> frozenset[str]:
+    """The names this computer knows. On Windows they come with the tzdata package, which the pinned psycopg installs."""
+    return frozenset(zoneinfo.available_timezones() - NOT_A_ZONE)
+
+
+def _time_zone(key: str, value: Any, _: Project | None) -> list[str]:
+    """One of the world's time zones by its exact name, so a clock change is never forgotten. A short name such as EST is half a year wrong."""
+    if value == VIEWER_ZONE:
+        return []
+    if not isinstance(value, str):
+        return [f"{key}: must be {VIEWER_ZONE} or the name of a time zone, such as America/New_York, found {_kind(value)}"]
+    known = {z for z in _time_zones() if "/" in z or z == "UTC"}
+    if not known:
+        return [f"{key}: this computer has no list of time zones, so {_shown_value(value)} can't be checked. Install requirements.txt again, or use {VIEWER_ZONE}"]
+    if value in known:
+        return []
+    near = {z.lower(): z for z in known}
+    like = difflib.get_close_matches(value.strip().replace(" ", "_").lower(), near, n=1, cutoff=0.7)
+    return [f"{key}: {_shown_value(value)} isn't a time zone. Use {VIEWER_ZONE}, or a name such as America/New_York" + (f" (did you mean {near[like[0]]}?)" if like else "")]
 
 
 def _optional_text(key: str, value: Any, _: Project) -> list[str]:
@@ -2059,6 +2086,9 @@ SHAPE: dict = {
     "notices": {
         "naming_notice_every_days": Leaf(_days, RECORDED),
         "admin_alert_after": Leaf(_days, RECORDED),
+    },
+    "display": {
+        "time_zone": Leaf(_time_zone, "built; every time on the web app's screens"),
     },
 }
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ask, asProblem, isStopped, useNewest, type Problem, type TrailAnswer } from './api'
-import { begins, Failed, moment, plural, Title } from './parts'
+import { Failed, plural, Title } from './parts'
+import { begins, momentInZone } from './times'
 
 // For an Admin only. Every word about what happened comes from the service; nothing here can be changed.
 
@@ -57,10 +58,10 @@ export function Trail() {
               <tbody role="rowgroup">
                 {items.map((x, i) => (
                   <tr role="row" key={`${found.start + i} ${x.at}`}>
-                    <td role="cell" data-head={HEADS[0]}>{moment(x.at)}</td>
+                    <td role="cell" data-head={HEADS[0]}>{momentInZone(x.at)}</td>
                     <td role="cell" data-head={HEADS[1]}>
                       {x.what}{x.why && `: ${x.why}`}
-                      {x.since && <small>{plural(x.count, 'time')} more since {moment(x.since)}</small>}
+                      {x.since && <small>{plural(x.count, 'time')} more since {momentInZone(x.since)}</small>}
                     </td>
                     <td role="cell" data-head={HEADS[2]}>{x.who || <span className="muted">Somebody without a signer ID</span>}</td>
                     <td role="cell" data-head={HEADS[3]}>{x.entry ? <code>{x.entry}</code> : <span className="muted">None</span>}</td>

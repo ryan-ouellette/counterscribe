@@ -924,7 +924,7 @@ def signatures(project: Project, proofs_elsewhere: bool = False) -> ld.Signature
         definition, why = _signed_text(project, e)
         if not why and (no := proofs.why_not(project, e)) and not (proofs_elsewhere and no == proofs.MISSING):
             definition, why = None, no
-        found.append(ld.Signed(item, e["kind"], definition, why or "", e["signer_role"], e["signed_on"], times[item]))
+        found.append(ld.Signed(item, e["kind"], definition, why or "", e["signer_role"], e["signed_on"], e["signed_at"], times[item]))
     return ld.Signatures(found=tuple(found))
 
 
@@ -947,7 +947,7 @@ def withdrawn(state: State) -> list[ld.Fact]:
     def label(key: str) -> str:
         return state.rows[key].subject if key in state.rows else state.places.label(key) if state.places else "a place that isn't known now"
     found = [e for e in latest_entries(state.project).values() if e["action"] == "revoke"]
-    facts = [ld.Fact(e["item"], e["kind"], label(ld.about(e["item"])), ld.WITHDRAWN, words=e.get("reason", ""), signer_role=e.get("signer_role", ""), signed_on=e["signed_on"])
+    facts = [ld.Fact(e["item"], e["kind"], label(ld.about(e["item"])), ld.WITHDRAWN, words=e.get("reason", ""), signer_role=e.get("signer_role", ""), signed_on=e["signed_on"], signed_at=e["signed_at"])
              for e in sorted(found, key=lambda e: (e["signed_on"], e["signed_at"]), reverse=True)]
     return [seen for f in facts if (seen := lineage_seen.fact(f, state.sight)) is not None]
 

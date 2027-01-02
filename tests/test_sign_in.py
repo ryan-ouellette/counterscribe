@@ -682,6 +682,7 @@ class Requests(Asks):
                  ("POST", "/api/lineage/withdraw"): "/api/lineage/withdraw", ("GET", "/{path:path}"): "/",
                  ("GET", "/api/descriptions"): "/api/descriptions?model=TEXTS", ("GET", "/api/descriptions/items/{which}"): "/api/descriptions/items/ITEM",
                  ("GET", "/api/descriptions/together"): "/api/descriptions/together?model=TEXTS", ("GET", "/api/descriptions/waiting"): "/api/descriptions/waiting?which=x",
+                 ("GET", "/api/descriptions/publish"): "/api/descriptions/publish?again=false", ("GET", "/api/descriptions/publish/undo"): "/api/descriptions/publish/undo?",
                  **{("POST", p): p for p in guard.POSTS if p.startswith("/api/descriptions/")}}
     REVIEW, DRAFT = {"items": ["x"], "was": ["x"], "ticked": [], "together": False}, {"which": "x", "text": "x", "reason": "x", "was": "x"}       # about descriptions
     OPEN = {"/auth/callback", "/auth/back.js", "/auth/out", "/"}         # the page itself, the way back to it, and signing out

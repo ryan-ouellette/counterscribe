@@ -20,7 +20,8 @@ A person's side of Counterscribe: no script that reaches AI may load it.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable, Sequence
+import contextlib
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 
 from . import access, description_screens as screens, ledger, model_drafting as md, pbi_review, practice, practice_model, proofs, signing, web_identity
@@ -170,6 +171,14 @@ def roles(project: Project, together: bool) -> list[str]:
     return [r for r in roles_to_sign_in(project) if not together or bulk["enabled"] and r in bulk["roles"]]
 
 
+@contextlib.contextmanager
+def in_a_signing_role(project: Project) -> Iterator[bool]:
+    """For what needs somebody who may sign, and records no role: whether they have one that does. With several, which one doesn't matter."""
+    may = roles_to_sign_in(project)
+    with web_identity.using(may[0] if may else ""):
+        yield bool(may)
+
+
 def cant(state: screens.State, run: md.ModelRun) -> str:
     """Why this person can't change a draft of this model, or nothing."""
     if why := why_not_here(state.project, run.key):
@@ -263,7 +272,7 @@ def can(state: screens.State, which: str) -> Can:
     key, run, _ = screens.find(state, which)
     why, (how, check) = cant(state, run), screens.draft_of(state, key)
     may = roles_to_sign_in(state.project)
-    with web_identity.using(may[0] if may else ""):
+    with in_a_signing_role(state.project):
         who = acting(state.project).signer
     sign = why or (f"{OWNER_SIGNS}." if run.owner and (who is None or who.id != run.owner) else "") or ("It has no draft to sign." if check is None else "")
     if not sign and how == screens.WORK:

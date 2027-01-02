@@ -2,7 +2,8 @@ import { Fragment, useCallback, useId, useLayoutEffect, useRef, useState } from 
 import type { Box, Drawn, Part, Scene } from './api'
 import { toTable } from './go'
 import { ACCEPTED_ICON, LEGEND, RISK_ICON } from './generated/core'
-import { Icon, local, Status, upper } from './parts'
+import { Icon, Status, upper } from './parts'
+import { local } from './times'
 
 const LEAST = 0.2
 const MOST = 3

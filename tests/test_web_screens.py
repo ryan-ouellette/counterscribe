@@ -15,6 +15,7 @@ from playwright.sync_api import Error, expect, sync_playwright
 from tests.fake_decisions import put
 from tests.support import ROOT
 from tests.test_practice import not_a_test_run
+from tests.waiting import each, settled
 from tests.web_server import changed, serving
 
 from countersign_core import practice, product
@@ -99,7 +100,7 @@ class Browser(unittest.TestCase):
         expect(page.get_by_role("table")).to_have_accessible_name(f"Tables of {name}")
 
     def accessible(self, page) -> None:
-        found = page.evaluate("() => axe.run(document, {resultTypes: ['violations']})")
+        found = settled(page).evaluate("() => axe.run(document, {resultTypes: ['violations']})")
         self.assertGreater(len(found["passes"]), 5, "axe checked nothing")
         self.assertEqual([(v["id"], [n["html"][:120] for n in v["nodes"]][:3]) for v in found["violations"]], [])
 
@@ -149,7 +150,7 @@ class Screens(Browser):
         page = self.page()
         self.pick(page, "Contoso Stores")
         expect(page.get_by_role("rowheader")).to_have_count(8)
-        for status in page.locator(".status").all():
+        for status in each(page.locator(".status")):
             self.assertTrue(status.inner_text().strip(" 0123456789\n"))
             self.assertTrue(status.locator("svg path").get_attribute("d"))
         self.assertEqual(len({s.locator("svg path").get_attribute("d") for s in page.locator(".counts .status").all()}), 7)
@@ -229,11 +230,11 @@ class Screens(Browser):
     def test_the_keyboard_reaches_everything_in_order(self):
         page = self.page()
         order = []
-        for _ in range(8):
+        for _ in range(9):
             page.keyboard.press("Tab")
             order.append(page.evaluate("() => { const e = document.activeElement; return e.labels?.[0]?.firstChild.textContent.trim() || e.textContent }"))
             self.assertNotEqual(page.evaluate("() => getComputedStyle(document.activeElement).outlineStyle"), "none")
-        self.assertEqual(order, ["Skip to content", "Coverage", "Map", "Decisions (4)", "Models", "Read again", "Model", "Status"])
+        self.assertEqual(order, ["Skip to content", "Coverage", "Map", "Decisions (4)", "Models", "Publish", "Read again", "Model", "Status"])
         page.reload()
         page.get_by_role("table").wait_for()
         page.keyboard.press("Tab")

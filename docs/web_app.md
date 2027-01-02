@@ -191,7 +191,7 @@ the trail itself keeps UTC. It can only be read. For anybody else the
 menu doesn't show it, and its address answers like one that doesn't exist.
 
 **It records** signing in, being refused and signing out; proofs, accepted or refused; decisions signed, withdrawn or refused; asking for something you may not see; people who got a signer ID; anchors, backups,
-restores and exports; and other settings than at the last start.
+restores and exports; publishing to a model and undoing it, with how many; and other settings than at the last start.
 
 **It never holds** a name, an email, an address, a token, what somebody typed, or a model's or table's name. A refusal is one fixed word, never the message the person saw. Somebody without a signer ID, such as a Viewer,
 is written as "Somebody without a signer ID", so the trail can't tell two Viewers or two Admins apart.
@@ -417,10 +417,37 @@ with the old and the new wording. You read it again and prove it again. The same
 
 **Later,** `verify` checks the whole list against its proof. If one entry is taken away, added or changed, the others fail as well, because the proof no longer fits the list. Without the proof, none of them counts.
 
+### Publish to the model
+
+A signature alone changes nothing in Power BI. **Publish** in the menu writes what is signed into the model file, and says in brackets how many signed descriptions wait for it. Only FEC Practice in a practice copy can be
+written to, and only by its owner. Nobody signs in again for it: each text was proved when it was signed, and publishing can't change a word.
+
+1. **Look.** Every description is listed, as the model has it now and as it will be. What can't go is under "Left out", with why. Nothing else changes: no formula, name or data, and not the ledger.
+2. **Publish.** The button writes exactly this list, once, for ten minutes. If anything is different by then, nothing at all is written, and the page says what to do.
+3. **Read the result.** The page reads the file back and says whether it holds each signed text, word for word.
+4. **Undo in the model…** shows what goes back, and asks once more. The file is then the same as before, byte for byte. No signature changes. What you took out doesn't go in again by itself, and the menu doesn't count it: press **Put them on the list again**.
+
+| The page says | What to do |
+| --- | --- |
+| Power BI Desktop is running | Close it, then press **Check again**. Desktop would write its own version over the file |
+| Nothing was published. The model changed since you looked | The list below was read again already. Read it, then publish. What is new or different on it is marked, and what isn't on it any more is named. If it couldn't be read again, there is no button until it is |
+| Somebody signed or withdrew something since you looked | The same |
+| Changed since it was signed | Open the description and sign it again. The others can go |
+| Somebody changed the model file since it was published | It can't be undone from here any more, because that would also undo the other change |
+| Only some were written | Another program held the file. What is done stays done: publish the rest, or undo it |
+| We don't know if this was written | The answer never came. Press **Look in the model**. Nothing is sent a second time |
+
 ## Times
 
-Every time is kept in UTC, and every screen shows it in the time zone of the browser you look with. So two people in two countries read another clock time, and near midnight another day, for the same moment. Dates
-without a time, such as the day somebody signed or the last day of an exception, are the same for everybody.
+Every time is kept in UTC. `display.time_zone` in `governance/organization.yml` says how the screens show it:
+
+- `local` (the start): each person's own time zone. Two people in two countries read another clock time for the same moment, and near midnight another day.
+- A name such as `America/New_York`: the same for everybody. An unknown name is refused when the settings are checked, with the nearest known one.
+
+A signature, a decision and the audit trail show the zone beside the time. Everything else shows the time alone. Reload the page after you change the setting. A practice copy takes the setting from the last commit.
+
+Two things don't follow it. The last day of an exception goes by the date of the computer the app runs on. And a sentence that names the day of a signature, such as "the link signed on 2026-12-26", has the day that computer wrote.
+Commands and the Status screen aren't changed.
 
 ## When something is wrong
 
@@ -432,7 +459,7 @@ they could repeat something from the file.
 - It listens on 127.0.0.1 only. The address is fixed in the code, with no option for it.
 - It refuses a request that names another address or comes from another site.
 - Where people sign in, Sign and Withdraw also need a proof: a new sign-in by the same person, for that very decision or exactly that list, used once.
-- Two calls write a decision, one for Sign and one for Withdraw. For descriptions, one signs, and two change or reject a draft. All of them work only in a practice copy that this same start of the app made. Anywhere else the app refuses them before looking at them, whatever the browser sends.
+- Two calls write a decision, one for Sign and one for Withdraw. For descriptions, one signs, two change or reject a draft, one publishes and one undoes that. All of them work only in a practice copy that this same start of the app made. Anywhere else the app refuses them before looking at them, whatever the browser sends.
 - Each needs a check that works once, for 10 minutes, for that one decision. A check made for signing can't withdraw. Everything is worked out again at the last press, and any difference stops it.
 - Its pages load nothing from the internet, and nothing is kept in the browser's cache.
 - It doesn't log what you ask for, and an error never repeats what you typed.

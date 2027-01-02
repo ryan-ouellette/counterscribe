@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ask, asProblem, isStopped, type Problem, type Text, type Texts } from './api'
 import { Stands } from './Descriptions'
-import { DESCRIPTIONS, takeProving, toDescription } from './go'
+import { DESCRIPTIONS, PUBLISH, takeProving, toDescription } from './go'
 import { Failed, plural, Title, Working } from './parts'
 import { AfterPicking, Before, Guess, Mark, marked, WhatChanged, where } from './Signing'
 import { useSigningTexts } from './signingTexts'
@@ -59,7 +59,7 @@ export function Together({ id, list }: { id: string; list: (show: string) => voi
       <p className="muted">{page && `${page.model}. `}Each description gets its own line in the ledger.{page?.proves && ' One sign-in covers all of them.'}</p>
       <Working on={!page && !problem} what="Checking the drafts…" />
       {problem && <Failed title="The drafts couldn't be read" problem={problem} again={readAgain} />}
-      {on.step.is === 'signed' && <Result title={on.step.count ? `${plural(on.step.count, 'description')} signed.` : 'They are signed.'}>They aren't in the model yet. <a href={DESCRIPTIONS} onClick={() => list('waiting')}>See them in the list</a></Result>}
+      {on.step.is === 'signed' && <Result title={on.step.count ? `${plural(on.step.count, 'description')} signed.` : 'They are signed.'}>They aren't in the model yet. <a href={PUBLISH}>Publish them</a>, or <a href={DESCRIPTIONS} onClick={() => list('waiting')}>see them in the list</a>.</Result>}
       {page?.cant && <p className="card">You can read these, but not sign them. {page.cant}</p>}
       {page && on.step.is !== 'signed' && (
         <section className="card">

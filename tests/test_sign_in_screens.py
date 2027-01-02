@@ -14,6 +14,7 @@ from tests.fake_oidc import SECRET, FakeOidc
 from tests.support import ROOT
 from tests.test_practice import not_a_test_run
 from tests.test_web_screens import LAPTOP, NARROW, ZOOMED, Browser, open_browser
+from tests.waiting import each
 from tests.web_server import serving
 
 from session import NO_TIME  # noqa: E402  (scripts/web_app)
@@ -130,7 +131,7 @@ class SignInScreens(SignInBrowser):
             decide.wait_for()
             buttons = page.locator("main button[aria-disabled=true]")
             self.assertGreaterEqual(buttons.count(), 4)
-            for b in buttons.all():
+            for b in each(buttons):
                 expect(b).to_have_accessible_description(re.compile(re.escape(NO_TIME) + "|Not available"))
             self.assertEqual(page.locator("main button:not([aria-disabled=true])", has_text="ign").count(), 0)
             self.accessible(page)

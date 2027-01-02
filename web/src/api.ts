@@ -5,6 +5,7 @@ import type { State } from './proving'
 
 export interface Session {
   practice: boolean
+  time_zone: string            // what every time is shown in: local, or the name of one time zone for everybody
   banner: string
   reads_only: string
   signer: { name: string; role: string; problem: string }
@@ -85,7 +86,7 @@ export interface Signed {
   state: string
   counts: boolean
   role: string
-  signed_on: string
+  signed_at: string
   until: string
   times: number
   remarks: string[]
@@ -127,7 +128,7 @@ export type Places = List<Place> & { note: string }
 export interface Draft { place: string; sources: Place[]; words: string; source_kind: string; team: string; until: string; role: string }
 
 /** What was signed, as the form it came from. title: the form's, after Sign again. wrong: the answers that no longer fit. */
-export interface Again extends Omit<Draft, 'role'> { id: string; kind: string; title: string; signed_on: string; remarks: string[]; wrong: Review['problems'] }
+export interface Again extends Omit<Draft, 'role'> { id: string; kind: string; title: string; signed_at: string; remarks: string[]; wrong: Review['problems'] }
 
 /** A form after it was checked: what is wrong, or what is about to be signed or withdrawn and what it changes. decisions: every signed one, as it is now. */
 export interface Review { problems: { field: string; words: string }[]; confirm: Confirm | null; decisions: Signed[] }
@@ -219,7 +220,7 @@ export interface DescriptionItem extends Described {
   model_id: string
   facts: string[]
   now: string
-  signed: { text: string; role: string; on: string; guess: boolean; why: string } | null
+  signed: { text: string; role: string; at: string; guess: boolean; why: string } | null
   drafted: DescriptionDraft | null
   rejected: { when: string; reason: string } | null
   place: string
@@ -249,6 +250,22 @@ export type TextsWritten = { result: 'signed'; count: number } | { result: 'chan
 export type TextsProving = { result: 'prove'; to: string; which: string } | Exclude<TextsWritten, { result: 'signed' }>
 export interface TextsWaiting { state: State; claims: string[]; confirm: TextsConfirm | null; kept: { items: string[]; ticked: string[]; together: boolean; role: string } }
 export type DraftChanged = { result: 'saved' | 'rejected'; item: DescriptionItem } | { result: 'changed'; words: string; item: DescriptionItem } | { result: 'not saved'; words: string }
+
+/** What publishing would write, or undoing would put back. token: only when it can be done now, once, for exactly these items. */
+export interface Publishable { id: string; name: string; table: string; kind: string; model: string; now: string; after: string }
+export interface PublishLook {
+  model: string
+  token: string
+  minutes: number
+  items: Publishable[]
+  left_out: { id: string; name: string; why: string }[]
+  taken_out: number            // published before and taken out since. They wait until somebody asks for them
+  cant: string                 // why this person can't
+  stop: string                 // what is in the way now, for anybody
+  details: string
+  last: { at: string; count: number; why_not: string } | null      // the last one that wasn't undone
+}
+export type Published = { result: 'done' | 'in part'; count: number; of: number; holds: boolean } | { result: 'not done' | 'used' | 'old' | 'no trail'; words: string; details?: string }
 
 /** A page of the audit trail. count and since: how many of the same were counted together, and since when. waiting: how many are still being counted. */
 export interface TrailAnswer {
@@ -292,6 +309,10 @@ let signedOut: () => void = () => {}
 /** Who is told that a request was refused because nobody is signed in any more. */
 export const whenSignedOut = (tell: () => void) => { signedOut = tell }
 
+let tellWaiting: (count: number) => void = () => {}
+/** Who is told how many signed descriptions aren't in their model yet: the menu. */
+export const whenWaiting = (tell: typeof tellWaiting) => { tellWaiting = tell }
+
 async function answerTo<Answer>(path: string, how: RequestInit, signal?: AbortSignal): Promise<Answer> {
   let answer: Response
   try {
@@ -301,6 +322,7 @@ async function answerTo<Answer>(path: string, how: RequestInit, signal?: AbortSi
     throw new Problem("The app isn't answering. Check that it is still running in the window you started it from.")
   }
   const body = await answer.json().catch(() => null)
+  if (answer.ok && typeof body?.to_publish === 'number') tellWaiting(body.to_publish)
   signal?.throwIfAborted() // the page asked for something newer while this was read: that is no error, and no answer either
   if (answer.status === 401) signedOut()
   if (!answer.ok || body === null) throw new Problem(body?.problem ?? 'The app gave an answer that can’t be read.', body?.details, answer.status === 404, body?.why, body?.name)

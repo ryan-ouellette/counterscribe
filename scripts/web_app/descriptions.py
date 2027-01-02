@@ -19,7 +19,7 @@ import contextlib
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Sequence
 
-from countersign_core import audit_trail, description_review, description_screens, web_identity
+from countersign_core import audit_trail, description_publish, description_review, description_screens, web_identity
 from countersign_core.lineage_screens import Exact, Gone, plain
 from countersign_core.settings import SettingsError, UnreadableSettings
 from reviews import MINUTES, NotUsable, Review, Reviews
@@ -83,14 +83,14 @@ class Descriptions:
     def listing(self, model: str, show: str, kind: str, text: str, start: int) -> dict[str, Any]:
         state = self._state()
         found = description_screens.listing(state, model, show, kind, text, start)
-        return {**found, "together": found["model"] if description_review.signed_here(state, found["model"]) else ""}       # whether several of it can be signed at once here
+        return {**found, "to_publish": description_publish.waiting(state), "together": found["model"] if description_review.signed_here(state, found["model"]) else ""}       # whether several of it can be signed at once here
 
     def item(self, which: str) -> dict[str, Any]:
         state = self._state()
         found, can, off = description_screens.item(state, which), description_review.can(state, which), self._session.off()
         here = not description_review.why_not_model(state, which)
         change, sign = (can.change, can.sign) if not here else (off or can.change, off or can.sign)
-        return {**found, "was": can.mark, "change": change, "sign": sign, "roles": list(can.roles), "proves": self._session.sign_in is not None,
+        return {**found, "to_publish": description_publish.waiting(state), "was": can.mark, "change": change, "sign": sign, "roles": list(can.roles), "proves": self._session.sign_in is not None,
                 "cant": [] if here and not change else [ASK_AI, *WHAT], "off": change}
 
     def together(self, model: str) -> dict[str, Any]:

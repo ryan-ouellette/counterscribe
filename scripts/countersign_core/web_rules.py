@@ -83,10 +83,12 @@ def listen_problems(scripts: Path) -> list[str]:
     return problems
 
 
-PERSONS = {"pbi_items", "pbi_review", "signing", "ledger", "ledger_store", "snapshots", "kept", "identity", "postgres_store", "postgres_tables"}      # what the service must reach only through lineage_review, lineage_signing, description_screens and description_review
+PERSONS = {"model_writeback", "pbi_items", "pbi_review", "signing", "ledger", "ledger_store", "snapshots", "kept", "identity", "postgres_store", "postgres_tables"}      # what the service must reach only through lineage_review, lineage_signing, description_screens, description_review and description_publish
 # what writes: the core's function -> the one file of the service that calls it, and what it may call itself, once. Nothing else of the two modules writes
 WRITES = {"lineage_review": ("session.py", {"sign": "signing.commit", "withdraw": "signing.revoke"}),
-          "description_review": ("descriptions.py", {"sign": "signing.commit", "edit": "pbi_review.edit", "reject": "pbi_review.reject_powerbi_draft"})}
+          "description_review": ("descriptions.py", {"sign": "signing.commit", "edit": "pbi_review.edit", "reject": "pbi_review.reject_powerbi_draft"}),
+          "description_publish": ("publishing.py", {"write": "model_writeback.write_plan", "put_back": "model_writeback.write_plan"})}
+CHANGES = re.compile(r"commit|revoke|pbi_review\.(?!mark$)|signing\._|\.append_|(?<!plan_)write(?!back)|model_writeback\.(?:_(?!sha$)|log_refusal)")      # a call that could change something
 
 
 def write_problems(scripts: Path) -> list[str]:
@@ -119,7 +121,7 @@ def write_problems(scripts: Path) -> list[str]:
     for module, (_, does) in WRITES.items():
         review = ast.parse((scripts / "countersign_core" / f"{module}.py").read_text(encoding="utf-8"))
         found = sorted((f.name, ast.unparse(n.func)) for f in review.body if isinstance(f, ast.FunctionDef) for n in ast.walk(f)
-                       if isinstance(n, ast.Call) and ast.unparse(n.func) != "_write" and re.search(r"commit|revoke|pbi_review\.(?!mark$)|signing\._|\.append_|write", ast.unparse(n.func)))
+                       if isinstance(n, ast.Call) and ast.unparse(n.func) != "_write" and CHANGES.search(ast.unparse(n.func)))
         if found != sorted((f, call) for f, call in does.items()):
             problems.append(f"{module}.py writes in {found}, not once each in {sorted(does.items())}")
     return problems
@@ -222,7 +224,7 @@ def access_problems(scripts: Path) -> list[str]:
         for route in [f for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) and any(_shows_a_model(d) for d in f.decorator_list)]:
             for node in ast.walk(route):
                 if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "session" and node.attr.startswith("_") \
-                        or isinstance(node, ast.Name) and node.id in ("lineage_signing", "lineage_seen", "lineage_review", "description_screens", "description_review"):
+                        or isinstance(node, ast.Name) and node.id in ("lineage_signing", "lineage_seen", "lineage_review", "description_screens", "description_review", "description_publish"):
                     problems.append(f"{path.name}:{node.lineno} asks the core past session.py")
     problems += [f"{name} is used in {sorted(places)}, not only in {EVERYTHING[name]}" for name, places in used.items() if sorted(places) != EVERYTHING[name]]
     for name, asks in (("lineage_signing", {"access.asking", "seen_by"}), ("description_screens", {"access.asking", "_may_see"})):
@@ -261,7 +263,7 @@ def page_problems(files: dict[str, bytes]) -> list[str]:
 
 
 AS_CODE = re.compile(r"dangerouslySetInnerHTML|\b(?:innerHTML|outerHTML|insertAdjacentHTML|srcDoc|srcdoc|DOMParser|createContextualFragment|eval)\b|document\.write|new Function")
-OWN_LINKS = re.compile(r'\{(?:to|COVERAGE|DECISIONS|DESCRIPTIONS|TRAIL|toMap\([\w.]*\)|toTable\([\w.]+\)|to(?:Description|Together)\([\w.]+\))\}|"#content"')
+OWN_LINKS = re.compile(r'\{(?:to|COVERAGE|DECISIONS|DESCRIPTIONS|PUBLISH|TRAIL|toMap\([\w.]*\)|toTable\([\w.]+\)|to(?:Description|Together)\([\w.]+\))\}|"#content"')
 
 
 def source_problems(web: Path) -> list[str]:

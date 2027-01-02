@@ -215,6 +215,8 @@ def _settings(project: Project, planned: dict) -> None:
         settings_edit.set_value(project.settings, "signing", {**settings["signing"], "require_sign_in": False})
     if "access" not in settings:
         settings_edit.add_top_level(project.settings, "access", {"models": []})
+    if "display" not in settings:
+        settings_edit.add_top_level(project.settings, "display", {"time_zone": "local"})
     scanned = [team for e in settings["service_rules"]["owning_teams"] for team in e["groups"]]     # so a certified model there says why it is refused
 
     fec = project.manifest.relative_to(project.root).as_posix()                    # the warehouse that FEC Practice reads, by its manifest: _fec_practice wrote it there

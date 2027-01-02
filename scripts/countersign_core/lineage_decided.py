@@ -273,7 +273,7 @@ class Decided:
     def _fact(self, s: ld.Signed, rows: dict, some_unread: bool) -> ld.Fact:
         key, d = ld.about(s.item), s.definition
         base = dict(item=s.item, kind=s.kind, label=rows[key].subject if key in rows else self.places.label(key),
-                    signer_role=s.signer_role, signed_on=s.signed_on, times=s.times)
+                    signer_role=s.signer_role, signed_on=s.signed_on, signed_at=s.signed_at, times=s.times)
         if d is None:
             return ld.Fact(**base, state=ld.NEEDS_REVIEW, reasons=(s.why,))
         if s.kind == ld.EXCEPTION:

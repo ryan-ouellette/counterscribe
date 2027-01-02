@@ -15,6 +15,7 @@ needs a new sign-in there. While something is missing in the settings, one page 
 Two calls write about lineage: POST /api/lineage/sign, which signs one decision, and POST /api/lineage/withdraw, which takes one back: in a practice copy that this same
 process made, or on the real project as above. guard.py refuses them anywhere else before anything here sees them, and session.py and the core ask again.
 For the descriptions of FEC Practice, in such a practice copy only, POST /api/descriptions/sign signs one or a whole list, and edit and reject change a draft (descriptions.py).
+There too, POST /api/descriptions/publish writes what is signed into the copy's own model file, and /undo puts it back (publishing.py).
 
 This folder is the only place that imports FastAPI, and it imports nothing from the AI side. scripts/check_ai_safety.py checks both.
 Exit code 1 when there are no matching pages, the practice copy can't be made, or the address is taken.
@@ -50,7 +51,7 @@ from countersign_core.project import DEFAULT_ROOT, Project  # noqa: E402
 from countersign_core.settings import MissingSettings, SettingsError, UnreadableSettings, load_setting, load_settings  # noqa: E402
 from countersign_core import practice_database  # noqa: E402
 from countersign_core.practice_people import NotStarted, PracticePeople  # noqa: E402
-from guard import BACK, EDIT, HOST, PORT, PROVE, PROVE_TEXTS, REAL_PORT, REJECT, SIGN, SIGN_IN, SIGN_OUT, SIGN_TEXTS, WITHDRAW, Guard  # noqa: E402
+from guard import BACK, EDIT, HOST, PORT, PROVE, PROVE_TEXTS, PUBLISH, PUBLISH_LOOK, REAL_PORT, REJECT, SIGN, SIGN_IN, SIGN_OUT, SIGN_TEXTS, UNDO, WITHDRAW, Guard  # noqa: E402
 from oidc_client import Client, NotReachable, port_taken  # noqa: E402
 from session import CantRead, Form, OnlyRead, Reading, Session  # noqa: E402
 from set_up import lacks, provider, secret_of  # noqa: E402
@@ -259,6 +260,28 @@ def make_app(session: Session, pages: dict[str, bytes], port: int = PORT) -> Gua
     @app.post(SIGN_TEXTS)
     def sign_texts(token: str = Body(max_length=100), checked: bool = Body(strict=True)):
         return session.descriptions.sign(token, checked)
+
+    # ---- publishing what is signed to the model of a practice copy (publishing.py). Looking writes nothing
+
+    @app.get(PUBLISH)
+    def to_publish(again: bool = Query(False)):
+        return session.publishing.look(again)
+
+    @app.get(UNDO)
+    def to_put_back():
+        return session.publishing.look_back()
+
+    @app.post(PUBLISH)
+    def publish(token: str = Body(max_length=100, embed=True)):
+        return session.publishing.write(token)
+
+    @app.post(UNDO)
+    def put_back(token: str = Body(max_length=100, embed=True)):
+        return session.publishing.put_back(token)
+
+    @app.post(PUBLISH_LOOK)
+    def publish_ended(token: str = Body(max_length=100, embed=True)):
+        return session.publishing.ended(token)
 
     # ---- signing and withdrawing. A form checked writes nothing, and neither does going to prove who you are; only the last two calls do
 

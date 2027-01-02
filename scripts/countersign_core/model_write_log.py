@@ -5,6 +5,7 @@ IDs, hashes and the signer, never a description, a metric ending or a link; for 
 code that adds lines. This module is apart from it so that the Status screen can read the log without loading the writer.
 
     read_log(project)      (entries, why the log can't be read)
+    last_written(entries, key, text_sha)   when this very text was last written to an item
     last_write(project)    one line for the Status screen
     endings_written(project)   the hashes of the metric endings written so far, so the reader still knows one after its
                            template changes (metric_ending.py)
@@ -56,6 +57,13 @@ def endings_written(project: Project) -> set[str]:
     """Empty when the log can't be read: the Status screen says so, and nothing is written then."""
     return {i["ending_after"] for e in read_log(project)[0] if e["event"] in (WRITTEN, UNDONE) for i in e.get("items", [])
             if isinstance(i.get("ending_after"), str)}
+
+
+def last_written(entries: list[dict], key: str, text_sha: str) -> str | None:
+    """The date this very text was last written to the item."""
+    dates = [e["at"][:10] for e in entries if e["event"] == WRITTEN
+             for i in e.get("items", []) if i.get("item") == key and i.get("after") == text_sha != i.get("before")]
+    return dates[-1] if dates else None
 
 
 def _changed(entry: dict, part: str) -> int:

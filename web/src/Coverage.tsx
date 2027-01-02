@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { asProblem, isStopped, read, useNewest, type List, type Model, type Models, type Problem, type Table } from './api'
 import { ACCEPTED_ICON, FILTERS } from './generated/core'
 import { toMap, toTable } from './go'
-import { Failed, Icon, local, plural, Status, Title, upper, Working, Yours } from './parts'
+import { Failed, Icon, plural, Status, Title, upper, Working, Yours } from './parts'
+import { local } from './times'
 
 const FILTER_WORDS: Record<string, string> = { all: 'All', attention: 'Needs attention', accepted: 'Accepted as an exception' }
 
