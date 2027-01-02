@@ -12,6 +12,7 @@ from pathlib import Path
 
 from playwright.sync_api import Error, expect, sync_playwright
 
+from tests.fake_ai import with_drafts
 from tests.fake_decisions import put
 from tests.support import ROOT
 from tests.test_practice import not_a_test_run
@@ -67,7 +68,7 @@ class Browser(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.enterClassContext(not_a_test_run())
-        cls.copy = cls.enterClassContext(practice.make(Project(ROOT), examples=True))
+        cls.copy = cls.enterClassContext(with_drafts(Project(ROOT), examples=True))
         cls.app = cls.enterClassContext(serving(cls.copy.project, practice.BANNER))
         cls.browser = open_browser(cls.enterClassContext(sync_playwright()))
         cls.addClassCleanup(cls.browser.close)

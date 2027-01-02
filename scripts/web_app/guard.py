@@ -29,9 +29,14 @@ PROVE = "/api/lineage/prove"                             # where people sign in:
 SIGN_TEXTS, PROVE_TEXTS, EDIT, REJECT = "/api/descriptions/sign", "/api/descriptions/prove", "/api/descriptions/edit", "/api/descriptions/reject"
 # writing what is signed into the model of a practice copy, and putting it back: each once, for exactly the list that was shown
 PUBLISH, UNDO, PUBLISH_LOOK = "/api/descriptions/publish", "/api/descriptions/publish/undo", "/api/descriptions/publish/look"
+# a person's own description, and asking AI (asking.py): for drafts, or for another wording of one. None of these signs or publishes
+WRITE, AI = "/api/descriptions/write", "/api/descriptions/ai"
+AI_WHAT, AI_ASK, AI_CHANGE = "/api/descriptions/ai/what", "/api/descriptions/ai/ask", "/api/descriptions/ai/change"
+AI_STOP, AI_KEEP, AI_EARLIER = "/api/descriptions/ai/stop", "/api/descriptions/ai/keep", "/api/descriptions/ai/earlier"
 POSTS = ("/api/lineage/reviews", "/api/lineage/reviews/look", PROVE, SIGN, WITHDRAW,
          "/api/descriptions/reviews", "/api/descriptions/reviews/look", PROVE_TEXTS, SIGN_TEXTS, EDIT, REJECT,
-         PUBLISH, UNDO, PUBLISH_LOOK)
+         PUBLISH, UNDO, PUBLISH_LOOK,
+         WRITE, AI_WHAT, AI_ASK, AI_CHANGE, AI_STOP, AI_KEEP, AI_EARLIER)
 SIGN_IN, SIGN_OUT, BACK = "/auth/in", "/auth/out", "/auth/callback"       # only where people sign in
 SIGN_POSTS = (SIGN_IN, SIGN_OUT)
 MOST_BYTES = 20_000                                      # a filled-in form is far smaller

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ask, asProblem, isStopped, type Described, type DescriptionsAnswer, type Problem } from './api'
+import { AskForDrafts } from './Asking'
 import { LOOKS, RISK_ICON } from './generated/core'
 import { toDescription, toTogether } from './go'
+import { momentDay } from './times'
 import { Failed, Icon, plural, Title, upper, Working, Yours } from './parts'
 
 /** What the list was asked to show. In memory only, as on Coverage: a search text can be a name. */
@@ -15,7 +17,7 @@ const KINDS: [string, string][] = [['all', 'All'], ['table', 'Tables'], ['column
 const LOOK: Record<string, [string, string]> = {
   needs: ['broken', LOOKS['Broken chain']!.icon], unsigned: ['none', LOOKS['No source']!.icon], waiting: ['declared', LOOKS['Declared source']!.icon],
   signed: ['traced', LOOKS['Traced']!.icon], look: ['unknown', LOOKS["Couldn't check"]!.icon],
-  ready: ['declared', LOOKS['Traced']!.icon], guess: ['partly', RISK_ICON], work: ['unknown', LOOKS["Couldn't check"]!.icon], rejected: ['none', LOOKS['Broken chain']!.icon],
+  written: ['declared', LOOKS['Traced']!.icon], ready: ['declared', LOOKS['Traced']!.icon], guess: ['partly', RISK_ICON], work: ['unknown', LOOKS["Couldn't check"]!.icon], rejected: ['none', LOOKS['Broken chain']!.icon],
 }
 export function Stands({ as, children }: { as: string; children: string }) {
   const [look, icon] = LOOK[as]!
@@ -45,6 +47,8 @@ export function Descriptions({ wanted, setWanted }: { wanted: Listed; setWanted:
     (next) => setFound((now) => (now?.answer === to ? { about, answer: { ...next, items: [...to.items, ...next.items] } } : now)),
     (e) => setFound((now) => (now?.answer === to ? { about, problem: asProblem(e) } : now)))
 
+  // A draft came while somebody reads the list: the rows stay until the new ones are there
+  const fresh = () => void get(0).then((answer) => setFound((now) => (now?.about === about ? { about, answer } : now)), () => {})
   const readAgain = () => setTries(tries + 1)
   const this_one = choices?.models.find((m) => m.id === (model || choices.model))
   return (
@@ -77,6 +81,8 @@ export function Descriptions({ wanted, setWanted }: { wanted: Listed; setWanted:
               <ul className="counts">{this_one.counts.map((c) => <li key={c.group}><Stands as={c.group}>{`${c.items} · ${c.said}`}</Stands></li>)}</ul>
             </section>
           )}
+          {answer?.ask && <AskForDrafts key={this_one.id} of={answer.ask} more={fresh} />}
+          {answer && <MadeEarlier of={answer.made_earlier} />}
           {answer?.together && <p className="buttons"><a className="button" href={toTogether(answer.together)}>Sign several at once</a></p>}
           <p role="status" className="muted small shown">{answer ? (answer.total ? `${plural(answer.total, 'item')} shown` : '') : 'Listing the items…'}</p>
           {answer && !answer.total && !this_one.unread && (
@@ -93,6 +99,14 @@ export function Descriptions({ wanted, setWanted }: { wanted: Listed; setWanted:
   )
 }
 
+/** Said above the list too, so nobody takes one for an answer of today. */
+function MadeEarlier({ of }: { of: DescriptionsAnswer['made_earlier'] }) {
+  if (!of.length) return null
+  const by = [...new Set(of.map((x) => x.by))].join(' and ')
+  const days = [...new Set(of.map((x) => momentDay(x.when)))]
+  return <p className="card"><b>{plural(of.length, 'draft')} here {of.length === 1 ? 'was' : 'were'} made earlier:</b> {by}, {days.join(' and ')}. Not asked now.</p>
+}
+
 function Pick({ label, value, of, pick }: { label: string; value: string; of: [string, string][]; pick: (v: string) => void }) {
   return <label>{label}<select value={value} onChange={(e) => pick(e.target.value)}>{of.map(([id, words]) => <option key={id} value={id}>{words}</option>)}</select></label>
 }
@@ -107,7 +121,7 @@ function List({ of, items }: { of: string; items: Described[] }) {
             <th role="rowheader" scope="row">{i.id ? <a href={toDescription(i.id)}>{i.name}</a> : i.name}</th>
             <td role="cell" data-head="Kind">{upper(i.kind)}{i.kind !== 'table' && i.table && <small>in {i.table}</small>}</td>
             <td role="cell" data-head="Description"><Stands as={i.group}>{i.said}</Stands>{i.why && <small>{i.why}</small>}</td>
-            <td role="cell" data-head="Draft">{i.draft === 'none' ? <span className="muted">{i.draft_said || 'None needed'}</span> : <Stands as={i.draft}>{i.draft_said}</Stands>}</td>
+            <td role="cell" data-head="Draft">{i.draft === 'none' ? <span className="muted">{i.draft_said || 'None needed'}</span> : <Stands as={i.draft}>{i.draft_said}</Stands>}{i.earlier && <small>Made earlier: {i.earlier.by}, {momentDay(i.earlier.when)}. Not asked now.</small>}</td>
           </tr>
         ))}
       </tbody>

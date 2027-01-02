@@ -71,7 +71,7 @@ class DescriptionPages(Pages):
     def test_an_item_based_on_dbt(self):
         page = self.item(AMOUNT)
         expect(page.locator("main")).to_contain_text("Dollar amount of this expenditure.")
-        expect(page.locator("main")).to_contain_text("This draft was made earlier, on 15 Dec 2026, for the model FEC.")
+        expect(page.locator("main")).to_contain_text("Made earlier: Gemini, 15 Dec 2026. Not asked now. It was made for the model FEC.")
         expect(page.get_by_text("Best guess.")).to_have_count(0)
         page.get_by_text("What was sent to Gemini").click()
         expect(page.get_by_text("Never sent: data, queries, connections or people.")).to_be_visible()
@@ -85,8 +85,7 @@ class DescriptionPages(Pages):
             there = at + dt.timedelta(hours=hours)
             page = self.item(AMOUNT)
             day = f"{there.day} Dec 2026"
-            expect(page.locator("main")).to_contain_text(f"on {day} at {there.hour % 12 or 12}:{there:%M} {there:%p}.")
-            expect(page.locator("main")).to_contain_text(f"This draft was made earlier, on {day}, for the model FEC.")
+            expect(page.locator("main")).to_contain_text(f"Made earlier: Gemini, {day}. Not asked now.")
 
     def test_a_best_guess_in_a_narrow_window(self):
         for size, name in ((LAPTOP, "3-a-best-guess"), (NARROW, "3-a-best-guess-narrow"), (ZOOMED, "")):
@@ -160,7 +159,7 @@ class OnTheRealProject(Pages):
         for button in each(buttons):
             expect(button).to_have_attribute("aria-disabled", "true")
         expect(page.locator(".blocked")).to_contain_text("only read")
-        does = re.compile("Save|Reject|Prove|Sign|Change")
+        does = re.compile("Save|Reject|Prove|Sign|Change|Ask|Write|Publish|Undo|Keep")
         expect(page.get_by_role("button", name=does)).to_have_count(buttons.filter(has_text=does).count())           # none but the ones that say why they can't be used
         buttons.last.focus()
         sent = len(self.asked)

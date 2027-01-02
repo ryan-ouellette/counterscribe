@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 from unittest import mock
 
+from tests.fake_ai import with_drafts
 from tests.fake_oidc import EVERYBODY, LINKS, ROLES, SECRET, FakeOidc, oidc_client
 from tests.support import ROOT
 from tests.web_server import serving
@@ -23,7 +24,7 @@ ELSEWHERE = "https://login.contoso.example/made-up"
 @contextlib.contextmanager
 def real_project(link: bool = True):
     """(the project, the sign-in service). link: whether the people have their signer IDs already."""
-    with FakeOidc(outside=ELSEWHERE) as there, practice.make(Project(ROOT)) as copy:
+    with FakeOidc(outside=ELSEWHERE) as there, with_drafts(Project(ROOT)) as copy:
         practice.people_sign_in(copy, there.issuer, there.client, ROLES, LINKS if link else {})
         settings_edit.set_value(copy.project.settings, "access.models", EVERYBODY)
         with mock.patch.object(practice, "_MADE", set()), there.reached_from_here():

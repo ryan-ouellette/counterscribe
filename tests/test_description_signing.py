@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import unittest
 
+from tests.fake_ai import with_drafts
 from tests.support import ROOT
 from tests.test_batch_proof import GAP, GUESSES, READY, Signing
 from tests.test_practice import not_a_test_run
@@ -274,7 +275,7 @@ class Calls(Signing):
         self.app.post("/api/descriptions/reject", {"which": GAP["purpose"], "reason": "Not right at all", "was": self.item("purpose", me)["was"]}, me)
         self.app.session.sign_in.trail.close()
         said = "\n".join(audit_trail._lines(self.project))
-        for what in (audit_trail.LOADED, audit_trail.REWORDED, audit_trail.PUT_ASIDE):
+        for what in (audit_trail.REWORDED, audit_trail.PUT_ASIDE):
             self.assertIn(f'"{what}"', said)
         for words in (WORDS, "Not right", "amount", "purpose"):
             self.assertNotIn(words, said)
@@ -317,7 +318,7 @@ class WithGit(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.enterClassContext(not_a_test_run())
-        cls.project = cls.enterClassContext(practice.make(Project(ROOT))).project
+        cls.project = cls.enterClassContext(with_drafts(Project(ROOT))).project
         cls.app = cls.enterClassContext(serving(cls.project, practice.BANNER))
 
     def test_sign_one_and_then_two(self):

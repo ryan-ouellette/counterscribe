@@ -3,6 +3,8 @@
     review(project, key)                     the item, its draft, each cited source and whether that source is signed. Reads only
     recheck(project, key)                    every check again; only the draft file's comment block and its check: value change
     edit(project, key, text, was)            the same draft with a person's own words in it, for a screen. The AI's text stays in the draft log
+    write(project, key, text, was)           a description that a person writes, without AI: no source, no best guess, and no AI named
+    reword(project, key, text, was, by)      the same draft with another wording in it, which AI gave because a person asked for one
     mark(saved)                              what to compare to see whether a draft is still the one somebody read
     reject_powerbi_draft(project, key, why)  move the draft to rejected/, and log who (from the identity source) and why
 
@@ -14,9 +16,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import os
 import re
-import unicodedata
 from dataclasses import dataclass, field
 
 from . import catalog_evidence, ledger, model_drafting as md, pbi_items as pi, pbi_links
@@ -131,18 +131,18 @@ def review(project: Project, key: str) -> ItemReview:
     sources = [Source(shown(e["id"]), shown(e["used_for"]), shown(e["excerpt"]), shown(e.get("location") or ""),
                       signed.get(e["id"], "")) for e in evidence]
     text = md._one_line(saved.get("description") or "")
-    best_guess = saved.get("basis") == "best_guess"
+    best_guess, written = saved.get("basis") == "best_guess", saved.get("basis") == md.WRITTEN
     status = pi.statuses(project, models)[key]
     changed = pi.evidence_now(ctx, status.definition)[0] if status.definition and status.status in pi.STANDING else []
     command = f'python scripts\\sign.py sign "{key}" --signer {run.owner or "<your signer ID>"}'
     return ItemReview(
         key, status, facts, shown(item.description) if item.description else None, shown(text),
-        "best guess" if best_guess else "cited", saved.get("drafted_text_sha256") != md._sha(text), sources,
+        "best guess" if best_guess else "written by a person" if written else "cited", not written and saved.get("drafted_text_sha256") != md._sha(text), sources,
         [shown(c) for c in saved.get("conflicts") or []], check,
         command + (" --confirm-best-guess" if best_guess else ""),
         check.cant_sign if run.level == pi.SIGNABLE_LEVEL else f"the model's level is {run.level}; only items of a public "
                                                                "model can be signed for now",
-        f"by {saved.get('drafted_by')} ({saved.get('drafted_model')}) on {str(saved.get('drafted_at'))[:10]}", changed)
+        ("by a person, without AI" if written else f"by {saved.get('drafted_by')} ({saved.get('drafted_model')})") + f" on {str(saved.get('drafted_at'))[:10]}", changed)
 
 
 def recheck(project: Project, key: str) -> pi.DraftCheck:
@@ -172,11 +172,6 @@ def mark(saved: dict | None) -> str:
     return "" if saved is None else sha256_text(json.dumps({k: v for k, v in saved.items() if k != "check"}, sort_keys=True, ensure_ascii=False, default=str))
 
 
-def _unseen(text: str) -> bool:
-    """Whether it has a character that isn't shown, such as one that turns the text around it: what somebody reads and what is signed would differ."""
-    return pi.has_control_character(text) or any(unicodedata.category(c) in ("Cc", "Cf", "Cs", "Co", "Cn") for c in text)
-
-
 def _as_read(path, key: str, was: str | None) -> dict:
     """The saved draft. was: the mark of the one the person read."""
     saved = md.load_saved(path) if path.exists() else None
@@ -187,25 +182,71 @@ def _as_read(path, key: str, was: str | None) -> dict:
     return saved
 
 
-def edit(project: Project, key: str, text: str, was: str) -> pi.DraftCheck:
-    """Put the person's own words in a draft. Saved also when a check fails, as an edit by hand is: it can't be signed then. What it cites stays."""
-    _, run, target = _find(project, key)
-    ctx, words = run.context, md._one_line(text or "")
+def _own_words(ctx: md.Context, text: str) -> str:
+    """What a person typed, on one line. Raises DraftError, never with what they typed."""
+    words = md._one_line(text or "")
     if not words:
         raise DraftError("Write a description first")
     if len(words) > MOST_CHARACTERS:
         raise DraftError(f"That is longer than {MOST_CHARACTERS} characters")
-    if _unseen(words):
+    if md.unseen(words):
         raise DraftError("That has a character that can't be seen. Type it again")
     if ctx.patterns.found_in(words):
         raise DraftError("That seems to name a person, or to have an email address or a user folder in it. Say it without")
-    path = md.draft_path(project, run.key, key)
-    saved = {**_as_read(path, key, was), "description": words}
-    problems, warnings = md.check_text(ctx, target, words, [e["excerpt"] for e in pi._evidence_list(saved) or []])
-    head = md.draft_header(saved, [p.text for p in problems], [w.text for w in warnings], target.item.description)
-    new = path.with_suffix(".new")
-    new.write_bytes((head + md.as_yaml(saved)).encode("utf-8"))
-    os.replace(new, path)                                # in one step: nobody ever reads half a draft
+    return words
+
+
+def _save(ctx: md.Context, target: md.Target, saved: dict) -> None:
+    problems, warnings = md.check_text(ctx, target, saved["description"], [e["excerpt"] for e in pi._evidence_list(saved) or []])
+    md.put(md.draft_path(ctx.project, ctx.model.key, target.key), md.draft_header(saved, [p.text for p in problems], [w.text for w in warnings], target.item.description) + md.as_yaml(saved))
+
+
+def edit(project: Project, key: str, text: str, was: str) -> pi.DraftCheck:
+    """Put the person's own words in a draft. Saved also when a check fails, as an edit by hand is: it can't be signed then. What it cites stays."""
+    _, run, target = _find(project, key)
+    words = _own_words(run.context, text)
+    saved = {**_as_read(md.draft_path(project, run.key, key), key, was), "description": words}
+    saved.pop(BY_AI, None)                               # these words are theirs now
+    if saved.get("basis") == md.WRITTEN:
+        saved["drafted_text_sha256"] = md._sha(words)
+    _save(run.context, target, saved)
+    return recheck(project, key)
+
+
+BY_AI = md.CHANGED_BY_AI
+
+
+def write(project: Project, key: str, text: str, was: str, *, source: IdentitySource | None = None, now: dt.datetime | None = None) -> pi.DraftCheck:
+    """A description in a person's own words, where there is no draft. was: the mark of the one that was there when they began, which is none. The log says who wrote
+    it, so it can't pass for a draft of an AI, nor the other way round. source and now: tests only."""
+    _, run, target = _find(project, key)
+    ctx, words, path = run.context, _own_words(run.context, text), md.draft_path(project, run.key, key)
+    if was or path.exists():
+        raise DraftChanged("there is a draft by now")
+    who = acting(project, source=source)
+    if not who.ok:
+        raise DraftError("; ".join(who.problems))
+    now = now or dt.datetime.now()
+    md.log_line(project, "written", run.key, run.level, now, item=key, written_by=who.signer.id,
+                **md._texts(run.level == pi.SIGNABLE_LEVEL, "description", words))
+    _save(ctx, target, {"item": key, "item_fingerprint": target.item.fingerprint, "kind": target.kind, "supporting": target.supporting, "model_level": ctx.level.effective,
+                        "drafted_at": now.isoformat(timespec="seconds"), "check": "fail", "basis": md.WRITTEN, "description": words, "drafted_text_sha256": md._sha(words), "evidence": [], "conflicts": []})
+    return recheck(project, key)
+
+
+def reword(project: Project, key: str, text: str, was: str, by: dict, *, now: dt.datetime | None = None) -> pi.DraftCheck:
+    """Keep another wording that AI gave for a draft. by: the AI, its model, when, and the new words that only the person's request has, or nothing. What the draft cites stays, and so
+    does its first text in the log. Nothing of the request is kept."""
+    _, run, target = _find(project, key)
+    words = _own_words(run.context, text)
+    saved = _as_read(md.draft_path(project, run.key, key), key, was)
+    if saved.get("basis") == md.WRITTEN:
+        raise DraftError("A person wrote this, so AI can't change it")
+    if saved.get("drafted_text_sha256") == md._sha(md._one_line(str(saved.get("description") or ""))):       # no person's words were in it, and none are now
+        saved["drafted_text_sha256"] = md._sha(words)
+    _save(run.context, target, {**saved, "description": words, BY_AI: by})
+    md.log_line(project, "reworded", run.key, run.level, now or dt.datetime.now(), item=key, drafted_by=by["by"], model=by["model"],
+                **md._texts(run.level == pi.SIGNABLE_LEVEL and _rests_on_public(run.context, md.draft_path(project, run.key, key), key), "description", words))
     return recheck(project, key)
 
 
@@ -265,4 +306,4 @@ def _rests_on_public(ctx: md.Context, path, key: str) -> bool:
         md.source_level(ctx, i) == pi.SIGNABLE_LEVEL for i in [e["id"] for e in evidence] + logged.get("evidence_cited", []))
 
 
-__all__ = ["DraftError", "ItemReview", "Source", "edit", "ledger", "mark", "recheck", "reject_powerbi_draft", "review"]
+__all__ = ["DraftError", "ItemReview", "Source", "edit", "ledger", "mark", "recheck", "reject_powerbi_draft", "review", "reword", "write"]

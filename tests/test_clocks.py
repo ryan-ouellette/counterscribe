@@ -10,6 +10,7 @@ import threading
 import unittest
 from unittest import mock
 
+from tests.fake_ai import with_drafts
 from tests.test_batch_proof import GAP, Signing
 from tests.test_practice import not_a_test_run
 from tests.web_server import serving
@@ -308,7 +309,7 @@ class WithoutASignIn(unittest.TestCase):
         from countersign_core.project import Project
         from tests import fake_decisions as fd
         from tests.support import ROOT
-        with practice.make(Project(ROOT)) as copy:
+        with with_drafts(Project(ROOT)) as copy:
             for days in (0, -400):                                         # also with a clock that was put back
                 at = dt.datetime.now(dt.timezone.utc).timestamp() + days * 86400
                 with Pretend(at).here() as clock:

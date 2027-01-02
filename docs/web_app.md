@@ -388,10 +388,47 @@ An item's page shows what the model says now, the draft beside what it is based 
 and says so in the list and on the page.
 
 A practice copy holds a second model, **FEC Practice**. It is this repo's public FEC model with the descriptions of ten items taken out, and with no metric ending and no metric link.
-Eight of the ten have a draft that was made earlier, in December, for the real model. Each one says so, with the day and the AI that made it.
+It starts without one draft. You ask AI for them, or write them yourself.
 
 You see only the models you have access to. Anything else isn't listed or counted, and its address answers like one that doesn't exist. Names with a person in them aren't shown.
 The real project is only read here.
+
+### Ask AI for drafts
+
+In a practice copy, for FEC Practice, by anybody with a role that signs and access to the model. AI only drafts: nothing is signed, and nothing in the model changes.
+
+1. **See exactly what is sent.** It opens every word that would go out. Nothing is sent by looking.
+2. **Ask AI for 10 drafts** asks once per table. Each draft appears in the list as soon as it is there, and you can go on reading. **Stop after this table** ends it. On an item's page, **Ask AI** asks for that one.
+3. Read each draft before you sign it. Its page has what it is based on and what was sent for it.
+
+AI gets names, types, formulas and public descriptions, and never data. The app itself never reaches AI and doesn't have its key. A program of its own does it (`scripts/practice_drafter.py`), which starts when somebody
+first opens the list, takes five requests and no other, and ends with the app. Which AI is asked is set as for `draft_model.py`, and the page names it.
+
+| The page says | What to do |
+| --- | --- |
+| Gemini is busy. Trying again in 30 seconds | Nothing. It tries three more times |
+| Gemini is still busy | Wait a few minutes, then press **Ask for the rest** (or **Ask again**, when nothing was saved) |
+| Gemini's limit is reached | The page says when to try again, if Gemini does: in a minute or so, or tomorrow when the limit for the day is used up. If Gemini doesn't say, the page says that. Wait a minute and try once more, and if it is the same, tomorrow |
+| Gemini can't be reached | Check the internet connection, or press **Show drafts made earlier** |
+| Gemini isn't an allowed AI provider here | An administrator adds it to `adapters.ai_providers` |
+| Gemini doesn't accept this app's key, or there is none | An administrator puts the key in `.env` |
+| Drafting stopped unexpectedly | Press **Ask for the rest**. What was saved is still there |
+| AI is working on another request | Somebody else asked. Wait until it is done |
+
+**Show drafts made earlier** appears only while AI can't be used. It brings in drafts that AI really made before. Each one says "Made earlier", by which AI and on which day, and so does a line above the list. A draft never loses that.
+
+### Ask AI to change a draft
+
+**Ask AI to change it…** beside a draft takes one sentence, at most 300 characters: what should be different. You then see the old and the new wording side by side, and keep one. Until then nothing changed.
+
+- It changes the wording, not the facts. A new wording with a figure that no source has can't be kept. Words that only your request says are marked as yours and not from a source, and words that nobody said are pointed out.
+- If what you typed seems to name a person, or has an email address or a phone number in it, nothing is sent, and what you typed is written nowhere, not in the log below either. Your text stays in the box.
+- What you typed isn't in git, in the ledger, in the draft or in the audit trail, which says only that somebody asked. It is in one place: this computer's own log of everything sent to AI (`governance/ai_gateway_log.jsonl`), which git ignores.
+
+### Write it yourself
+
+An item without a draft, or with a rejected one, has **Write it myself** beside **Ask AI**. Your text goes through the same checks. It says "Written by a person" in the list, on its page and when it is signed, and it cites no source. It never counts as
+a best guess and never names an AI. The ledger entry says "written by a person, no AI and no source".
 
 ### Change or reject a draft
 
@@ -399,7 +436,7 @@ In a practice copy, for FEC Practice, by anybody with a role that signs and acce
 
 - **Change the wording** opens the draft in a box. What you save stays beside AI's first words, and everybody sees that a person changed it. Nothing is signed yet. Text that seems to name a person isn't saved.
   Text that fails a check is saved, and can't be signed until it passes.
-- **Reject** asks why. The reason is kept and shown with the item. The draft is gone from the list of what can be signed.
+- **Reject** asks why. The reason is kept and shown with the item. The draft is gone from the list of what can be signed, and the page offers **Ask AI** and **Write it myself**.
 - If somebody else changed the draft while you read it, nothing of yours is written over theirs. You see the new one, and what you typed stays in the box.
 
 ### Sign one, or several at once
@@ -459,14 +496,14 @@ they could repeat something from the file.
 - It listens on 127.0.0.1 only. The address is fixed in the code, with no option for it.
 - It refuses a request that names another address or comes from another site.
 - Where people sign in, Sign and Withdraw also need a proof: a new sign-in by the same person, for that very decision or exactly that list, used once.
-- Two calls write a decision, one for Sign and one for Withdraw. For descriptions, one signs, two change or reject a draft, one publishes and one undoes that. All of them work only in a practice copy that this same start of the app made. Anywhere else the app refuses them before looking at them, whatever the browser sends.
+- Two calls write a decision, one for Sign and one for Withdraw. For descriptions, one signs, one publishes and one undoes that. The others change, reject or write a draft, ask AI for one, or keep a new wording: none of those signs anything. All of them work only in a practice copy that this same start of the app made. Anywhere else the app refuses them before looking at them, whatever the browser sends.
 - Each needs a check that works once, for 10 minutes, for that one decision. A check made for signing can't withdraw. Everything is worked out again at the last press, and any difference stops it.
 - Its pages load nothing from the internet, and nothing is kept in the browser's cache.
 - It doesn't log what you ask for, and an error never repeats what you typed.
 - An address holds a short code for a table, never its name, so no name lands in the browser's history.
 - Every name and every typed word is shown as text, so none of it can run.
 - It starts only on pages built from the source you have.
-- It loads nothing from the AI side.
+- It loads nothing from the AI side. In a practice copy it can ask the drafter program for drafts, and that program is the only one that reaches AI. On the real project there is no such program.
 
 
 Where people sign in:

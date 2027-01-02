@@ -44,6 +44,9 @@ export const Guess = ({ children = 'Nothing that was sent to the AI says what th
   <p className="guess"><Icon path={RISK_ICON} /><span><b>Best guess.</b> {children}</span></p>
 )
 
+/** As plainly: no AI and no source stands behind these words. */
+export const ByHand = () => <p className="small"><b>Written by a person, without AI.</b> It cites no source.</p>
+
 const place = (id: string) => `item-${id}`
 /** Where a name in the message leads: to its item on this page, or to the item's own page when it isn't in the list any more. */
 function To({ c }: { c: ChangedText }) {
@@ -104,12 +107,12 @@ function Check({ on, c, changed }: { on: SigningTexts; c: TextsConfirm; changed?
           {c.items.map((t) => (
             <li key={t.id} {...marked(other(t.id), t.id)}>
               <p className="head"><Mark c={other(t.id)} /> <b>{t.name}</b> <span className="muted">{where(t)}</span> <a href={toDescription(t.id)}>Open<span className="unseen"> {t.name}</span></a></p>
-              {t.guess && <Guess />}
+              {t.guess && <Guess />}{t.written && <ByHand />}
               <NowAndAfter of={t} c={other(t.id)} />
             </li>
           ))}
         </ol>
-      ) : c.items.map((t) => <div key={t.id} {...marked(other(t.id), t.id)}><div className="fields">{other(t.id) && <p><Mark c={other(t.id)} /></p>}{t.guess && <Guess />}<NowAndAfter of={t} c={other(t.id)} /></div></div>)}
+      ) : c.items.map((t) => <div key={t.id} {...marked(other(t.id), t.id)}><div className="fields">{other(t.id) && <p><Mark c={other(t.id)} /></p>}{t.guess && <Guess />}{t.written && <ByHand />}<NowAndAfter of={t} c={other(t.id)} /></div></div>)}
       <form className="fields" noValidate onSubmit={(e) => { e.preventDefault(); if (ticked) on.confirm(c) }}>
         <p>Signing as <b>{c.signer.name}</b>, {c.signer.role}. This goes into the ledger. It changes nothing in the model yet.</p>
         <label className="tick"><input type="checkbox" checked={ticked} onChange={(e) => setTicked(e.target.checked)} /> I have read {all}, and I am signing {on.together && n > 1 ? 'them' : 'it'}.</label>

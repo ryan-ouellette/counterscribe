@@ -70,6 +70,7 @@ import yaml
 from countersign_core import anchors, audit_trail, catalog_entries, catalog_shells, ledger, lineage_decision, lineage_signing, metric_link, pbi_items, pbi_links, proofs, rules, snapshots
 from countersign_core.items import load_items
 from countersign_core.ledger_store import append_only_problems, ledger_store
+from countersign_core.model_drafting import WRITTEN
 from countersign_core.project import Project
 from countersign_core.review import diff, signed_definition
 from countersign_core.settings import SettingsError
@@ -147,6 +148,8 @@ def show_draft(ready) -> None:
           + ("  (edited by a person)" if definition["edited_by_person"] else ""))
     if definition["basis"] == "best_guess":
         print("         BEST GUESS: no evidence cited")
+    if definition["basis"] == WRITTEN:
+        print("         WRITTEN BY A PERSON: no AI, no evidence cited")
     if ready.from_model:
         print("         SIGNED FROM THE MODEL: no draft, no evidence cited")
     for e in (ready.saved or {}).get("evidence") or []:
@@ -233,7 +236,8 @@ def show_batch(batch: BatchPlan) -> None:
     from_model = sum(c.pbi is not None and c.pbi.from_model for c in plan.checks)
     if drafts:
         guesses = sum(c.item.definition["basis"] == "best_guess" for c in drafts)
-        print(f"  Evidence: {len(drafts) - guesses} cited, {_counted(guesses, 'best guess')}")
+        written = sum(c.item.definition["basis"] == WRITTEN for c in drafts)
+        print(f"  Evidence: {len(drafts) - guesses - written} cited, {_counted(guesses, 'best guess')}" + (f", {written} written by a person" if written else ""))
     links = [c for c in plan.checks if c.link is not None]
     if links:
         supporting = sum(c.item.definition["classification"] == metric_link.SUPPORTING for c in links)

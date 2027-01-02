@@ -7,6 +7,7 @@ import re
 import unittest
 from unittest import mock
 
+from tests.fake_ai import with_drafts
 from tests.support import ROOT, TempProject
 from tests.test_practice import not_a_test_run
 
@@ -138,7 +139,7 @@ class Views(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.enterClassContext(not_a_test_run())
-        cls.project = cls.enterClassContext(practice.make(Project(ROOT), examples=True)).project
+        cls.project = cls.enterClassContext(with_drafts(Project(ROOT), examples=True)).project
         cls.state = ls.load(cls.project)
         cls.graph = cls.state.report.built.graph
         asked = identity.GitSigners(cls.project).current()                  # git is asked once: who is signing isn't what these are about

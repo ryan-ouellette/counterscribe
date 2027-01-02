@@ -6,6 +6,8 @@
     sign(project, seen, proof)           signs all of it when all of it is as it was shown. Otherwise none of it: a refusal leaves everything as it was
     was_written(project, seen)           look in the ledger, for whoever never heard the answer
     edit(project, id, text, was)         a person's own words in a draft. was: the mark of the draft they read (pbi_review.mark)
+    write(project, id, text, was)        a person's own description, where there is no draft: no AI, no source
+    keep(project, id, text, was, by)     another wording that AI gave because this person asked for it. Until this, it was nowhere
     reject(project, id, reason, was)     put a draft aside, with why
 
 THE LIMIT. All of this works in a practice copy that this process made, for the Power BI descriptions of FEC Practice, and for nothing else: not another model of the
@@ -58,6 +60,7 @@ class Line:
     after: str
     guess: bool = False
     edited: bool = False
+    written: bool = False                            # by a person, without AI
     look: tuple[str, ...] = ()                       # why it needs a closer look
     ticked: bool = False
     fingerprint: str = ""
@@ -243,7 +246,7 @@ def _line(state: screens.State, check: signing.ItemCheck, which: str) -> Line:
     _, target = state.models.items[check.item.id]
     said, saved = check.item.definition, check.pbi.saved
     return Line(check.item.id, which, target.item.name, target.table.name, target.kind, target.item.description or "", said["description"], said["basis"] == "best_guess",
-                saved.get("drafted_text_sha256") != md._sha(said["description"]), tuple(check.pbi.attention), check.exception, check.item.fingerprint, pbi_review.mark(saved))
+                said["edited_by_person"], said["basis"] == md.WRITTEN, tuple(check.pbi.attention), check.exception, check.item.fingerprint, pbi_review.mark(saved))
 
 
 def _problems(plan: signing.SignPlan, by_key: dict[str, str]) -> list[tuple[str, str]]:
@@ -423,13 +426,16 @@ def was_written(project: Project, seen: Checked) -> bool:
     return bool(seen.items) and all((x.key, x.fingerprint) in new for x in seen.items)
 
 
-def _change(project: Project, which: str, how: Callable[[str], object]) -> None:
-    """One change of a draft, by somebody who may sign for its model. Raises DraftError in plain words, and DraftChanged when it is another draft by now."""
+def _change(project: Project, which: str, how: Callable[[str], object], *, new: bool = False) -> None:
+    """One change of a draft, by somebody who may sign for its model. Raises DraftError in plain words, and DraftChanged when it is another draft by now.
+    new: there is none yet, and the item needs a description."""
     state = screens.load(project)
     key = _about(project, state, which)
     if why := cant(state, state.models.items[key][0]):
         raise DraftError(why)
-    if screens.draft_of(state, key)[1] is None:
+    if new and screens.group_of(state, key) != screens.NEEDS:
+        raise DraftError("It has a description by now")
+    if not new and screens.draft_of(state, key)[1] is None:
         raise DraftError("It has no draft now")
     with web_identity.using(next(iter(roles_to_sign_in(project)), "")):          # it isn't a signature: any role that signs will do
         how(key)
@@ -437,6 +443,14 @@ def _change(project: Project, which: str, how: Callable[[str], object]) -> None:
 
 def edit(project: Project, which: str, text: str, was: str) -> None:
     _change(project, which, lambda key: pbi_review.edit(project, key, text, was))
+
+
+def write(project: Project, which: str, text: str, was: str) -> None:
+    _change(project, which, lambda key: pbi_review.write(project, key, text, was), new=True)
+
+
+def keep(project: Project, which: str, text: str, was: str, by: dict) -> None:
+    _change(project, which, lambda key: pbi_review.reword(project, key, text, was, by))
 
 
 def reject(project: Project, which: str, reason: str, was: str) -> None:
@@ -449,5 +463,5 @@ def reject(project: Project, which: str, reason: str, was: str) -> None:
                          else str(e)) from None
 
 
-__all__ = ["Can", "Candidates", "Changed", "Checked", "DraftChanged", "DraftError", "LeftOut", "Line", "NotHere", "NotSeen", "NotWritten", "can", "candidates", "check", "edit", "model_of", "reject", "sign",
-           "still", "still_there", "was_written", "why_not_model"]
+__all__ = ["Can", "Candidates", "Changed", "Checked", "DraftChanged", "DraftError", "LeftOut", "Line", "NotHere", "NotSeen", "NotWritten", "can", "candidates", "check", "edit", "keep", "model_of", "reject", "sign",
+           "still", "still_there", "was_written", "why_not_model", "write"]

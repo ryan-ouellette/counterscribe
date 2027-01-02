@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from tests.fake_ai import with_drafts
 from tests.database import database
 from tests.support import ROOT
 from tests.test_batch_proof import READY, OneProofForAList, Signing
@@ -28,7 +29,7 @@ class InTheDatabase(Signing):
     def a_copy(cls):
         cls.server = database()
         cls.first = cls.server.fresh()
-        return practice.make(Project(ROOT), database=cls.first)
+        return with_drafts(Project(ROOT), database=cls.first)
 
     def start_again(self) -> None:
         """The same empty ledger, in a database of its own."""

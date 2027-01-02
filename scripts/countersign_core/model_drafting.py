@@ -24,7 +24,9 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import os
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -49,6 +51,8 @@ HIDDEN_ITEM = "(name not shown)"
 EVIDENCE_CHARS = 600
 MAX_PASSAGES = 8                  # reference passages offered per request
 MAX_SAME_MODEL = 20               # descriptions of other items offered per request
+WRITTEN = "written_by_person"     # the basis of a text that a person wrote: no AI, no source and no best guess
+CHANGED_BY_AI = "changed_by_ai"   # in a draft whose wording AI changed because a person asked: which AI, when, and the words that no source has
 # The states of a saved draft
 CURRENT, FAILED_CHECK, EDITED, STALE, UNREADABLE = "current", "failed its check", "edited by hand", "stale", "unreadable"
 
@@ -621,6 +625,12 @@ def check_text(ctx: Context, target: Target, text: str, excerpts: list[str]) -> 
     """(problems, warnings) of a description itself. A new answer and a saved draft go through the same rules."""
     problems: list[Problem] = []
     warnings: list[Problem] = []
+    if unseen(text):
+        problems.append(Problem("unseen", "has a character that can't be seen"))
+    if MARKUP.search(text):
+        problems.append(Problem("markup", "has a link or HTML in it: a description is plain text"))
+    if other_language(text):
+        warnings.append(Problem("language", "it may be in another language"))
     _, rubric_problems, _ = model_rules.text_result(ctx.book, target.item, text)
     problems += [Problem("rubric", p) for p in rubric_problems]
     for figure in unsupported_figures(text, excerpts, [target.item.name, target.table.name]):
@@ -637,6 +647,44 @@ def check_text(ctx: Context, target: Target, text: str, excerpts: list[str]) -> 
                                                   f"start of a description (model_drafting allows "
                                                   f"{limits['first_sentence_max_chars']})"))
     return problems, warnings
+
+
+MARKUP = re.compile(r"</?[a-z][^<>]*>|<!--|&(?:#\d+|[a-z]+);|\]\(|\b(?:https?|ftp|javascript|data|mailto):\S|\bwww\.", re.IGNORECASE)
+# small words that hardly any English sentence does without, and that the languages next to it don't have
+ENGLISH = {"the", "of", "for", "to", "and", "is", "or", "by", "each", "with", "that", "whether", "how", "which", "what", "from", "this", "who", "as", "it", "are", "per", "if", "when",
+           "where", "on", "at", "one", "all", "only", "not", "no", "their", "its", "a", "an", "in"}
+SHARED = {"a", "an", "in", "on", "no", "to", "is", "per", "for", "or", "as"}
+
+
+def unseen(text: str) -> bool:
+    """Whether it has a character that isn't shown, such as one that turns the text around it: what somebody reads and what is signed would differ.
+    A line break and a tab are fine: a description in a model may have them. A carriage return alone isn't, since a terminal writes over the line with it."""
+    return any(unicodedata.category(c) in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp") for c in text.replace("\r\n", "\n") if c not in "\n\t")
+
+
+def other_language(text: str) -> bool:
+    """A rough guess, for somebody to look at: six words or more without one that only English has, or mostly letters that English doesn't have."""
+    letters = [c for c in text if c.isalpha()]
+    words = re.findall(r"[^\W\d_]+", text.lower())
+    return bool(letters) and (sum(not c.isascii() for c in letters) * 4 > len(letters) or len(words) >= 6 and not set(words) & (ENGLISH - SHARED))
+
+
+def new_words(text: str, old: str, wish: str, sources: list[str]) -> tuple[list[str], list[str]]:
+    """What another wording says that neither the old one nor any source does: (the words that the person's own request has, the words that nothing has)."""
+    def stem(word: str) -> str:
+        return re.sub(r"(?:ies|es|s|y|ed|ing|ly)$", "", word)[:8] if len(word) > 4 else word
+
+    def stems(of: str) -> set[str]:
+        return {stem(w) for w in re.findall(r"[^\W\d_]+", of.lower())}
+    there, theirs = stems(" ".join([old, *sources])), stems(wish)
+    found = [w for w in dict.fromkeys(re.findall(r"[^\W\d_]+", text.lower())) if len(w) > 2 and w not in ENGLISH and w not in PLAIN and stem(w) not in there]
+    return [w for w in found if stem(w) in theirs], [w for w in found if stem(w) not in theirs]
+
+
+# words that carry no fact of their own
+PLAIN = {"has", "have", "had", "was", "were", "been", "being", "does", "did", "can", "may", "any", "both", "than", "then", "these", "those", "there", "here", "into", "about", "also", "such",
+         "other", "another", "same", "every", "some", "more", "most", "but", "they", "them", "his", "her", "our", "you", "your", "will", "would", "says", "said", "shows", "show", "holds", "hold", "means",
+         "called", "given", "single", "while", "because", "between", "within", "without", "during", "through", "over", "under", "out"}
 
 
 def check_entry(ctx: Context, request: Request, target: Target, entry: dict, released: set[str]) -> tuple[Outcome, list]:
@@ -729,6 +777,8 @@ def draft_state(saved: dict | None, fingerprint: str | None) -> str:
     """fingerprint: the item's, as it is in the model now; None when the item is gone."""
     if saved is None:
         return UNREADABLE
+    if saved.get("basis") == WRITTEN:                    # a person's own: AI never writes another one over it
+        return EDITED
     if fingerprint is None or saved.get("item_fingerprint") != fingerprint:
         return STALE
     if saved.get("drafted_text_sha256") != _sha(_one_line(saved.get("description") or "")):
@@ -771,6 +821,7 @@ def draft_header(saved: dict, problems: list[str], warnings: list[str], in_model
     in_catalog = [i.removeprefix(catalog_evidence.PREFIX) for i in cites if i.startswith(catalog_evidence.PREFIX)]
     head = ["DRAFT for a Power BI item. Not signed; nothing is written to the model. Review every line.",
             f"Item: {json.dumps(saved['item'], ensure_ascii=False)}",
+            f"Written by a person on {str(saved.get('drafted_at'))[:10]}, without AI; model level {saved.get('model_level')}" if saved.get("basis") == WRITTEN else
             f"Drafted by {saved.get('drafted_by')} ({saved.get('drafted_model')}) on {str(saved.get('drafted_at'))[:10]}; "
             f"policy {saved.get('policy_sha256')}; model level {saved.get('model_level')}",
             f"Catalog: {'cites the definition of ' + ', '.join(in_catalog) if in_catalog else 'no definition cited'}"]
@@ -794,7 +845,7 @@ def as_yaml(body: dict[str, Any]) -> str:
 
 def save_draft(ctx: Context, target: Target, outcome: Outcome, evidence: list[dict], drafted_by: str, drafted_model: str,
                policy_sha: str, now: dt.datetime, more: dict[str, Any] | None = None) -> str:
-    """Write one draft. An earlier draft of the item is moved to replaced/, never overwritten. more: fields to add (practice_model.py)."""
+    """Write one draft. An earlier draft of the item is moved to replaced/, never overwritten. more: fields to add (practice_model.py, practice_drafter.py)."""
     path = draft_path(ctx.project, ctx.model.key, target.key)
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
@@ -817,9 +868,23 @@ def save_draft(ctx: Context, target: Target, outcome: Outcome, evidence: list[di
     }
     head = draft_header(body, [p.text for p in outcome.problems], [w.text for w in outcome.warnings],
                         target.item.description)
-    text = head + as_yaml(body)
-    path.write_bytes(text.encode("utf-8"))
+    put(path, head + as_yaml(body))
     return ctx.project.rel(path)
+
+
+def put(path: Path, text: str) -> None:
+    """In one step, so nobody ever reads half a draft."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = path.with_suffix(".new")
+    new.write_bytes(text.encode("utf-8"))
+    os.replace(new, path)
+
+
+def sent_path(project: Project, model_key: str, sha: str) -> Path:
+    """Where the text that was sent for a draft is kept, by its hash. In drafts/, which git ignores. Raises ValueError for anything that isn't a hash."""
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", sha):
+        raise ValueError("not a hash")
+    return drafts_root(project) / model_key / "sent" / f"{sha.removeprefix('sha256:')[:20]}.txt"
 
 
 # ---------------------------------------------------------------- the draft log (committed)
@@ -860,7 +925,7 @@ def log_outcome(ctx: Context, outcome: Outcome, released: set[str], drafted_by: 
 # ---------------------------------------------------------------- a whole answer
 
 def process_answer(ctx: Context, request: Request, text: str, released: set[str], drafted_by: str, drafted_model: str,
-                   policy_sha: str, now: dt.datetime | None = None) -> tuple[list[Outcome], int]:
+                   policy_sha: str, now: dt.datetime | None = None, more: dict[str, Any] | None = None) -> tuple[list[Outcome], int]:
     """Check, save and log each item of an answer on its own: one bad item never sinks the others.
     Returns (an outcome per item asked for, entries about items nobody asked for, which are ignored)."""
     now = now or dt.datetime.now()
@@ -888,7 +953,7 @@ def process_answer(ctx: Context, request: Request, text: str, released: set[str]
         else:
             outcome, evidence = check_entry(ctx, request, target, entries[0], released)
         if outcome.drafted:
-            outcome.draft_file = save_draft(ctx, target, outcome, evidence, drafted_by, drafted_model, policy_sha, now)
+            outcome.draft_file = save_draft(ctx, target, outcome, evidence, drafted_by, drafted_model, policy_sha, now, more)
         log_outcome(ctx, outcome, released, drafted_by, drafted_model, now)
         outcomes.append(outcome)
     unasked = sum(len(v) for v in by_item.values())

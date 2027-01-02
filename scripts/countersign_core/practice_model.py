@@ -3,7 +3,9 @@
     changed(files, ending)      the committed FEC model as FEC Practice: ten descriptions, every metric ending and every link annotation taken out, and a name,
                                 an ID and a data folder of its own. Nothing else differs
     problems(project)           what of the real model is still in it, or what is missing. Empty: it is as it has to be
-    made_earlier(project, now)  saves the drafts that AI made for the real FEC model in December 2026, each marked as made earlier and for which model
+    made_earlier(project, now)  saves the drafts that AI made before this demo (for the real FEC model in December 2026), each marked as made earlier and for which
+                                model. Only when somebody asks for them because AI can't be used (description_asking.py)
+    earlier_left(project)       how many of those that would still save
     EARLIER                     the field of a draft file that says so
 
 The model comes from the last commit. What is made up for practice (OWN: a small dbt manifest without people, and the drafts) is part of this program and comes from
@@ -121,26 +123,37 @@ def _renamed(eid: str) -> str:
     return eid.replace("pbi:fec:", f"pbi:{KEY}:", 1)
 
 
-def made_earlier(project: Project, now: dt.datetime | None = None) -> int:
-    """How many were saved. An item that has a draft keeps it."""
-    now = now or dt.datetime.now()
+def _to_save(project: Project) -> tuple[md.Context, list[tuple[dict, md.Target]]]:
+    """Each one once: not for an item that has a description or a draft, nor again after somebody rejected it."""
     runs, why = md.load_models(project, KEY_FOLDER, drafting=False)
     if not runs or runs[0].context is None:
         raise ValueError(why or (runs[0].refused if runs else None) or f"there is no {NAME}")
-    ctx, count = runs[0].context, 0
+    ctx = runs[0].context
     targets = {item.key: md.Target(table, item) for table, item in model_items(ctx.model)}
-    for draft in json.loads((project.root / DRAFTS).read_text(encoding="utf-8"))["drafts"]:
-        target, at = targets[_renamed(draft["item"])], dt.datetime.fromisoformat(draft["at"])
-        if md.draft_path(project, KEY, target.key).exists():
-            continue
+    lines = project.draft_log.read_text(encoding="utf-8").splitlines() if project.draft_log.exists() else []
+    before = {e.get("item") for e in map(json.loads, filter(str.strip, lines)) if e.get("event") == "drafted" and EARLIER in e}
+    found = [(d, targets[_renamed(d["item"])]) for d in json.loads((project.root / DRAFTS).read_text(encoding="utf-8"))["drafts"]]
+    return ctx, [(d, t) for d, t in found if t.key not in before and not t.item.description and not md.draft_path(project, KEY, t.key).exists()]
+
+
+def earlier_left(project: Project) -> int:
+    return len(_to_save(project)[1])
+
+
+def made_earlier(project: Project, now: dt.datetime | None = None) -> int:
+    """How many were saved. An item that has a draft keeps it."""
+    now = now or dt.datetime.now()
+    ctx, found = _to_save(project)
+    for draft, target in found:                          # the log of December has no time zone: read as UTC, so the day is the same on every computer
+        at, made_for = dt.datetime.fromisoformat(draft["at"]), NAME if draft["item"].startswith(f"pbi:{KEY}:") else "FEC"
+        at = at if at.tzinfo else at.replace(tzinfo=dt.timezone.utc)
         evidence = [{**e, "id": _renamed(e["id"])} for e in draft["evidence"]]
         errors, warnings = md.check_text(ctx, target, draft["description"], [e["excerpt"] for e in evidence])
         outcome = md.Outcome(target.key, True, basis=draft["basis"], description=draft["description"], cited=[e["id"] for e in evidence], problems=errors, warnings=warnings)
-        earlier = {"for_model": "FEC", "for_item": draft["item"], "offered": [_renamed(e) for e in draft["offered"]], "loaded_at": now.isoformat(timespec="seconds")}
+        earlier = {"for_model": made_for, "for_item": draft["item"], "offered": [_renamed(e) for e in draft["offered"]], "loaded_at": now.isoformat(timespec="seconds")}
         outcome.draft_file = md.save_draft(ctx, target, outcome, evidence, draft["drafted_by"], draft["model"], "not known", at, more={EARLIER: earlier})
-        md.log_outcome(ctx, outcome, set(earlier["offered"]), draft["drafted_by"], draft["model"], at, more={EARLIER: {"for_model": "FEC", "for_item": draft["item"]}})
-        count += 1
-    return count
+        md.log_outcome(ctx, outcome, set(earlier["offered"]), draft["drafted_by"], draft["model"], at, more={EARLIER: {"for_model": made_for, "for_item": draft["item"]}})
+    return len(found)
 
 
 KEY_FOLDER = f"{NAME}.SemanticModel"

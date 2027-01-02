@@ -79,7 +79,12 @@ class ProviderRefused(GatewayBlocked):
 
 class RateLimited(GatewayBlocked):
     """The provider answered HTTP 429: its rate limit was reached. Logged as rate_limited; the caller decides whether to
-    stop, and keeps what it already has."""
+    stop, and keeps what it already has. again: when the provider says another try makes sense, TOMORROW or a number of seconds, or None when it
+    doesn't say."""
+
+    def __init__(self, message: str, findings: list[dict], again: str | int | None = None):
+        super().__init__(message, findings)
+        self.again = again
 
 
 class Unavailable(SystemExit):
@@ -87,6 +92,15 @@ class Unavailable(SystemExit):
     up. Left uncaught it ends a script with its message, like every other failed call."""
 
 
+class NotAccepted(SystemExit):
+    """There is no key for the provider, or it refused the one there is."""
+
+
+class Unreachable(SystemExit):
+    """There is no way to the provider, such as no internet."""
+
+
+TOMORROW = "tomorrow"
 RETRY_WAITS = (15, 30, 60)          # seconds before each new try after Unavailable; a rate limit (429) is never retried
 
 
@@ -153,6 +167,7 @@ class Gateway:
         self.env = env if env is not None else load_env()
         self.responder = responder          # tests only: replaces the network call
         self.sleep = time.sleep             # replaced in tests
+        self.on_wait: Callable[[int], None] | None = None          # told how many seconds, before each wait for another try
         self._stand_in_providers = None if stand_in_providers is None else list(stand_in_providers)
         self.log_path = PROJECT_ROOT / self.policy["audit_log"]
 
@@ -354,7 +369,7 @@ class Gateway:
             entry["decision"] = "rate_limited"
             self._log(entry)
             raise
-        except (Exception, SystemExit):            # no key, a refused key, no connection, no answer: logged too
+        except BaseException:                      # no key, a refused key, no connection, no answer, or stopped while waiting: logged too
             entry["decision"] = "call_failed"
             self._log(entry)
             raise
@@ -378,6 +393,8 @@ class Gateway:
             raise Unavailable(f"{e} Tried {attempt} times. Try again later.") from None
         wait = RETRY_WAITS[attempt - 1]
         print(f"  {e} Trying again in {wait} seconds ({attempt} of {len(RETRY_WAITS)}).", file=sys.stderr, flush=True)
+        if self.on_wait is not None:
+            self.on_wait(wait)
         self.sleep(wait)
 
     # ---- the other way out: answers to an agent that called Counterscribe (the MCP server)
@@ -522,6 +539,26 @@ def _provider_message(raw: str, headers: dict) -> str:
     return " ".join(text.split()) or "no reason given"
 
 
+def _try_again(raw: str, retry_after: str | None) -> str | int | None:
+    """When a provider says that another try makes sense, from its answer to one request too many. A limit for a day comes first: Gemini gives a few
+    seconds beside that too. Gemini says it as error.details (QuotaFailure, RetryInfo) or in its message, others as the header Retry-After, and often nobody
+    says it. Nothing is guessed, and nothing of the answer is kept but this."""
+    try:
+        found = json.loads(raw)
+        error = (found[0] if isinstance(found, list) else found)["error"]
+        details = [d for d in error.get("details") or [] if isinstance(d, dict)]
+        named = [str(v.get(k)) for d in details for v in d.get("violations") or [] if isinstance(v, dict) for k in ("quotaId", "quotaMetric")]
+        said = [str(d["retryDelay"]) for d in details if "retryDelay" in d] + re.findall(r"retry in ([\d.]+s)\b", str(error.get("message")))
+    except (ValueError, LookupError, TypeError, AttributeError):
+        named, said = [], []
+    if any(re.search(r"per_?day", n, re.I) for n in named):
+        return TOMORROW
+    for text in (*said, f"{retry_after}s"):
+        if (m := re.fullmatch(r"(\d{1,6})(?:\.\d+)?s", text)) and int(m[1]):
+            return int(m[1])
+    return None
+
+
 def _sentence(text: str) -> str:
     return text if text.endswith((".", "!", "?")) else text + "."
 
@@ -545,9 +582,9 @@ def _http_json(url: str, body: dict | None, headers: dict, timeout: int = 180) -
             raise Unavailable(_sentence(f"The provider is busy or down (HTTP 503): {detail}")) from None
         if e.code == 429:
             raise RateLimited("The model's free-tier limit was reached (HTTP 429). Wait a minute, or until tomorrow for "
-                              "daily limits.", [])
+                              "daily limits.", [], _try_again(raw, e.headers.get("Retry-After") if e.headers else None)) from None
         if e.code in (401, 403):
-            sys.exit(f"The API key was rejected (HTTP {e.code}). Check the key in your .env file.\n{detail}")
+            raise NotAccepted(f"The API key was rejected (HTTP {e.code}). Check the key in your .env file.\n{detail}") from None
         if e.code == 404:
             sys.exit(f"Model not found (HTTP 404). Run `python scripts/draft_metric.py models` to see valid names.\n{detail}")
         sys.exit(f"Request failed (HTTP {e.code}): {detail}")
@@ -555,13 +592,13 @@ def _http_json(url: str, body: dict | None, headers: dict, timeout: int = 180) -
         reason, host = getattr(e, "reason", None) or e, url.split("/")[2]
         if isinstance(reason, TimeoutError):
             raise Unavailable(f"No answer from {host} within {timeout} seconds.") from None
-        sys.exit(f"Could not reach {host}, or it broke off: {reason}")
+        raise Unreachable(f"Could not reach {host}, or it broke off: {reason}") from None
 
 
 def _call_gemini(env: dict, system: str, prompt: str) -> tuple[str, str]:
     key = env.get("GEMINI_API_KEY")
     if not key:
-        sys.exit("No GEMINI_API_KEY in .env. Create a free key at https://aistudio.google.com and add it.")
+        raise NotAccepted("No GEMINI_API_KEY in .env. Create a free key at https://aistudio.google.com and add it.")
     model = env.get("GEMINI_MODEL", "gemini-flash-latest")
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     body = {"systemInstruction": {"parts": [{"text": system}]},
@@ -586,7 +623,7 @@ def _call_ollama(env: dict, system: str, prompt: str) -> tuple[str, str]:
 def _call_claude(env: dict, system: str, prompt: str) -> tuple[str, str]:
     key = env.get("ANTHROPIC_API_KEY")
     if not key:
-        sys.exit("No ANTHROPIC_API_KEY in .env.")
+        raise NotAccepted("No ANTHROPIC_API_KEY in .env.")
     model = env.get("ANTHROPIC_MODEL", "claude-sonnet-5-5")
     body = {"model": model, "max_tokens": 8000, "system": system, "messages": [{"role": "user", "content": prompt}]}
     result = _http_json("https://api.anthropic.com/v1/messages", body,

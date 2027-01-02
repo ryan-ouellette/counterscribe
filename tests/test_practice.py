@@ -50,9 +50,9 @@ class OneCopy(unittest.TestCase):
 
     def test_only_what_is_on_the_list_is_in_it(self):
         found = {p.relative_to(self.root).parts[0] for p in self.root.rglob("*") if p.is_file()}
-        self.assertEqual(found, {".git", ".gitignore", "data", "drafts", "fec_semantic", "fixtures", "governance", "powerbi", "reference", "scans"})
+        self.assertEqual(found, {".git", ".gitignore", "data", "fec_semantic", "fixtures", "governance", "powerbi", "reference", "scans"})
         self.assertEqual({p.name for p in (self.root / "governance").iterdir()},
-                         {"organization.yml", "rubric.yml", "ai_policy.yml", "signers.yml", "signoffs.jsonl", "draft_log.jsonl", "signed", "private"})
+                         {"organization.yml", "rubric.yml", "ai_policy.yml", "signers.yml", "signoffs.jsonl", "signed", "private"})
         self.assertEqual({p.name for p in (self.root / "governance/private").iterdir()}, {"trail.jsonl", "trail.lock"})
         self.assertEqual({p.name for p in (self.root / "scans").iterdir()}, {"service"})
         self.assertEqual([p.name for p in (self.root / "powerbi").iterdir()], ["FEC Practice.SemanticModel"])

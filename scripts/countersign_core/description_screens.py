@@ -22,11 +22,11 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import access, ledger, model_drafting as md, pbi_items as pi
+from . import access, ai_drafts, ledger, model_drafting as md, pbi_items as pi, pbi_review
 from .lineage_screens import Exact, Gone, _listed, plain, short_id
 from .lineage_view import plural
 from .pbip_model import Table
-from .practice_model import EARLIER
+from .practice_model import EARLIER, KEY as PRACTICE
 from .project import Project
 
 NO_ITEM = "This item isn't in a model any more, or you don't have access to it."           # the same for both, so nobody can tell which
@@ -45,11 +45,10 @@ WHY_LOOK = {ledger.EDITED: "It was signed, and the item changed since", pi.CHANG
             pi.NOT_CHECKED: "It couldn't be checked"}
 
 # how a draft stands
-NONE, READY, GUESS, WORK, REJECTED = "none", "ready", "guess", "work", "rejected"
-DRAFTS = {NONE: "No draft", READY: "Draft ready", GUESS: "Best guess", WORK: "Draft can't be signed yet", REJECTED: "Draft rejected"}
+NONE, READY, GUESS, WRITTEN, WORK, REJECTED = "none", "ready", "guess", "written", "work", "rejected"
+DRAFTS = {NONE: "No draft", READY: "Draft ready", GUESS: "Best guess", WRITTEN: "Written by a person", WORK: "Draft can't be signed yet", REJECTED: "Draft rejected"}
 
 TYPES = {"string": "Text", "int64": "Whole number", "double": "Number", "decimal": "Number", "dateTime": "Date", "boolean": "Yes or no"}       # as somebody who never saw Power BI reads them
-AI = {"gemini": "Gemini", "claude": "Claude", "ollama": "Ollama"}
 SOURCES = {"dbt": ("dbt", "description in dbt", "descriptions in dbt"), "ref": ("Reference document", "passage from the reference documents", "passages from the reference documents"),
            "pbi": ("Another item in this model", "description from this model", "descriptions from this model"),
            "catalog": ("Catalog", "definition from the catalog", "definitions from the catalog")}
@@ -57,6 +56,8 @@ NEVER_SENT = "Never sent: data, queries, connections or people."
 CITED_NOTHING = "Nothing that was sent says what this holds. Read it with care."
 PASSED = ["Long enough, and not just the name again", "No figure that isn't in its source", "No person in it"]
 SAME_SOURCES = "Its sources still say the same"
+NO_FIGURE_RULE = 1                                       # which of PASSED is only for a text of an AI
+NO_SOURCE = "A person wrote this, without AI. It cites no source."
 
 
 @dataclass
@@ -144,7 +145,16 @@ def draft_of(state: State, key: str) -> tuple[str, pi.DraftCheck | None]:
     check = pi.check_draft(run.context, target)
     if not check.ok or check.cant_sign:
         return WORK, check
-    return (GUESS if check.saved["basis"] == "best_guess" else READY), check
+    return {"best_guess": GUESS, md.WRITTEN: WRITTEN}.get(check.saved["basis"], READY), check
+
+
+def made_earlier(state: State, key: str) -> dict[str, str] | None:
+    """Which AI made this draft earlier, and when, or None. From the log's own line as well as the file: a draft of today never says so, and one of then always does."""
+    path = md.draft_path(state.project, state.models.items[key][0].key, key)
+    saved = md.load_saved(path) if path.exists() else None
+    if saved is None or not (saved.get(EARLIER) or state.drafted.get((key, str(saved.get("drafted_at"))), {}).get(EARLIER)):
+        return None
+    return {"by": ai_drafts.name_of(str(saved.get("drafted_by"))), "when": moment(saved.get("drafted_at"))}
 
 
 def _used(state: State, key: str) -> bool:
@@ -169,16 +179,20 @@ def _row(state: State, key: str) -> dict[str, Any]:
     group, hidden = group_of(state, key), _hidden(run, target)
     draft = NONE if hidden else draft_of(state, key)[0]
     return {"id": "" if hidden else item_id(key), "name": NOT_SHOWN if hidden else target.item.name, "table": "" if hidden else target.table.name, "kind": target.kind,
-            "group": group, "said": GROUPS[group], "why": WHY_LOOK.get(state.statuses[key].status, ""), "draft": draft, "draft_said": DRAFTS[draft] if group not in (WAITING, SIGNED) else ""}
+            "group": group, "said": GROUPS[group], "why": WHY_LOOK.get(state.statuses[key].status, ""), "draft": draft, "draft_said": DRAFTS[draft] if group not in (WAITING, SIGNED) else "",
+            "earlier": made_earlier(state, key) if draft in DRAFTED_AS else None}
+
+
+DRAFTED_AS = (READY, GUESS, WRITTEN, WORK)                # something to review
 
 
 def _fits(row: dict[str, Any], show: str, kind: str, words: list[str]) -> bool:
     text = " ".join(str(row[f]) for f in ("name", "table", "kind", "said", "draft_said")).casefold()
-    return (show == ALL or (row["draft"] in (READY, GUESS, WORK) if show == DRAFTED else row["group"] == show)) and kind in (ALL, row["kind"]) and all(w in text for w in words)
+    return (show == ALL or (row["draft"] in DRAFTED_AS if show == DRAFTED else row["group"] == show)) and kind in (ALL, row["kind"]) and all(w in text for w in words)
 
 
 def listing(state: State, model: str = "", show: str = NEEDS, kind: str = ALL, text: str = "", start: int = 0, most: int = MOST) -> dict[str, Any]:
-    """model: one of the IDs; empty for the one with the most drafts to review, or else the most that is signed. Raises Gone."""
+    """model: one of the IDs; empty for the one with the most drafts to review, or else the most that is signed, or else the one to practice on. Raises Gone."""
     rows = {run.key: [_row(state, k) for k in _keys(state, run)] if run.context else [] for run in state.runs}
     models = [{"id": model_id(r.key), "name": r.name.removesuffix(".SemanticModel"), "total": len(rows[r.key]), "unread": r.refused or "",
                "counts": [{"group": g, "said": said, "items": n} for g, said in GROUPS.items()
@@ -186,7 +200,7 @@ def listing(state: State, model: str = "", show: str = NEEDS, kind: str = ALL, t
     if show not in SHOWS or kind not in (ALL, *KINDS):
         raise Gone(NO_MODEL)
     if not model:
-        first = {k: (sum(r["draft"] in (READY, GUESS, WORK) for r in found), sum(r["group"] == SIGNED for r in found)) for k, found in rows.items()}
+        first = {k: (sum(r["draft"] in DRAFTED_AS for r in found), sum(r["group"] == SIGNED for r in found), k == PRACTICE) for k, found in rows.items()}
         chosen = max(state.runs, key=lambda r: first[r.key], default=None)
     else:
         chosen = next((r for r in state.runs if model_id(r.key) == model), None)
@@ -194,7 +208,7 @@ def listing(state: State, model: str = "", show: str = NEEDS, kind: str = ALL, t
             raise Gone(NO_MODEL)
     words = text.casefold().split()
     shown = [row for row in rows[chosen.key] if _fits(row, show, kind, words)] if chosen else []
-    return plain({**_listed(shown, start, most), "models": models, "model": model_id(chosen.key) if chosen else "", "problem": state.models.problem or "", "gone": state.gone, "shows": list(SHOWS),
+    return plain({**_listed(shown, start, most), "models": models, "model": model_id(chosen.key) if chosen else "", "problem": state.models.problem or "", "gone": state.gone, "made_earlier": [r["earlier"] for r in rows[chosen.key] if r["earlier"]] if chosen else [], "shows": list(SHOWS),
                   "read_at": Exact(dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")), **state.said})
 
 
@@ -210,12 +224,13 @@ def find(state: State, which: str) -> tuple[str, md.ModelRun, md.Target]:
 
 
 def moment(at: Any) -> str:
-    """A time in UTC, for the page to show in the time zone of the person looking (times.ts). Nothing when it can't be read."""
+    """A time in UTC, for the page to show in the time zone of the person looking (times.ts). One without a zone is this computer's: so the draft log writes them.
+    Nothing when it can't be read."""
     try:
         found = dt.datetime.fromisoformat(str(at or ""))
     except ValueError:
         return Exact("")
-    return Exact((found if found.tzinfo else found.replace(tzinfo=dt.timezone.utc)).astimezone(dt.timezone.utc).isoformat(timespec="seconds"))
+    return Exact(found.astimezone(dt.timezone.utc).isoformat(timespec="seconds"))
 
 
 def _source(eid: str) -> tuple[str, str]:
@@ -235,6 +250,16 @@ def _sent(target: md.Target, offered: Iterable[str]) -> list[str]:
     return [own, *(f"{n} {SOURCES[k][1 if n == 1 else 2]}" for k, n in count.items() if k in SOURCES)]
 
 
+def _what_was_sent(state: State, run: md.ModelRun, saved: dict) -> str:
+    """Word for word, when it is kept and is still what the draft says it was. Nothing otherwise."""
+    try:
+        path = md.sent_path(state.project, run.key, str(saved.get("sent_sha256")))
+        text = path.read_bytes().decode("utf-8")
+    except (ValueError, OSError):
+        return ""
+    return NOT_SHOWN if run.context.patterns.found_in(text) else text if md._sha(text) == saved["sent_sha256"] else ""
+
+
 def _draft(state: State, key: str, run: md.ModelRun, target: md.Target) -> dict[str, Any] | None:
     how, check = draft_of(state, key)
     if check is None:
@@ -246,19 +271,25 @@ def _draft(state: State, key: str, run: md.ModelRun, target: md.Target) -> dict[
     def shown(text: Any) -> str:
         return NOT_SHOWN if patterns.found_in(str(text)) else md._one_line(str(text))
     logged = state.drafted.get((key, str(saved.get("drafted_at"))), {})
-    earlier = saved.get(EARLIER) if isinstance(saved.get(EARLIER), dict) else {}
-    text, guess = md._one_line(str(saved.get("description") or "")), saved.get("basis") == "best_guess"
-    edited = saved.get("drafted_text_sha256") != md._sha(text)
+    earlier = next((e for e in (saved.get(EARLIER), logged.get(EARLIER)) if isinstance(e, dict)), {"for_model": PRACTICE} if made_earlier(state, key) else {})
+    text, guess, written = md._one_line(str(saved.get("description") or "")), saved.get("basis") == "best_guess", saved.get("basis") == md.WRITTEN
+    edited = not written and saved.get("drafted_text_sha256") != md._sha(text)
+    by_ai = saved.get(pbi_review.BY_AI) if isinstance(saved.get(pbi_review.BY_AI), dict) else {}
+    held = saved.get("held_back")
     wrong = [*check.problems, *(f"Not checked: {n}" for n in check.not_checked), *([check.cant_sign] if check.cant_sign else [])]
     return {"how": how, "unread": "", "text": Exact(shown(text)), "guess": guess, "edited": edited, "first": Exact(shown(logged["description"])) if edited and logged.get("description") else "",
-            "by": AI.get(str(saved.get("drafted_by")), str(saved.get("drafted_by"))), "ai": str(saved.get("drafted_model")), "when": moment(saved.get("drafted_at")),
+            "written": NO_SOURCE if written else "",
+            "reworded": {"by": ai_drafts.name_of(str(by_ai.get("by"))), "when": moment(by_ai.get("at")), "from_person": [Exact(shown(w)) for w in by_ai.get("from_person") or []]} if by_ai else None,
+            "by": "" if written else ai_drafts.name_of(str(saved.get("drafted_by"))), "ai": "" if written else str(saved.get("drafted_model")), "when": moment(saved.get("drafted_at")),
             "earlier": shown(earlier.get("for_model")) if earlier else "",
             "sources": [{"kind": _source(e["id"])[0], "name": shown(_source(e["id"])[1]), "where": shown(e.get("location") or ""), "text": Exact(shown(e["excerpt"])), "used_for": shown(e["used_for"])}
                         for e in pi._evidence_list(saved) or []],
-            "nothing_cited": CITED_NOTHING if guess else "", "sent": _sent(target, logged.get("evidence_released") or []), "never_sent": NEVER_SENT,
-            "not_known": "What was held back isn't known for a draft made earlier." if earlier else "",
+            "nothing_cited": CITED_NOTHING if guess else "", "sent": [] if written else _sent(target, logged.get("evidence_released") or []),
+            "sent_text": Exact(_what_was_sent(state, run, saved)), "never_sent": NEVER_SENT,
+            "not_known": "What was held back isn't known for a draft made earlier." if earlier else "Nothing was held back." if held == 0 else f"Held back by the rules: {plural(held, 'piece')}."
+            if isinstance(held, int) else "",
             "conflicts": [shown(c) for c in saved.get("conflicts") or []],
-            "checks": [{"ok": False, "words": w} for w in wrong] or [{"ok": True, "words": w} for w in [*PASSED, *([] if guess else [SAME_SOURCES])]],
+            "checks": [{"ok": False, "words": w} for w in wrong] or [{"ok": True, "words": w} for w in [*(p for n, p in enumerate(PASSED) if not (written and n == NO_FIGURE_RULE)), *([] if guess or written else [SAME_SOURCES])]],
             "warnings": check.warnings}
 
 
@@ -268,7 +299,7 @@ def _signed(state: State, key: str, patterns: Any) -> dict[str, Any] | None:
         return None
     text = (s.definition or {}).get("description")
     return {"text": Exact(NOT_SHOWN if patterns.found_in(text) else text) if text else "", "role": s.entry.get("signer_role") or "", "at": moment(s.entry["signed_at"]),
-            "guess": (s.definition or {}).get("basis") == "best_guess", "why": s.reason}
+            "guess": (s.definition or {}).get("basis") == "best_guess", "written": (s.definition or {}).get("basis") == md.WRITTEN, "why": s.reason}
 
 
 def item(state: State, which: str) -> dict[str, Any]:

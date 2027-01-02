@@ -20,6 +20,7 @@ from unittest import mock
 import psycopg
 
 from tests import database_writers as writers, fake_decisions as fd, test_proofs
+from tests.fake_ai import with_drafts
 from tests.database import LARGE, Relay, database, held
 from tests.fake_oidc import FakeOidc
 from tests.support import ROOT
@@ -382,7 +383,7 @@ class Decisions(unittest.TestCase):
         cls.server = database()
         cls.enterClassContext(not_a_test_run())
         cls.there = cls.enterClassContext(FakeOidc())
-        cls.copy = cls.enterClassContext(practice.make(Project(ROOT)))
+        cls.copy = cls.enterClassContext(with_drafts(Project(ROOT)))
         cls.project = cls.copy.project
         cls.app = cls.there.sign_in(cls.copy, "http://127.0.0.1:1", say=lambda _: None)
         for who in ("owner", "analyst", "both"):

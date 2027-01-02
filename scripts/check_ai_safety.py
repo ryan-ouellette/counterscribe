@@ -477,7 +477,7 @@ def _():
 # ---------------------------------------------------------------- the core stays free of AI
 
 CORE = SCRIPTS / "countersign_core"
-AI_MODULES = {"ai_gateway", "draft_catalog", "draft_metric", "draft_model", "mcp_server"}   # the gateway and the scripts that load it
+AI_MODULES = {"ai_gateway", "draft_catalog", "draft_metric", "draft_model", "mcp_server", "practice_drafter"}   # the gateway and the scripts that load it
 
 
 @check("structure", "countersign_core imports nothing from the AI gateway")
@@ -541,8 +541,8 @@ def _():
 PERSON_MODULES = {"signing", "lineage_signing", "snapshots", "kept", "inbox", "review", "ledger_store", "pbi_items", "pbi_links",
                   "pbi_review", "model_writeback", "catalog_entries", "catalog_writes", "catalog_shells",
                   "catalog_approvals", "practice", "practice_model", "practice_people", "lineage_review", "postgres_store", "postgres_tables", "practice_database",
-                  "audit_trail", "anchors", "backups", "ledger_move", "description_screens", "description_review", "description_publish"}
-AI_SCRIPTS = ("ai_gateway", "draft_catalog", "draft_metric", "draft_model", "mcp_server")
+                  "audit_trail", "anchors", "backups", "ledger_move", "description_screens", "description_review", "description_publish", "description_asking"}
+AI_SCRIPTS = ("ai_gateway", "draft_catalog", "draft_metric", "draft_model", "mcp_server", "practice_drafter")
 
 
 @check("structure", "the MCP server, the gateway and the AI tools can't reach LedgerStore.append, signing, "
@@ -1116,7 +1116,7 @@ IDENTITY_INTERNALS = {"Identity", "GitIdentity", "GitSigners", "IdentitySource",
                       "acting", "current"}
 NO_IDENTITY_FILES = ("scripts/sign.py", "scripts/review_model.py", "scripts/apply_model.py", "scripts/review_catalog.py", "scripts/practice_copy.py",
                      "scripts/apply_catalog.py", "scripts/mcp_server.py", "scripts/draft_metric.py",
-                     "scripts/draft_model.py", "scripts/draft_catalog.py", "scripts/ai_gateway.py",
+                     "scripts/draft_model.py", "scripts/draft_catalog.py", "scripts/ai_gateway.py", "scripts/practice_drafter.py", "scripts/rehearse_drafts.py",
                      "scripts/build_web.py",
                      *sorted(f"scripts/{app}/{p.name}" for app in ("review_app", "web_app") for p in (SCRIPTS / app).glob("*.py")))
 GIT_IDENTITY_READ = re.compile(r"""["']config["']\s*,\s*["']user\.(?:name|email)["']""")
@@ -8512,7 +8512,7 @@ def _():
     else:
         raise AssertionError("a message can be a reason")
     with _signed_for("scorecard") as (project, sign):
-        line, = (x for x in map(json.loads, at.everything(project)) if x["what"] != at.LOADED)         # a practice copy begins with the line about its earlier drafts
+        line, = map(json.loads, at.everything(project))
         head = ledger_store(project).head()
         assert (line["what"], line["entry"]) == (at.SIGNING, head) and head != ledger.GENESIS, "the entry isn't in it"
         path = project.root / at.FILE
@@ -9133,12 +9133,13 @@ def _():
                     texts = one.descriptions
                     for call in (lambda: texts.edit("x", "x", ""), lambda: texts.reject("x", "x", ""), lambda: texts.review([], [], [], True, ""), lambda: texts.prove(token, True),
                                  lambda: texts.sign(token, True), lambda: texts.look(token), one.publishing.look_back, lambda: one.publishing.write(token),
-                                 lambda: one.publishing.put_back(token), lambda: one.publishing.ended(token)):
+                                 lambda: one.publishing.put_back(token), lambda: one.publishing.ended(token), lambda: texts.write("x", "x", ""), lambda: one.asking.what(["x"]),
+                                 lambda: one.asking.ask(["x"]), lambda: one.asking.change("x", "", "x"), one.asking.stop, lambda: one.asking.keep(token, True), one.asking.earlier):
                         try:
                             call()
                         except OnlyRead:
                             refused += 1
-        assert refused == 48 and ledger_file.read_bytes() == before, "the service itself doesn't refuse, or something was written"
+        assert refused == 69 and ledger_file.read_bytes() == before, "the service itself doesn't refuse, or something was written"
         assert all(guard.Guard(None, signs=lambda: not session.only_read()).refusal("POST", path, headers) is None for path in guard.POSTS), "the practice copy is refused too, so this proves nothing"
     return f"{len(guard.POSTS)} calls can be sent; three of them sign or withdraw, two change a draft and two write to the copy's model, each through one place in the core; without this process's own practice copy the guard and the service each refuse all of them"
 
@@ -9450,6 +9451,7 @@ def _():
 def _():
     from countersign_core import description_screens as ds, practice_model as pm, signing
     with _proving() as p:
+        assert pm.made_earlier(p.project) == 8, "there are no drafts to sign"
         before, cookie = p.entries(), p.enter("owner")
         ids = {g[2]: ds.item_id(pm.key_of(g)) for g in pm.GAPS}
 
@@ -9523,6 +9525,7 @@ def _():
                 raise AssertionError(f"{what} can be signed in a practice copy")
         refused.append(what)
     with _test_run(False), practice.make(real) as copy:
+        assert pm.made_earlier(copy.project) == 8, "there are no drafts to sign"
         project, state = copy.project, ds.load(copy.project)
         ours = ds.item_id(pm.key_of(next(g for g in pm.GAPS if g[2] == "amount")))
         ok = dr.check(project, [ours], together=False)
@@ -9589,6 +9592,7 @@ def _():
     at_home = _at_home()
     tries = []
     with _test_run(False), practice.make(real) as copy, mock.patch.object(mw, "desktop_state", lambda: mw.CLOSED):
+        assert pm.made_earlier(copy.project) == 8, "there are no drafts to sign"
         project, folder = copy.project, copy.project.root / pm.FOLDER
         before = _model_bytes(folder)
         keys = {g[2]: pm.key_of(g) for g in pm.GAPS}
@@ -9762,6 +9766,7 @@ def _():
                  "/api/lineage/waiting": ("?which=x", 404)}
         asked |= {"/api/descriptions": ("", 200), "/api/descriptions/items/{which}": ("", 404), "/api/descriptions/together": (f"?model={_description_model()}", 404),
                   "/api/descriptions/waiting": ("?which=x", 404), "/api/descriptions/publish": ("", 200), "/api/descriptions/publish/undo": ("", 404)}
+        asked |= {"/api/descriptions/ai": ("", 200)}       # the same few words for everybody: whether AI can be asked, and their own request
         routes = {r.path for r in app.app.app.routes if r.path.startswith(("/api/lineage", "/api/descriptions")) and "GET" in (r.methods or ())}
         assert routes == set(asked), f"addresses that this check doesn't know: {sorted(routes ^ set(asked))}"
         names = {m.name for m in now.view.models} | {t.row.table for m in now.view.models for t in m.tables if re.search(r"[a-z][ _][A-Za-z]", t.row.table)}
@@ -9771,7 +9776,7 @@ def _():
                 assert got in (status, 403), f"{path} answers {got} to somebody without a model"
                 said = json.loads(body)
                 assert not any(n in body.decode() for n in names) and not any(said.get(k) for k in ("items", "total", "choices", "groups", "decisions", "notes", "models", "left_out", "last", "to_publish", "gone", "problem" if got == 200 else "gone")), f"{path} gives something"
-                assert got != 200 or said.get("no_models", said.get("cant")) == access.NO_MODELS, f"{path} doesn't say why it is empty"
+                assert got != 200 or path.endswith("/ai") and said["off"] and not said["job"] or said.get("no_models", said.get("cant")) == access.NO_MODELS, f"{path} doesn't say why it is empty"
     return f"{len(asked)} addresses, each tried by a Viewer, an Admin and an Analyst that no setting gives a model"
 
 
@@ -9858,6 +9863,64 @@ def _():
         assert gone[0] == 404 and ask(f"/api/descriptions?model={ds.model_id('fec-practice')}", theirs) == gone, "a hidden model answers differently from one that isn't there"
         assert pbi_items.load(project).runs, "no model was read"
     return f"{len(names)} hidden names on none of {len(said)} answers; {len(few)} hidden items and a hidden model answer like ones that aren't there"
+
+
+@check("web app", "the web app can only ask for drafts: it never reaches AI, and the program that does drafts for a practice copy only and ends with it")
+def _():
+    import subprocess
+    from countersign_core import ai_drafts as ad, practice, practice_model as pm
+    item = pm.key_of(pm.GAPS[0])
+    assert set(ad.ASKS) == {"progress", "stop", "what", "draft", "change"} and not ad.wrong({"do": "draft", "items": [item]}), "something else can be asked"
+    planted = ({"do": "sign", "items": [item]}, {"do": "draft", "items": [item], "provider": "claude"}, {"do": "draft", "items": [item], "project": "."}, {"do": "draft", "items": ["pbi:fec:measure:x:y"]},
+               {"do": "draft", "items": []}, {"do": "draft", "items": [item] * 2}, {"do": "change", "item": item, "was": "x", "wish": "x" * 301}, {"do": "change", "item": item, "was": "x"}, [], None, "stop")
+    assert all(ad.wrong(asked) for asked in planted), "the program would take a request that isn't one of the five"
+    # one place in the web app that asks, two that start it, and both only with a practice copy they made
+    asks = sorted(p.relative_to(SCRIPTS).as_posix() for p in SCRIPTS.rglob("*.py") if re.search(r"\b(?:_ai|ai)\.ask\(", p.read_text(encoding="utf-8")) and p.name not in ("ai_drafts.py", "check_ai_safety.py"))
+    starts = sorted(p.relative_to(SCRIPTS).as_posix() for p in SCRIPTS.rglob("*.py") if re.search(r"ai_drafts\.(?:running|Link\()", p.read_text(encoding="utf-8")) and p.name != "check_ai_safety.py")
+    assert asks == ["rehearse_drafts.py", "web_app/asking.py"] and starts == ["rehearse_drafts.py", "web_app/main.py"], f"asked from {asks}, started from {starts}"
+    offline = {**os.environ, "COUNTERSIGN_OFFLINE": "1"}
+    starter = [sys.executable, str(SCRIPTS / "practice_drafter.py"), "--project"]
+    real = subprocess.run([*starter, str(PROJECT_ROOT)], input='{"do": "progress"}\n', capture_output=True, text=True, timeout=60, env=offline)
+    assert real.returncode == 1 and not real.stdout, "it drafts for the real project"
+    with _test_run(False), practice.make(_Project(PROJECT_ROOT)) as copy:
+        lines = [{"do": "progress"}, *planted[:4], {"do": "what", "items": [item]}]
+        ran = subprocess.run([*starter, str(copy.project.root)], input="".join(json.dumps(x) + "\n" for x in lines), capture_output=True, text=True, encoding="utf-8", timeout=60, env=offline)
+        first, *refused, what = map(json.loads, ran.stdout.splitlines())          # it ended by itself when nobody was left to ask
+        assert ran.returncode == 0 and first["cant"] == ad.OFF and all(list(r) == ["problem"] for r in refused), "offline it may ask, or it takes another request"
+        sent = what["requests"][0]["text"]
+        never = [x for x in (str(copy.project.root), "Parquet.Document", "DataFolder", pm.DATA_FOLDER, "contoso-owner") if x in sent]
+        assert what["requests"][0]["items"] == 1 and not never, f"what would be sent has {never}"
+        assert not (copy.project.root / "drafts").exists() or not list((copy.project.root / "drafts").rglob("*.yml")), "looking at it drafted something"
+    return f"five requests and no other ({len(planted)} tried); asked in one place of the web app; the real project is refused; it ends when nobody is left to ask"
+
+
+@check("web app", "a draft made earlier never looks new, and a new one never looks earlier")
+def _():
+    from countersign_core import ai_drafts as ad, description_screens as ds, model_drafting as md, practice, practice_model as pm
+    _fake_powerbi()
+    from tests import fake_ai
+    with _test_run(False), practice.make(_Project(PROJECT_ROOT)) as copy:
+        project = copy.project
+        assert not any(r["draft"] != ds.NONE for r in ds.listing(ds.load(project))["items"]), "a practice copy begins with a draft that nobody asked for"
+        count = pm.made_earlier(project)
+        files = sorted((project.drafts_dir / "powerbi" / pm.KEY).glob("pbi-*.yml"))
+        assert count == len(files) == 8, "the drafts made earlier aren't there, so this proves nothing"
+        for path in files:                                 # also when somebody takes the mark out of the file
+            text = path.read_text(encoding="utf-8")
+            path.write_text(re.sub(rf"^{pm.EARLIER}:\n(?: .*\n)+", "", text, flags=re.M), encoding="utf-8")
+            assert pm.EARLIER not in md.load_saved(path), "the mark is still in the file, so this proves nothing"
+        with fake_ai.here(project) as ai:
+            ai.ask(do="draft", items=[pm.key_of(g) for g in pm.GAPS])
+            job = ai.finish()
+        assert (job["how"], job["saved"]) == (ad.DONE, 2), f"the other two weren't drafted: {job['how']}"
+        state = ds.load(project)
+        found = ds.listing(state)
+        earlier = [r for r in found["items"] if r["earlier"]]
+        assert len(earlier) == len(found["made_earlier"]) == 8 and all(r["earlier"]["by"] and r["earlier"]["when"].startswith("2026-12-") for r in earlier), "one of them looks new"
+        for r in found["items"]:
+            one = ds.item(state, r["id"])["drafted"]
+            assert bool(one["earlier"]) == bool(r["earlier"]) == (not one["sent_text"]), "the list and the item's page say different things"
+    return "8 made earlier say so in the list and on their page, also without the mark in the file; 2 made now don't"
 
 
 @check("web app", "FEC Practice differs from the real model only as listed, and names no real metric")

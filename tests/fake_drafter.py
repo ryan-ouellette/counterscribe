@@ -21,11 +21,12 @@ GOOD = ("What this item records for each made-up sales order in the model, in pl
 
 class StandIn:
     """answers: item key -> fields that replace the default entry's, or None to leave the item out.
-    raw: the whole answer instead. limit_at: the request number (from 1) that gets an HTTP 429."""
+    raw: the whole answer instead. limit_at: the request number (from 1) that gets an HTTP 429, and again: when it says to try again."""
 
     def __init__(self, answers: dict | None = None, raw: str | None = None, limit_at: int | None = None,
-                 extra: list[dict] | None = None):
+                 extra: list[dict] | None = None, again: str | int | None = None):
         self.answers, self.raw, self.limit_at, self.extra = answers or {}, raw, limit_at, extra or []
+        self.again = again
         self.prompts: list[str] = []
         self.asked: list[list[str]] = []
 
@@ -34,7 +35,7 @@ class StandIn:
         keys = list(dict.fromkeys(re.findall(r"^## Item (pbi:.+)$", prompt, re.MULTILINE)))
         self.asked.append(keys)
         if self.limit_at == len(self.prompts):
-            raise RateLimited("HTTP 429", [])
+            raise RateLimited("HTTP 429", [], self.again)
         if self.raw is not None:
             return self.raw
         released = evidence_ids(prompt)

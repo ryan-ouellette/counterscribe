@@ -176,8 +176,9 @@ export interface Described {
   group: 'needs' | 'unsigned' | 'waiting' | 'signed' | 'look'
   said: string
   why: string
-  draft: 'none' | 'ready' | 'guess' | 'work' | 'rejected'
+  draft: 'none' | 'ready' | 'guess' | 'written' | 'work' | 'rejected'
   draft_said: string
+  earlier?: { by: string; when: string } | null      // in the list: made before today, by which AI
 }
 
 export interface DescriptionsAnswer {
@@ -185,6 +186,8 @@ export interface DescriptionsAnswer {
   model: string
   together: string             // the model's ID when several of its descriptions can be signed at once here, or ''
   items: Described[]
+  ask: AskFor | null           // whether AI can be asked about this model from here, and about which items
+  made_earlier: { by: string; when: string }[]
   total: number
   next: number | null
   problem: string
@@ -194,12 +197,24 @@ export interface DescriptionsAnswer {
   no_models: string
 }
 
+export interface AskFor { off: string; items: { id: string; name: string; table: string; kind: string }[] }
+/** Another wording for a draft, before somebody kept it. from_person: what only their own request says. from_nobody: what nothing says. */
+export interface AiAnswer { token: string; text: string; was: string; problems: string[]; warnings: string[]; from_person: string[]; from_nobody: string[]; sent: string }
+/** This person's newest request. words: how it goes, as the service says it. */
+export interface AiJob { kind: 'draft' | 'change'; which: string; working: boolean; stopping: boolean; how: string; words: string; saved: number; left: string[]; not_drafted: { id: string; name: string; why: string }[]; answer: AiAnswer | null }
+/** off: why this person can't ask at all. cant: why nobody can now. busy: somebody else's request. earlier: drafts made earlier that can be shown, only while AI can't be used. */
+export interface AiState { off: string; cant: string; name: string; busy: string; job: AiJob | null; earlier: number }
+export type AiStarted = { result: 'asked'; state: AiState } | { result: 'not asked'; words: string }
+export interface AiWhat { problem_words: string; requests: { table: string; items: number; text: string }[]; held_back: { why: string; count: number }[] }
+
 export interface DescriptionDraft {
   how: Described['draft']
   unread: string
   text: string
   guess: boolean
   edited: boolean
+  written: string              // a person wrote it, without AI
+  reworded: { by: string; when: string; from_person: string[] } | null
   first: string
   by: string
   ai: string
@@ -208,6 +223,7 @@ export interface DescriptionDraft {
   sources: { kind: string; name: string; where: string; text: string; used_for: string }[]
   nothing_cited: string
   sent: string[]
+  sent_text: string            // word for word, for a draft made here
   never_sent: string
   not_known: string
   conflicts: string[]
@@ -220,7 +236,7 @@ export interface DescriptionItem extends Described {
   model_id: string
   facts: string[]
   now: string
-  signed: { text: string; role: string; at: string; guess: boolean; why: string } | null
+  signed: { text: string; role: string; at: string; guess: boolean; written: boolean; why: string } | null
   drafted: DescriptionDraft | null
   rejected: { when: string; reason: string } | null
   place: string
@@ -229,6 +245,9 @@ export interface DescriptionItem extends Described {
   change: string               // why this person can't change or reject its draft, or ''
   sign: string                 // why they can't sign it, or ''
   roles: string[]              // the ones to choose from, when they could sign in several
+  ask: boolean                 // whether AI can be asked for a draft of it
+  write: boolean               // whether somebody can write one themselves
+  change_by_ai: boolean        // whether AI can be asked for another wording of its draft
   proves: boolean
   off: string                  // why nothing can be done with it here
   cant: string[]
@@ -237,7 +256,7 @@ export interface DescriptionItem extends Described {
 }
 
 /** One description as it is, and as it would be signed. look: what else needs a closer look. */
-export interface Text { id: string; name: string; table: string; kind: string; now: string; after: string; guess: boolean; edited: boolean; look: string[]; was: string }
+export interface Text { id: string; name: string; table: string; kind: string; now: string; after: string; guess: boolean; edited: boolean; written: boolean; look: string[]; was: string }
 /** What could be signed with one sign-in. look: only when ticked by name. */
 export interface Texts { model: string; model_id: string; ready: Text[]; look: Text[]; left_out: { id: string; name: string; why: string }[]; cant: string; largest: number; roles: string[]; proves: boolean }
 export interface TextsConfirm { token: string; minutes: number; items: Text[]; signer: { name: string; role: string }; proves: boolean }

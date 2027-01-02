@@ -49,8 +49,9 @@ from countersign_core import access, anchors, audit_trail, backups, lineage_revi
 from countersign_core.product import NAME as PRODUCT  # noqa: E402
 from countersign_core.project import DEFAULT_ROOT, Project  # noqa: E402
 from countersign_core.settings import MissingSettings, SettingsError, UnreadableSettings, load_setting, load_settings  # noqa: E402
-from countersign_core import practice_database  # noqa: E402
+from countersign_core import ai_drafts, practice_database  # noqa: E402
 from countersign_core.practice_people import NotStarted, PracticePeople  # noqa: E402
+from guard import AI, AI_ASK, AI_CHANGE, AI_EARLIER, AI_KEEP, AI_STOP, AI_WHAT, WRITE  # noqa: E402
 from guard import BACK, EDIT, HOST, PORT, PROVE, PROVE_TEXTS, PUBLISH, PUBLISH_LOOK, REAL_PORT, REJECT, SIGN, SIGN_IN, SIGN_OUT, SIGN_TEXTS, UNDO, WITHDRAW, Guard  # noqa: E402
 from oidc_client import Client, NotReachable, port_taken  # noqa: E402
 from session import CantRead, Form, OnlyRead, Reading, Session  # noqa: E402
@@ -243,6 +244,40 @@ def make_app(session: Session, pages: dict[str, bytes], port: int = PORT) -> Gua
     def reject(which: str = Body(max_length=40), reason: str = Body(max_length=2000), was: str = Body(max_length=100)):
         return session.descriptions.reject(which, reason, was)
 
+    @app.post(WRITE)
+    def write(which: str = Body(max_length=40), text: str = Body(max_length=2000), was: str = Body("", max_length=100)):
+        return session.descriptions.write(which, text, was)
+
+    # ---- asking AI (asking.py). A program of its own does it: this service reaches no AI, and holds no key
+
+    @app.get(AI)
+    def ai_state():
+        return session.asking.state()
+
+    @app.post(AI_WHAT)
+    def ai_what(items: list[str] = Body(max_length=50, embed=True)):
+        return session.asking.what(items)
+
+    @app.post(AI_ASK)
+    def ai_ask(items: list[str] = Body(max_length=50, embed=True)):
+        return session.asking.ask(items)
+
+    @app.post(AI_CHANGE)
+    def ai_change(which: str = Body(max_length=40), was: str = Body(max_length=100), wish: str = Body(max_length=2000)):
+        return session.asking.change(which, was, wish)
+
+    @app.post(AI_STOP)
+    def ai_stop():
+        return session.asking.stop()
+
+    @app.post(AI_KEEP)
+    def ai_keep(token: str = Body(max_length=100), new: bool = Body(strict=True)):
+        return session.asking.keep(token, new)
+
+    @app.post(AI_EARLIER)
+    def ai_earlier():
+        return session.asking.earlier()
+
     @app.post("/api/descriptions/reviews")
     def review_texts(items: list[str] = Body(max_length=200), was: list[str] = Body(max_length=200), ticked: list[str] = Body([], max_length=200),
                      together: bool = Body(strict=True), role: str = Body("", max_length=40)):
@@ -360,12 +395,12 @@ def who_sees_what(project: Project) -> list[str]:
         raise CantServe(f"the settings that say who sees what can't be used. {e}") from None
 
 
-def serve(project: Project, pages: dict[str, bytes], banner: str = "", sign_in: SignIn | None = None, lacking: list[str] | None = None) -> None:
-    """banner: only for a practice copy, which has a port of its own."""
+def serve(project: Project, pages: dict[str, bytes], banner: str = "", sign_in: SignIn | None = None, lacking: list[str] | None = None, ai: ai_drafts.Link | None = None) -> None:
+    """banner and ai: only for a practice copy, which has a port of its own."""
     port = PORT if banner else REAL_PORT
     print(f"Open http://{HOST}:{port} in a browser. Ctrl+C here stops {PRODUCT}.", flush=True)
     try:
-        uvicorn.run(make_app(Session(project, banner, sign_in, lacking or []), pages, port), host=HOST, port=port, access_log=False, log_level="warning", proxy_headers=False,
+        uvicorn.run(make_app(Session(project, banner, sign_in, lacking or [], ai), pages, port), host=HOST, port=port, access_log=False, log_level="warning", proxy_headers=False,
                     server_header=False, ws="none")
     except SystemExit:
         raise CantServe(f"{HOST}:{port} couldn't be opened. Is {PRODUCT} already running in another window?") from None
@@ -488,9 +523,9 @@ def main(argv: list[str] | None = None) -> int:
         people = PracticePeople(f"http://{HOST}:{PORT}", port_taken) if args.people else None
         if people is None:
             print("Making the practice copy. This takes about ten seconds.", flush=True)
-            with practice.make(Project(DEFAULT_ROOT), examples=args.with_examples) as copy:
+            with practice.make(Project(DEFAULT_ROOT), examples=args.with_examples) as copy, ai_drafts.running(copy.project) as ai:
                 print(practice.BANNER)
-                serve(copy.project, pages, practice.BANNER)
+                serve(copy.project, pages, practice.BANNER, ai=ai)
         else:
             people.check()
             if args.restore and not backups.look(args.restore).practice:
@@ -506,14 +541,14 @@ def main(argv: list[str] | None = None) -> int:
                     print(line, flush=True)
                 sign_in = signing_in(copy.project, people.secret, True)
                 print("Starting Keycloak. This takes up to two minutes.", flush=True)
-                with people.running(sign_in.client.reachable):
+                with people.running(sign_in.client.reachable), ai_drafts.running(copy.project) as ai:
                     print(people.said(), flush=True)
                     print("In this window, at any time: Enter checks the ledger, its definitions and its proofs. b makes a backup. a writes an anchor in the practice copy. "
                           "No other window can: only this one has the database.", flush=True)
                     into = DEFAULT_ROOT / backups.FOLDER
                     with contextlib.closing(sign_in.trail), answering_keys({ENTER: lambda: checked(copy.project), "b": lambda: backed_up(copy.project, database, into), "a": lambda: anchored(copy.project)}):
                         sign_in.trail.started()
-                        serve(copy.project, pages, practice.BANNER, sign_in)
+                        serve(copy.project, pages, practice.BANNER, sign_in, ai=ai)
     except practice.PracticeError as e:
         print(f"No practice copy: {e}")
         return 1

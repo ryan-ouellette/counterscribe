@@ -806,6 +806,24 @@ class RateLimitMessage(unittest.TestCase):
                 mock.patch("urllib.request.urlopen", side_effect=error), self.assertRaises(ai_gateway.RateLimited):
             ai_gateway._http_json("https://contoso.example", {}, {})
 
+    def test_when_to_try_again_is_only_what_the_provider_says(self):
+        def answer(message="Resource has been exhausted (e.g. check quota).", **quota):
+            details = [{"@type": "type.googleapis.com/google.rpc.Help", "links": [{"url": "https://contoso.example"}]}]
+            if "limit" in quota:
+                details.append({"@type": "type.googleapis.com/google.rpc.QuotaFailure", "violations": [{"quotaMetric": "contoso.example/free_tier_requests", "quotaId": quota["limit"]}]})
+            if "delay" in quota:
+                details.append({"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": quota["delay"]})
+            return json.dumps({"error": {"code": 429, "message": message, "status": "RESOURCE_EXHAUSTED", "details": details}})
+        for said, header, again in ((answer(limit="RequestsPerMinutePerProject", delay="34s"), None, 34), (answer(limit="RequestsPerDayPerProject", delay="34s"), None, "tomorrow"),
+                                    (answer(delay="45.06s"), None, 45), (answer("Quota exceeded. Please retry in 12.5s."), None, 12), (answer(), None, None), (answer(), "60", 60),
+                                    (answer(delay="soon"), None, None), (answer(delay="0s"), None, None), ("", None, None), ("<html>busy</html>", "a while", None),
+                                    ('{"error": "no"}', None, None), ('{"error": {"details": [1, {"violations": 7}]}}', None, None), ("[]", None, None)):
+            error = urllib.error.HTTPError("https://contoso.example", 429, "", {"Retry-After": header} if header else {}, io.BytesIO(said.encode()))
+            with self.subTest(said[-90:], header=header), mock.patch.object(ai_gateway.runtime, "offline", return_value=False), \
+                    mock.patch("urllib.request.urlopen", side_effect=error), self.assertRaises(ai_gateway.RateLimited) as e:
+                ai_gateway._http_json("https://contoso.example", {}, {})
+            self.assertEqual(e.exception.again, again, said)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
+from tests.fake_ai import with_drafts
 from tests.fake_oidc import PEOPLE, FakeOidc
 from tests.support import ROOT
 from tests.test_batch_proof import GAP, GUESSES, READY
@@ -32,10 +33,12 @@ ONE, ALL = "Prove it's me and sign", "Prove it's me and sign all {}"
 
 
 class SignTexts(SignInBrowser):
+    made = staticmethod(with_drafts)                     # how its copy is made
+
     @classmethod
     def setUpClass(cls):
         cls.enterClassContext(not_a_test_run())
-        cls.copy = cls.enterClassContext(practice.make(Project(ROOT)))
+        cls.copy = cls.enterClassContext(cls.made(Project(ROOT)))
         cls.project = cls.copy.project
         cls.there = cls.enterClassContext(FakeOidc())
         cls.app = cls.enterClassContext(serving(cls.project, practice.BANNER, None, lambda home: cls.there.sign_in(cls.copy, home, clock=lambda: cls.now, say=lambda _: None)))
@@ -43,6 +46,7 @@ class SignTexts(SignInBrowser):
         cls.addClassCleanup(cls.browser.close)
         cls.ledger = cls.project.root / "governance/signoffs.jsonl"
         cls.ledger.touch()
+        cls.project.draft_log.touch()
         cls.before = {p: p.read_bytes() for p in (cls.ledger, cls.project.draft_log, *(cls.project.drafts_dir / "powerbi").rglob("*.yml"))}
 
     def setUp(self):
@@ -122,7 +126,7 @@ class SignTexts(SignInBrowser):
         page.get_by_label("Why it isn't right").fill("It doesn't say who wrote these words: the group that spent the money")
         page.get_by_role("button", name="Reject this draft").click()
         expect(page.get_by_role("heading", name="The last draft was rejected")).to_be_visible()
-        expect(page.get_by_text("It doesn't say who wrote these words")).to_be_visible()
+        expect(page.get_by_text("Reason: It doesn't say who wrote these words")).to_be_visible()
         expect(page.get_by_role("button", name="Sign it")).to_have_count(0)
         self.accessible(page)
         self.shot(page, "5-a-rejected-draft")

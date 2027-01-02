@@ -114,6 +114,11 @@ class Drafter:
         self.last_request: float | None = None
         self.requests = self.drafted = self.failed_check = self.not_drafted = self.skipped = self.left = 0
         self.stopped: str | None = None
+        self.trouble: BaseException | None = None        # what the gateway raised, when that is why it stopped
+
+    def beside(self, ready: Prepared) -> dict | None:
+        """Fields to add to each draft of a request. practice_drafter.py keeps what was sent."""
+        return None
 
     def pace(self, per_minute: int) -> None:
         if self.last_request is not None:
@@ -161,24 +166,27 @@ class Drafter:
         try:
             text, model = self.gateway.send(self.provider, md.SYSTEM_INSTRUCTIONS, ready.items, PURPOSE,
                                             model_levels={run.key: run.level})
-        except RateLimited:
+        except RateLimited as limit:
+            self.trouble = limit
             self.stop(run, asked, "rate_limited", "the provider's rate limit was reached (HTTP 429)")
             return
         except GatewayBlocked as blocked:
             if not blocked.findings:                                   # refused or offline: every request would be
+                self.trouble = blocked
                 self.stop(run, asked, "stopped", str(blocked))
                 return
             found = ", ".join(sorted({f"{f['detector']} in {f.get('found_in', 'the answer')}" for f in blocked.findings}))
             self.refuse(run, [(t.key, f"{blocked} ({found})") for t in asked])
             return
         except SystemExit as e:                                        # no key, a refused key, no connection, no answer
+            self.trouble = e
             self.stop(run, asked, "stopped", f"the provider couldn't be used: {' '.join(str(e).split())}",
                       logged="the provider couldn't be used")
             return
         if self.gateway.responder is not None:
             model = STAND_IN
         outcomes, unasked = md.process_answer(ctx, ready.request, text, ready.released, self.provider, model,
-                                              policy_sha(self.gateway))
+                                              policy_sha(self.gateway), more=self.beside(ready))
         if unasked:
             print(f"  ignored {unasked} in the answer about items that weren't asked for")
         for o in outcomes:
@@ -382,7 +390,7 @@ def cmd_list(args) -> int:
                 continue
             shown += 1
             why = f": {stale_reason(run, key)}" if state == md.STALE else ""
-            basis = "" if saved is None else " best guess," if saved.get("basis") == "best_guess" else " cited,"
+            basis = "" if saved is None else " best guess," if saved.get("basis") == "best_guess" else " written by a person," if saved.get("basis") == md.WRITTEN else " cited,"
             print(f"[{state.upper()}] {quoted(key)} {basis} {path.name}{why}".replace("  ", " "))
     print(f"{n(shown, 'draft')}{' stale' if args.stale else ''}. None is signed.")
     return 0

@@ -57,12 +57,12 @@ class Served:
 
 
 @contextlib.contextmanager
-def serving(project, banner: str = "", pages: dict[str, bytes] | None = None, sign_in=None, lacking=()):
-    """sign_in: gets this app's address and gives the SignIn that people use (tests/fake_oidc.py). Fails, never skips, when the pages aren't built: a test that didn't run would look like one that passed."""
+def serving(project, banner: str = "", pages: dict[str, bytes] | None = None, sign_in=None, lacking=(), ai=None):
+    """ai: the drafter program, or tests/fake_ai.py's stand-in for it. sign_in: gets this app's address and gives the SignIn that people use (tests/fake_oidc.py). Fails, never skips, when the pages aren't built: a test that didn't run would look like one that passed."""
     pages = build_web.built_pages() if pages is None else pages
     listener = socket.create_server(("127.0.0.1", 0))
     port = listener.getsockname()[1]
-    session = Session(project, banner, sign_in(f"http://127.0.0.1:{port}") if sign_in else None, lacking)
+    session = Session(project, banner, sign_in(f"http://127.0.0.1:{port}") if sign_in else None, lacking, ai)
     app = service.make_app(session, pages, port)
     server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="critical", ws="none", lifespan="off", server_header=False))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)

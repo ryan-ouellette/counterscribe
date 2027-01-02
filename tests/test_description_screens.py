@@ -9,6 +9,7 @@ from unittest import mock
 
 import yaml
 
+from tests.fake_ai import with_drafts
 from tests.support import ROOT
 from tests.test_practice import not_a_test_run
 from tests.web_server import serving
@@ -32,7 +33,7 @@ class PracticeCopy(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.enterClassContext(not_a_test_run())
-        cls.project = cls.enterClassContext(practice.make(Project(ROOT))).project
+        cls.project = cls.enterClassContext(with_drafts(Project(ROOT))).project
 
     def setUp(self):
         log = self.project.draft_log

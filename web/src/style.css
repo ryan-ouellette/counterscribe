@@ -149,6 +149,12 @@ section.card ul.checks { list-style: none; padding: 0; display: grid; gap: 0.25r
 .checks li.ok .icon { color: var(--traced); }
 .checks li.not .icon { color: var(--broken); }
 
+.sent { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24rem; overflow: auto; border: 1px solid var(--border); border-radius: 8px; padding: 0.6rem 0.9rem; font-size: 0.85rem; }
+section.card ul.picks { list-style: none; padding: 0; display: grid; gap: 0.25rem; }
+.fields > .texts { max-width: none; gap: 1rem; justify-items: stretch; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); }
+.wording { border: 1px solid var(--border); border-radius: 8px; padding: 0.6rem 0.9rem; }
+.wording.new { border-width: 2px; }
+.wording h4, .wording p { margin: 0.2rem 0; }
 dl.change > div { display: grid; gap: 0.1rem; }
 ol.signing { margin: 0; padding-left: 1.5rem; display: grid; gap: 1rem; }
 ol.signing > li { border-top: 1px solid var(--border); padding-top: 0.75rem; }

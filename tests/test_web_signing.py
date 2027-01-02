@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 from tests import fake_decisions as fd
+from tests.fake_ai import with_drafts
 from tests.fake_decisions import put
 from tests.support import ROOT
 from tests.test_practice import not_a_test_run
@@ -35,7 +36,7 @@ class Service(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.enterClassContext(not_a_test_run())
-        cls.copy = cls.enterClassContext(practice.make(Project(ROOT), examples=True))
+        cls.copy = cls.enterClassContext(with_drafts(Project(ROOT), examples=True))
         cls.project = cls.copy.project
         cls.app = cls.enterClassContext(serving(cls.project, practice.BANNER, PAGES))
         cls.ledger = cls.project.root / "governance" / "signoffs.jsonl"

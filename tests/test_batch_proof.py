@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests import fake_decisions as fd
+from tests.fake_ai import with_drafts
 from tests.fake_oidc import OTHER_KEY, PEOPLE, FakeOidc
 from tests.support import ROOT
 from tests.test_practice import not_a_test_run
@@ -49,7 +50,7 @@ class Signing(unittest.TestCase):
 
     @classmethod
     def a_copy(cls):
-        return practice.make(Project(ROOT))
+        return with_drafts(Project(ROOT))
 
     def setUp(self):
         self.start_again()

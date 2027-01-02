@@ -19,6 +19,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 
 import jwt
 
+from tests.fake_ai import with_drafts
 from tests.fake_oidc import EC_KEY, KEY, LINKS, OTHER_KEY, PEOPLE, SECRET, FakeOidc, Someone, oidc_client, published
 from tests.support import ROOT
 from tests.test_practice import not_a_test_run
@@ -328,7 +329,7 @@ class People(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.enterClassContext(not_a_test_run())
-        cls.copy = cls.enterClassContext(practice.make(Project(ROOT), examples=True))
+        cls.copy = cls.enterClassContext(with_drafts(Project(ROOT), examples=True))
         cls.project = cls.copy.project
 
     def setUp(self):
@@ -682,9 +683,10 @@ class Requests(Asks):
                  ("POST", "/api/lineage/withdraw"): "/api/lineage/withdraw", ("GET", "/{path:path}"): "/",
                  ("GET", "/api/descriptions"): "/api/descriptions?model=TEXTS", ("GET", "/api/descriptions/items/{which}"): "/api/descriptions/items/ITEM",
                  ("GET", "/api/descriptions/together"): "/api/descriptions/together?model=TEXTS", ("GET", "/api/descriptions/waiting"): "/api/descriptions/waiting?which=x",
-                 ("GET", "/api/descriptions/publish"): "/api/descriptions/publish?again=false", ("GET", "/api/descriptions/publish/undo"): "/api/descriptions/publish/undo?",
+                 ("GET", "/api/descriptions/publish"): "/api/descriptions/publish?again=false", ("GET", "/api/descriptions/publish/undo"): "/api/descriptions/publish/undo?", ("GET", guard.AI): guard.AI,
                  **{("POST", p): p for p in guard.POSTS if p.startswith("/api/descriptions/")}}
     REVIEW, DRAFT = {"items": ["x"], "was": ["x"], "ticked": [], "together": False}, {"which": "x", "text": "x", "reason": "x", "was": "x"}       # about descriptions
+    AI = {guard.AI_WHAT: {"items": ["x"]}, guard.AI_ASK: {"items": ["x"]}, guard.AI_CHANGE: {"which": "x", "was": "x", "wish": "x"}, guard.AI_KEEP: {"token": "x", "new": True}}
     OPEN = {"/auth/callback", "/auth/back.js", "/auth/out", "/"}         # the page itself, the way back to it, and signing out
 
     def everywhere(self, cookie: str) -> dict[str, tuple[int, str]]:
@@ -753,7 +755,7 @@ class Requests(Asks):
             self.assertEqual(self.get("/api/lineage/models", cookie)[0], 200)
             body = json.dumps({"token": "x", "checked": True, "name": "x", "table": "x", "kind": "withdraw"})
             for path in guard.POSTS:
-                fits = json.dumps(self.REVIEW) if path == "/api/descriptions/reviews" else json.dumps(self.DRAFT) if path in (guard.EDIT, guard.REJECT) else body
+                fits = json.dumps(self.REVIEW) if path == "/api/descriptions/reviews" else json.dumps(self.DRAFT) if path in (guard.EDIT, guard.REJECT, guard.WRITE) else json.dumps(self.AI[path]) if path in self.AI else body
                 sent = fits if path.endswith(("sign", "withdraw", "prove")) else json.dumps({"token": "x"}) if path.endswith("look") else fits
                 self.assertEqual(self.app.ask(path, "POST", self.own(Cookie=cookie), body=sent)[0], 403, path)
 
@@ -832,7 +834,7 @@ class Without(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.enterClassContext(not_a_test_run())
-        cls.copy = cls.enterClassContext(practice.make(Project(ROOT)))
+        cls.copy = cls.enterClassContext(with_drafts(Project(ROOT)))
         cls.app = cls.enterClassContext(serving(cls.copy.project, practice.BANNER, PAGES))
 
     def test_the_sign_in_addresses_don_t_exist(self):

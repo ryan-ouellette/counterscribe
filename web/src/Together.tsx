@@ -3,7 +3,7 @@ import { ask, asProblem, isStopped, type Problem, type Text, type Texts } from '
 import { Stands } from './Descriptions'
 import { DESCRIPTIONS, PUBLISH, takeProving, toDescription } from './go'
 import { Failed, plural, Title, Working } from './parts'
-import { AfterPicking, Before, Guess, Mark, marked, WhatChanged, where } from './Signing'
+import { AfterPicking, Before, ByHand, Guess, Mark, marked, WhatChanged, where } from './Signing'
 import { useSigningTexts } from './signingTexts'
 import { Above, Result, Roles } from './Steps'
 
@@ -47,6 +47,7 @@ export function Together({ id, list }: { id: string; list: (show: string) => voi
     <li key={t.id} {...marked(other(t.id), t.id)}>
       <label className="tick"><input type="checkbox" checked={is} disabled={!open || !picking} onChange={change} /><span><Mark c={other(t.id)} /> <b>{t.name}</b> <span className="muted">{where(t)}</span>{t.guess && <> <Stands as="guess">Best guess</Stands></>}</span></label>
       {other(t.id)?.old ? <dl className="change"><Before c={other(t.id)} /><div><dt>It says now</dt><dd className="text">{t.after}</dd></div></dl> : <p className="text">{t.after}</p>}
+      {t.written && <ByHand />}
       {t.look.map((w) => <p key={w} className="small">To look at: {w}</p>)}
       <p className="small"><a href={toDescription(t.id)}>See what it is based on<span className="unseen">: {t.name}</span></a></p>
       {wrong(t.id).map((w) => <p key={w} className="wrong">{w}</p>)}

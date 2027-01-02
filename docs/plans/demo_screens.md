@@ -564,6 +564,25 @@ Your text for commits 3 and 4 (2027-01-01) wins over this plan. What came out di
 follow it. With `local` they stay on the computer's date. It matters before the app runs on a server, because a server's date is usually UTC's: an exception "until 26 March" would then end at 8 in the evening in New York. It changes when a signed exception ends, so it gets
 tests of its own.
 
+### What commit 4 does differently
+
+| The plan said | It is | Why |
+| --- | --- | --- |
+| The web app can send three things: draft, how far, stop | Five. Also *what would be sent*, which sends nothing, and *another wording for this draft*, with a person's own sentence | The second is your addition. The first lets a person read every word before asking |
+| A request holds no text | Only a change does: at most 300 characters, and it goes through the gateway as typed text | Your addition |
+| "The gateway's log holds counts only" | It holds the full text of each request, and so also what a person typed for a change. It is on this computer only, and git ignores it. The page says so | The plan was wrong here. The log wasn't changed: it is the record of what went to AI |
+| The practice copy begins with eight drafts | It begins with none. The eight come with **Show drafts made earlier**, only while AI can't be used | Otherwise there would be nothing to ask for, and an earlier draft could look like today's |
+| Six things can be said | Also: no key, or a key that isn't accepted; switched off on this computer; stopped by a person; and as much as one request may ask | They happen, and each needs another next step |
+| "Gemini's limit is reached" | Also when to try again: in a minute or so, or tomorrow, when Gemini names it. Otherwise "Gemini doesn't say when to try again" | You asked for it. Nothing is guessed: a limit for a day counts only when Gemini's answer names one |
+| An instruction that is held back | It is written nowhere, the gateway's log included. A test looks through every file for it | You asked for it. It was so already |
+| "They show it" after a failure | "Show drafts made earlier" also after busy, a limit, or when it stopped by itself | In a demo those are as likely as no internet |
+| A day for drafts made earlier | The December log has no time zone. Its times are read as UTC, so the day does not depend on the computer the app runs on | Otherwise the same draft could show another day on a server |
+| Nothing about a person's own text | **Write it myself.** In today's ledger format: `basis` is `written_by_person` in the signed definition, and the entry's `note` is "written by a person, no AI and no source" | Your addition. No field, schema or format changed |
+| The rehearsal by hand in the app | One command, `scripts/rehearse_drafts.py`. Without `--live` it shows every word and sends nothing | You can read ten drafts in one window, and it saves them in the form the demo uses |
+
+A new wording is checked like any draft. An answer with HTML, a link or hidden characters can't be signed, and one that may be in another language has to be ticked by name. These checks are for every Power BI draft, in the commands too. The eight
+drafts of December get none of them.
+
 ## 9. What only you can do
 
 | By | What | Time, about |

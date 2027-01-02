@@ -4,6 +4,7 @@
     item(which)                one item, what this person can do with it, and why not
     together(model)            the drafts of a model that could be signed with one sign-in
     edit(...), reject(...)     change a draft, or put it aside. Nothing anybody signed changes
+    write(...), keep(...)      a person's own description without AI, and another wording that AI gave because they asked (asking.py)
     review(...)                exactly what would be signed: the problems, or the texts now and after with a one-time token
     prove(token, tick)         where people sign in: the same checks, and then the sign-in page's address, for exactly this list. Writes nothing
     sign(token, tick)          signs what that token stands for, all of it or nothing. The only thing in this file that signs
@@ -19,7 +20,7 @@ import contextlib
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Sequence
 
-from countersign_core import audit_trail, description_publish, description_review, description_screens, web_identity
+from countersign_core import audit_trail, description_asking, description_publish, description_review, description_screens, web_identity
 from countersign_core.lineage_screens import Exact, Gone, plain
 from countersign_core.settings import SettingsError, UnreadableSettings
 from reviews import MINUTES, NotUsable, Review, Reviews
@@ -29,12 +30,12 @@ if TYPE_CHECKING:
     from session import Session
 
 IDS = "items"                                            # what was typed on the way to the sign-in page has this only for descriptions
-ASK_AI, WHAT = "Ask AI for a draft", ["Change the draft", "Reject it", "Sign it"]       # shown, and disabled with the reason
+WHAT = ["Ask AI", "Write it myself", "Change the draft", "Reject it", "Sign it"]       # shown, and disabled with the reason
 NOTHING_WAITS = "Nothing is waiting here."
 
 
 def _line(x: description_review.Line) -> dict[str, Any]:
-    return {"id": x.id, "name": x.name, "table": "" if x.kind == "table" else x.table, "kind": x.kind, "now": Exact(x.now), "after": Exact(x.after), "guess": x.guess, "edited": x.edited,
+    return {"id": x.id, "name": x.name, "table": "" if x.kind == "table" else x.table, "kind": x.kind, "now": Exact(x.now), "after": Exact(x.after), "guess": x.guess, "edited": x.edited, "written": x.written,
             "look": [w for w in x.look if w != "a best guess"], "was": x.mark}
 
 
@@ -83,7 +84,11 @@ class Descriptions:
     def listing(self, model: str, show: str, kind: str, text: str, start: int) -> dict[str, Any]:
         state = self._state()
         found = description_screens.listing(state, model, show, kind, text, start)
-        return {**found, "to_publish": description_publish.waiting(state), "together": found["model"] if description_review.signed_here(state, found["model"]) else ""}       # whether several of it can be signed at once here
+        ask = None
+        if found["model"] == description_screens.model_id(description_asking.MODEL) and not description_review.why_not_here(self._session.project, description_asking.MODEL):
+            off = self._session.off() or self._core(lambda: description_asking.off(self._session.project))
+            ask = {"off": off, "items": [] if off else [{"id": x.id, "name": Exact(x.name), "table": "" if x.kind == "table" else Exact(x.table), "kind": x.kind} for x in description_asking.to_ask(state)]}
+        return {**found, "ask": plain(ask), "to_publish": description_publish.waiting(state), "together": found["model"] if description_review.signed_here(state, found["model"]) else ""}       # whether several of it can be signed at once here
 
     def item(self, which: str) -> dict[str, Any]:
         state = self._state()
@@ -91,7 +96,10 @@ class Descriptions:
         here = not description_review.why_not_model(state, which)
         change, sign = (can.change, can.sign) if not here else (off or can.change, off or can.sign)
         return {**found, "to_publish": description_publish.waiting(state), "was": can.mark, "change": change, "sign": sign, "roles": list(can.roles), "proves": self._session.sign_in is not None,
-                "cant": [] if here and not change else [ASK_AI, *WHAT], "off": change}
+                "cant": [] if here and not change else WHAT, "off": change,
+                "ask": here and not change and which in [x.id for x in description_asking.to_ask(state)],
+                "write": here and not change and found["group"] == description_screens.NEEDS and found["draft"] in (description_screens.NONE, description_screens.REJECTED),
+                "change_by_ai": bool(here and not change and can.mark and found["drafted"] and not found["drafted"].get("written"))}
 
     def together(self, model: str) -> dict[str, Any]:
         found = self._core(lambda: description_review.candidates(self._session.project, model))
@@ -107,8 +115,16 @@ class Descriptions:
     def reject(self, which: str, reason: str, was: str) -> dict[str, Any]:
         return self._changed(which, audit_trail.PUT_ASIDE, "rejected", lambda: description_review.reject(self._session.project, which, reason, was))
 
+    def write(self, which: str, text: str, was: str) -> dict[str, Any]:
+        return self._changed(which, audit_trail.WROTE, "saved", lambda: description_review.write(self._session.project, which, text, was))
+
+    def keep(self, which: str, text: str, was: str, by: dict) -> dict[str, Any]:
+        return self._changed(which, audit_trail.REWORDED, "saved", lambda: description_review.keep(self._session.project, which, text, was, by))
+
     def _changed(self, which: str, what: str, done: str, how: Callable[[], None]) -> dict[str, Any]:
         self._session._practice_only()
+        if working := self._session.asking.busy_with(which):
+            return {"result": "not saved", "words": working}
         with self._session._signing:                     # one at a time, so nobody changes a draft between the last look at it and its signature
             try:
                 self._core(how, which)

@@ -55,7 +55,8 @@ PERSON_INSIDE = "a person is inside its name or text, so it can't be signed"
 BEST_GUESS_NOTE = "best guess, confirmed by the signer"
 FROM_MODEL = "from_model"
 FROM_MODEL_NOTE = "signed from the model, no draft"
-NOTES = {"best_guess": BEST_GUESS_NOTE, FROM_MODEL: FROM_MODEL_NOTE}      # basis -> the ledger entry's note
+WRITTEN_NOTE = "written by a person, no AI and no source"
+NOTES = {"best_guess": BEST_GUESS_NOTE, FROM_MODEL: FROM_MODEL_NOTE, md.WRITTEN: WRITTEN_NOTE}      # basis -> the ledger entry's note
 
 
 def is_pbi(ref: str) -> bool:
@@ -118,7 +119,7 @@ def signed_definition(model: Model, target: md.Target, saved: dict | None) -> di
         text, basis, evidence, edited = model_text(target.item.description), FROM_MODEL, [], False
     else:
         text, basis, evidence = md._one_line(saved["description"]), saved["basis"], saved.get("evidence") or []
-        edited = saved.get("drafted_text_sha256") != md._sha(text)
+        edited = basis != md.WRITTEN and saved.get("drafted_text_sha256") != md._sha(text)          # of a person's own text there is no first draft
     return {
         "kind": KINDS[target.kind], "item": target.key, "model": model.key,
         "definition": item_definition(model, target.table, target.item),
@@ -243,8 +244,8 @@ def _evidence_list(saved: dict) -> list[dict] | None:
     return found
 
 
-def _logged(project: Project, key: str, drafted_at: Any) -> dict | None:
-    """The draft log's line for this draft: what the AI really cited."""
+def _logged(project: Project, key: str, drafted_at: Any, event: str = "drafted") -> dict | None:
+    """The draft log's line for this draft: what the AI really cited, or, with "written", that a person wrote it."""
     path = project.draft_log
     if not path.exists():
         return None
@@ -255,7 +256,7 @@ def _logged(project: Project, key: str, drafted_at: Any) -> dict | None:
             entry = json.loads(line)
         except ValueError:
             continue
-        if isinstance(entry, dict) and entry.get("event") == "drafted" and entry.get("item") == key \
+        if isinstance(entry, dict) and entry.get("event") == event and entry.get("item") == key \
                 and entry.get("at") == str(drafted_at):
             match = entry
     return match
@@ -285,6 +286,8 @@ def check_draft(ctx: md.Context, target: md.Target) -> DraftCheck:
         text = ""
     if evidence is None:
         result.problems.append("the draft's evidence can't be read: draft it again")
+    if basis == md.WRITTEN:
+        return _check_written(ctx, target, saved, result, text, evidence)
     if basis not in ("cited", "best_guess") or (evidence is not None and (basis == "cited") != bool(evidence)):
         result.problems.append("it must either cite evidence or be a best guess, never both or neither")
     if basis == "best_guess" and not ctx.draft_rules.best_guess_instead:
@@ -312,10 +315,31 @@ def check_draft(ctx: md.Context, target: md.Target) -> DraftCheck:
         problems, warnings = md.check_text(ctx, target, md._one_line(text), [e["excerpt"] for e in evidence or []])
         result.problems += [p.text for p in problems]
         result.warnings += [w.text for w in warnings]
+    by_ai = saved.get(md.CHANGED_BY_AI)
+    if isinstance(by_ai, dict):
+        result.warnings += [f"says {', '.join(map(str, by_ai[f]))}: {why}" for f, why in
+                            (("from_person", "that comes from the person who asked for this wording, and not from a source"),
+                             ("from_nobody", "neither a source nor the wording before says that")) if isinstance(by_ai.get(f), list) and by_ai[f]]
     return result
 
 
 # ---------------------------------------------------------------- status
+
+def _check_written(ctx: md.Context, target: md.Target, saved: dict, result: DraftCheck, text: str, evidence: list[dict] | None) -> DraftCheck:
+    """A text that a person wrote. The same rules as for a draft, but a figure is a warning, as with one signed from the model: the rule against figures is for text
+    an AI wrote. The log has to say that a person wrote it, so no draft of an AI can pass as one."""
+    if evidence != [] or any(saved.get(f) for f in ("drafted_by", "drafted_model", "conflicts", "changed_by_ai")):
+        result.problems.append("a text that a person wrote cites nothing and names no AI")
+    if _logged(ctx.project, target.key, saved.get("drafted_at"), "written") is None:
+        result.not_checked.append("the draft log has no line that says a person wrote this: write it again")
+    if text:
+        words = md._one_line(text)
+        problems, warnings = md.check_text(ctx, target, words, [words])
+        result.problems += [p.text for p in problems]
+        result.warnings += [w.text for w in warnings] + [f"states a figure ({f}) and no evidence is cited: check it yourself"
+                                                         for f in md.unsupported_figures(words, [], [target.item.name, target.table.name])]
+    return result
+
 
 @dataclass
 class PbiStatus:

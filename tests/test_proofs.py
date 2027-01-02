@@ -20,6 +20,7 @@ from unittest import mock
 from urllib.parse import parse_qsl, urlsplit
 
 from tests import fake_decisions as fd, test_sign_in as ts
+from tests.fake_ai import with_drafts
 from tests.fake_oidc import OTHER_KEY, PEOPLE, SECRET, FakeOidc, Someone, published
 from tests.support import ROOT
 from tests.test_practice import not_a_test_run
@@ -297,7 +298,7 @@ class Saving(unittest.TestCase):
     def setUpClass(cls):
         cls.enterClassContext(not_a_test_run())
         cls.there = cls.enterClassContext(FakeOidc())
-        cls.copy = cls.enterClassContext(practice.make(Project(ROOT)))
+        cls.copy = cls.enterClassContext(with_drafts(Project(ROOT)))
         cls.project = cls.copy.project
         cls.app = cls.there.sign_in(cls.copy, "http://127.0.0.1:1", say=lambda _: None)
         for who in ("owner", "analyst", "both"):                           # so the list of people knows them

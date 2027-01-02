@@ -17,9 +17,10 @@ The permission is a set in this process's memory. No setting, environment variab
 on: the real project refuses, and so does a copy that another process made, or one that is left behind.
 
 What goes in: the Contoso fixtures, the settings, the rubric, the AI policy and the reference documents as they were last committed (FILES), never the
-working files, so no local line of anyone's comes along. The settings name the AI policy, so it has to be there, but no provider is allowed and a copy
-calls no AI. Beside the Contoso models there is FEC Practice: the committed FEC model with ten descriptions and everything that names a real metric taken
-out, a name and an owner of its own, and the drafts that AI made for the real model in December (practice_model.py). The ledger is empty, the signers are
+working files, so no local line of anyone's comes along. The settings name the AI policy, so it has to be there. This process never reaches AI: a screen can ask the
+drafter program for drafts (ai_drafts.py), and which providers are allowed is read from the repo that it runs from, never from a copy. Beside the Contoso models there is
+FEC Practice: the committed FEC model with ten descriptions and everything that names a real metric taken out, with a name and an owner of its own, and the drafts that
+AI made for the real model in December, for when AI can't be used (practice_model.py). The ledger is empty, the signers are
 the made-up people of fixtures/lineage/contoso/decisions.json, and the copy has its own git identity and no remote. Before anyone gets to see it, every
 file is searched for the name, ID and address of the real project's signers.
 """
@@ -146,7 +147,6 @@ def make(repo: Project, examples: bool = False, database: "Access | None" = None
         _settings(copy.project, planned)
         if wrong := practice_model.problems(copy.project):
             raise PracticeError(f"{practice_model.NAME} isn't as it has to be: {wrong[0]}")
-        earlier = practice_model.made_earlier(copy.project)
         _git(root, planned["signers"][SIGNER])
         _scan(copy.project)
         _nobody_real(repo, root)
@@ -157,7 +157,6 @@ def make(repo: Project, examples: bool = False, database: "Access | None" = None
         if examples:
             copy.signed = _examples(copy.project, planned)
             _nobody_real(repo, root)
-        audit_trail.add(copy.project, [audit_trail.line(audit_trail.LOADED, count=earlier)])
         yield copy
     finally:
         if database is not None:

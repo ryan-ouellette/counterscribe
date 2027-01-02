@@ -19,6 +19,7 @@ from unittest import mock
 import yaml
 
 from tests import fake_decisions
+from tests.fake_ai import with_drafts
 from tests.fake_decisions import put
 from tests.support import ROOT, demo_copy
 from tests.test_practice import not_a_test_run
@@ -38,7 +39,7 @@ class Service(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.enterClassContext(not_a_test_run())
-        cls.copy = cls.enterClassContext(practice.make(Project(ROOT), examples=True))
+        cls.copy = cls.enterClassContext(with_drafts(Project(ROOT), examples=True))
         cls.app = cls.enterClassContext(serving(cls.copy.project, practice.BANNER, PAGES))
 
     def tables(self, model: str, **values) -> dict:
@@ -548,7 +549,7 @@ class Rules(unittest.TestCase):
         shutil.copytree(ROOT / "scripts" / "web_app", self.root / "scripts" / "web_app", ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copy2(ROOT / "scripts" / "build_web.py", self.root / "scripts")
         (self.root / "scripts" / "countersign_core").mkdir()
-        for name in ("lineage_review.py", "lineage_signing.py", "description_screens.py", "description_review.py", "description_publish.py"):
+        for name in ("lineage_review.py", "lineage_signing.py", "description_screens.py", "description_review.py", "description_publish.py", "description_asking.py"):
             shutil.copy2(ROOT / "scripts" / "countersign_core" / name, self.root / "scripts" / "countersign_core")
         (self.root / ".github" / "workflows").mkdir(parents=True)
         shutil.copy2(ROOT / ".github" / "workflows" / "checks.yml", self.root / ".github" / "workflows")

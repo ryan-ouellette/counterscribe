@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ask, asProblem, isStopped, send, type DescriptionDraft, type DescriptionItem, type DraftChanged, type Problem } from './api'
+import { Compare, Earlier, NEVER_DATA, Progress, useAi } from './Asking'
 import { Stands } from './Descriptions'
 import { LOOKS, RISK_ICON } from './generated/core'
 import { DESCRIPTIONS, PUBLISH, takeProving, toDescription } from './go'
@@ -61,11 +62,11 @@ function Item({ item, put, readAgain }: { item: DescriptionItem; put: (i: Descri
           <section className="card">
             <h2>Signed</h2>
             {item.signed.text && <p className="text">{item.signed.text}</p>}
-            <p className="muted small">By the {item.signed.role} on {momentInZone(item.signed.at)}.{item.signed.guess && ' It was a best guess.'}</p>
+            <p className="muted small">By the {item.signed.role} on {momentInZone(item.signed.at)}.{item.signed.guess && ' It was a best guess.'}{item.signed.written && ' A person wrote it, without AI.'}</p>
           </section>
         )}
       </div>
-      {item.rejected && <section className="card"><h2>The last draft was rejected</h2><p className="muted small">On {moment(item.rejected.when)}</p><p className="text">{item.rejected.reason}</p></section>}
+      {item.rejected && <section className="card"><h2>The last draft was rejected</h2><p className="muted small">On {moment(item.rejected.when)}</p><p className="text"><b>Reason:</b> {item.rejected.reason}</p></section>}
       {item.drafted && <Draft draft={item.drafted} />}
       {!item.drafted && item.group === 'needs' && !item.rejected && <p className="card">There is no draft for this yet.</p>}
       {!item.cant.length && <Do item={item} put={put} readAgain={readAgain} />}
@@ -74,11 +75,13 @@ function Item({ item, put, readAgain }: { item: DescriptionItem; put: (i: Descri
   )
 }
 
-/** Change the draft, reject it, or sign it. One is open at a time, and what somebody typed stays when it couldn't be saved. */
+/** Ask AI or write it, then change the draft, reject it, or sign it. One is open at a time, and what somebody typed stays when it couldn't be saved. */
 function Do({ item, put, readAgain }: { item: DescriptionItem; put: (i: DescriptionItem) => void; readAgain: () => void }) {
   const d = item.drafted
-  const [open, setOpen] = useState<'' | 'edit' | 'reject' | 'sign'>('')
+  const [open, setOpen] = useState<'' | 'edit' | 'write' | 'wish' | 'reject' | 'sign'>('')
   const [text, setText] = useState('')
+  const [wish, setWish] = useState('')
+  const [asked, setAsked] = useState(false)               // on this visit: an old request isn't told again
   const [reason, setReason] = useState('')
   const [said, setSaid] = useState('')
   const [done, setDone] = useState('')
@@ -86,12 +89,17 @@ function Do({ item, put, readAgain }: { item: DescriptionItem; put: (i: Descript
   const [sure, setSure] = useState(false)
   const [role, setRole] = useState('')
   const field = useRef<HTMLTextAreaElement>(null)
+  const ai = useAi(item.ask || item.change_by_ai, readAgain)
+  const job = ai.state?.job
+  const mine = job && (job.which === item.id || job.kind === 'draft') && (asked || job.working) ? job : undefined
+  const answer = job?.kind === 'change' && job.which === item.id ? job.answer : null
+  const asks = async (path: '/ask' | '/change', body: object) => { if (await ai.start(path, body)) { setAsked(true); setDone('') } }
   const on = useSigningTexts({ together: false, signed: readAgain, fresh: readAgain })
   const [which] = useState(takeProving)
   useEffect(() => { if (which) void on.comeBack(which, (k) => { setOpen('sign'); setSure(k.ticked.length > 0); setRole(k.role) }) }, [which])
-  useEffect(() => { if (open === 'edit' || open === 'reject') field.current?.focus() }, [open])
+  useEffect(() => { if (open && open !== 'sign') field.current?.focus() }, [open])
 
-  const show = (what: typeof open) => { if (busy || on.busy) return; setSaid(''); setDone(''); setOpen(what); on.clear(); if (what === 'edit' && !text) setText(d?.text ?? '') }
+  const show = (what: typeof open) => { if (busy || on.busy) return; setSaid(''); setDone(''); setOpen(what); on.clear(); if (what === 'edit' && !text) setText(d?.text ?? ''); if (what === 'wish') setAsked(false) }
   const save = async (path: string, body: object, words: string) => {
     if (busy) return
     setBusy(true)
@@ -118,10 +126,24 @@ function Do({ item, put, readAgain }: { item: DescriptionItem; put: (i: Descript
     <section className="card">
       <h2>What can be done</h2>
       {done && <p role="status" className="told">{done}</p>}
-      {item.was && (
+      {ai.said && <p role="alert" className="notice">{ai.said}</p>}
+      {mine && <Progress ai={ai} job={mine} />}
+      {ai.state?.cant && !mine && <p role="status" className="told">{ai.state.cant}</p>}
+      {ai.state?.busy && <p role="status" className="told">{ai.state.busy}</p>}
+      {answer && <Compare answer={answer} name={ai.state!.name} put={put} kept={(words) => { setOpen(''); setWish(''); setAsked(false); setDone(words); void ai.look() }} />}
+      {(item.ask || item.write) && !job?.working && (
+        <p className="buttons">
+          {item.ask && <button type="button" className={open === 'write' ? '' : 'main'} aria-disabled={ai.busy || !!ai.state?.cant || !!ai.state?.busy} aria-describedby="sends" onClick={() => ai.state && !ai.state.cant && !ai.state.busy && void asks('/ask', { items: [item.id] })}>{ai.busy ? 'Asking…' : 'Ask AI'}</button>}
+          {item.write && <button type="button" aria-expanded={open === 'write'} onClick={() => show('write')}>Write it myself</button>}
+          {item.ask && ai.state && !ai.state.cant && <span id="sends" className="small">{ai.state.name}. {NEVER_DATA}</span>}
+        </p>
+      )}
+      {item.ask && <Earlier ai={ai} />}
+      {item.was && !answer && (
         <p className="buttons">
           {!item.sign && <button type="button" aria-expanded={open === 'sign'} onClick={() => show('sign')}>Sign it</button>}
           <button type="button" aria-expanded={open === 'edit'} onClick={() => show('edit')}>Change the wording</button>
+          {item.change_by_ai && !ai.state?.cant && !job?.working && <button type="button" aria-expanded={open === 'wish'} onClick={() => show('wish')}>Ask AI to change it…</button>}
           <button type="button" className="other" aria-expanded={open === 'reject'} onClick={() => show('reject')}>Reject…</button>
         </p>
       )}
@@ -137,6 +159,34 @@ function Do({ item, put, readAgain }: { item: DescriptionItem; put: (i: Descript
           <p className="buttons">
             <button type="submit" className="main" aria-disabled={busy}>{busy ? 'Saving…' : 'Save my wording'}</button>
             <button type="button" className="other" onClick={() => { setText(''); setSaid(''); setOpen('') }}>Cancel</button>
+          </p>
+        </form>
+      )}
+      {open === 'write' && item.write && (
+        <form className="fields" onSubmit={(e) => { e.preventDefault(); void save('/api/descriptions/write', { text, was: '' }, 'Saved as written by a person. Nothing is signed yet.') }}>
+          <Above said={said} />
+          <div>
+            <label htmlFor="own">Your description</label>
+            <p id="own-hint" className="muted small">Say what it means, for somebody who has never seen this model. Don't name a person. It is marked as written by a person, without AI and without a source.</p>
+            <textarea ref={field} id="own" rows={4} maxLength={1000} value={text} aria-describedby="own-hint" onChange={(e) => setText(e.target.value)} />
+          </div>
+          <p className="buttons">
+            <button type="submit" className="main" aria-disabled={busy}>{busy ? 'Saving…' : 'Save my description'}</button>
+            <button type="button" className="other" onClick={() => { setText(''); setSaid(''); setOpen('') }}>Cancel</button>
+          </p>
+        </form>
+      )}
+      {open === 'wish' && !answer && !job?.working && (
+        <form className="fields" onSubmit={(e) => { e.preventDefault(); void asks('/change', { which: item.id, was: item.was, wish }) }}>
+          <div>
+            <label htmlFor="wish">What should be different?</label>
+            <p id="wish-hint" className="muted small">For example: shorter, and without the word filing. AI changes the wording, and you pick which one to keep. What you type goes to {ai.state?.name || 'AI'} with the draft. It is kept only in this computer's log of what was sent to AI. Don't name a person.</p>
+            <textarea ref={field} id="wish" rows={2} maxLength={300} value={wish} aria-describedby="wish-hint wish-left" onChange={(e) => setWish(e.target.value)} />
+            <p id="wish-left" className="muted small">{300 - wish.length} characters left</p>
+          </div>
+          <p className="buttons">
+            <button type="submit" className="main" aria-disabled={ai.busy}>{ai.busy ? 'Asking…' : 'Ask for a new wording'}</button>
+            <button type="button" className="other" onClick={() => { setWish(''); setOpen('') }}>Cancel</button>
           </p>
         </form>
       )}
@@ -180,17 +230,19 @@ export function Draft({ draft: d }: { draft: DescriptionDraft }) {
   return (
     <>
       <section className="card">
-        <h2>Draft</h2>
+        <h2>{d.written ? 'Written by a person' : 'Draft'}</h2>
+        {d.earlier && <p><b>Made earlier: {d.by}, {momentDay(d.when)}. Not asked now.</b> It was made for the model {d.earlier}.</p>}
+        {d.written && <p>{d.written}</p>}
         {d.guess && <p className="guess"><Icon path={RISK_ICON} /><span><b>Best guess.</b> {d.nothing_cited}</span></p>}
         <p className="text said">{d.text}</p>
         {d.edited && <p>{d.first ? <><b>A person changed the wording.</b> {d.by}'s first draft: <span className="text">“{d.first}”</span></> : <b>A person changed {d.by}'s wording.</b>}</p>}
-        <p className="muted small">Made by {d.by} ({d.ai}) on {moment(d.when)}.</p>
-        {d.earlier && <p><b>This draft was made earlier, on {momentDay(d.when)}, for the model {d.earlier}.</b></p>}
+        {d.reworded && <p><b>{d.reworded.by} changed the wording on {moment(d.reworded.when)}, because a person asked for it.</b>{d.reworded.from_person.length > 0 && ` These words come from that person, and not from a source: ${d.reworded.from_person.join(', ')}.`}</p>}
+        {!d.earlier && <p className="muted small">{d.written ? 'Written' : `Made by ${d.by} (${d.ai})`} on {moment(d.when)}.</p>}
       </section>
       <div className="pair">
         <section className="card">
           <h2>What it is based on</h2>
-          {d.guess ? <p>Nothing was cited.</p> : d.sources.map((s) => (
+          {d.guess || d.written ? <p>{d.written ? 'The person who wrote it. No source is cited.' : 'Nothing was cited.'}</p> : d.sources.map((s) => (
             <div key={s.kind + s.name + s.where} className="said">
               <h3>{s.kind}{s.name && `: ${s.name}`}</h3>
               <p className="text">“{s.text}”</p>
@@ -198,12 +250,13 @@ export function Draft({ draft: d }: { draft: DescriptionDraft }) {
             </div>
           ))}
           {d.conflicts.length > 0 && <><h3>{d.by} noted that sources disagree</h3><ul>{d.conflicts.map((c) => <li key={c}>{c}</li>)}</ul></>}
-          <details>
+          {!d.written && <details>
             <summary>What was sent to {d.by}</summary>
             <ul>{d.sent.map((s) => <li key={s}>{s}</li>)}</ul>
             <p>{d.never_sent}</p>
             {d.not_known && <p className="muted">{d.not_known}</p>}
-          </details>
+            {d.sent_text && <details><summary>Every word that was sent</summary><pre className="sent" tabIndex={0} aria-label="What was sent">{d.sent_text}</pre></details>}
+          </details>}
         </section>
         <section className="card">
           <h2>Checks</h2>

@@ -36,11 +36,12 @@ from contextvars import ContextVar
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, fields, is_dataclass, replace
 
-from countersign_core import access, audit_trail, description_screens, lineage_review, lineage_screens, lineage_seen, lineage_signing, lineage_view, web_identity
+from countersign_core import access, ai_drafts, audit_trail, description_screens, lineage_review, lineage_screens, lineage_seen, lineage_signing, lineage_view, web_identity
 from countersign_core.lineage_decision import EXCEPTION, KINDS, LINK, LOAD, WITHDRAWN, Fact, about
 from countersign_core.model_files import staged_or_tracked_data_files
 from countersign_core.project import Project
 from countersign_core.settings import ADMIN, VIEWER_ZONE, MissingSettings, SettingsError, UnreadableSettings, load_setting
+from asking import Asking
 from descriptions import IDS, Descriptions
 from publishing import Publishing
 from reviews import MINUTES, NotUsable, Review, Reviews
@@ -130,7 +131,8 @@ class Run:
 
 
 class Session:
-    def __init__(self, project: Project, banner: str = "", sign_in: SignIn | None = None, lacking: Iterable[str] = ()):
+    def __init__(self, project: Project, banner: str = "", sign_in: SignIn | None = None, lacking: Iterable[str] = (), ai: ai_drafts.Link | None = None):
+        """ai: the program that asks AI, only for a practice copy."""
         self.project, self.banner, self.sign_in, self.lacking = project, banner, sign_in, list(lacking)
         self.cookies = cookies(bool(banner))
         self.open: frozenset[str] = frozenset()          # what anybody may ask for: the page itself and signing out. main.py says which
@@ -140,7 +142,7 @@ class Session:
         self._shown_as: dict[access.Asking, tuple[str, str, str]] = {}       # what somebody who can't see everything was shown last: its hash, ID and time
         self._signing = threading.Lock()                 # one signature or withdrawal at a time, from the last check until it is written
         self._reviews = Reviews()
-        self.descriptions, self.publishing = Descriptions(self), Publishing(self)
+        self.descriptions, self.publishing, self.asking = Descriptions(self), Publishing(self), Asking(self, ai)
 
     def only_read(self) -> bool:
         return not self._where_it_says() or self.sign_in is not None and not self.sign_in.can_prove(_SID.get())

@@ -12,6 +12,7 @@ from unittest import mock
 import yaml
 
 from tests import fake_practice
+from tests.fake_ai import with_drafts
 from tests.support import HAS_MANIFEST, ROOT
 from tests.test_practice import not_a_test_run
 
@@ -30,7 +31,7 @@ class FecPractice(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.enterClassContext(not_a_test_run())
-        cls.project = cls.enterClassContext(practice.make(Project(ROOT))).project
+        cls.project = cls.enterClassContext(with_drafts(Project(ROOT))).project
         cls.models = pi.load(cls.project)
         cls.fec = next(r for r in cls.models.runs if r.key == pm.KEY)
         cls.folder = cls.project.root / pm.FOLDER
@@ -79,7 +80,7 @@ class FecPractice(unittest.TestCase):
 
     def test_a_copy_with_something_left_in_it_isnt_opened(self):
         with mock.patch.object(pm, "problems", return_value=["it has a metric link"]), self.assertRaisesRegex(practice.PracticeError, "FEC Practice isn't as it has to be"):
-            with practice.make(Project(ROOT)):
+            with with_drafts(Project(ROOT)):
                 self.fail("opened")
 
     # ---- the drafts made earlier
@@ -93,7 +94,7 @@ class FecPractice(unittest.TestCase):
             with self.subTest(d["item"]):
                 line = logged[d["item"]]
                 self.assertEqual((str(d["drafted_at"]), d["drafted_by"], d["drafted_model"], d["basis"], " ".join(d["description"].split())),
-                                 (line["at"], line["drafted_by"], line["model"], line["basis"], " ".join(line["description"].split())))
+                                 (line["at"] + "+00:00", line["drafted_by"], line["model"], line["basis"], " ".join(line["description"].split())))
                 self.assertEqual(d[pm.EARLIER]["for_model"], "FEC")
                 self.assertEqual(d[pm.EARLIER]["for_item"], line["item"])
 

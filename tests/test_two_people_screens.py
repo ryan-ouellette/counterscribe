@@ -14,6 +14,7 @@ import psycopg
 from playwright.sync_api import expect, sync_playwright
 
 from tests import test_proof_screens as proving
+from tests.fake_ai import with_drafts
 from tests.database import Relay, database
 from tests.fake_oidc import FakeOidc
 from tests.support import ROOT
@@ -37,7 +38,7 @@ class DatabaseScreens(proving.SignInBrowser):
         cls.server = database()
         cls.enterClassContext(not_a_test_run())
         cls.first = cls.server.fresh()
-        cls.copy = cls.enterClassContext(practice.make(Project(ROOT), examples=True, database=cls.first))
+        cls.copy = cls.enterClassContext(with_drafts(Project(ROOT), examples=True, database=cls.first))
         cls.there = cls.enterClassContext(FakeOidc())
         cls.app = cls.enterClassContext(serving(cls.copy.project, practice.BANNER, None, lambda home: cls.there.sign_in(cls.copy, home, clock=lambda: cls.now)))
         cls.browser = open_browser(cls.enterClassContext(sync_playwright()))

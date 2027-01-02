@@ -19,6 +19,7 @@ from unittest import mock
 import psycopg
 
 from tests import test_proofs, test_postgres_store as store_tests
+from tests.fake_ai import with_drafts
 from tests.database import held
 from tests.fake_oidc import OTHER_KEY, published
 from tests.support import ROOT
@@ -334,7 +335,7 @@ class InTheDatabase(Kept):
             postgres_tables.drop_database(conn, self.access.database)
         _, name = self.restore(made.folder)
         there = postgres_store.Access(self.access.port, name, self.access.password, trail=self.access.trail)
-        with practice.make(Project(ROOT), database=there) as copy:
+        with with_drafts(Project(ROOT), database=there) as copy:
             practice.take_back(copy, made.folder)
             app = self.there.sign_in(copy, "http://127.0.0.1:1", say=lambda _: None)
             said = "\n".join(lineage_review.verified(copy.project))

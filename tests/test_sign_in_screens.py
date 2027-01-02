@@ -10,6 +10,7 @@ from unittest import mock
 
 from playwright.sync_api import expect, sync_playwright
 
+from tests.fake_ai import with_drafts
 from tests.fake_oidc import SECRET, FakeOidc
 from tests.support import ROOT
 from tests.test_practice import not_a_test_run
@@ -33,7 +34,7 @@ class SignInBrowser(Browser):
     @classmethod
     def setUpClass(cls):
         cls.enterClassContext(not_a_test_run())
-        cls.copy = cls.enterClassContext(practice.make(Project(ROOT), examples=True))
+        cls.copy = cls.enterClassContext(with_drafts(Project(ROOT), examples=True))
         cls.there = cls.enterClassContext(FakeOidc())
         cls.app = cls.enterClassContext(serving(cls.copy.project, practice.BANNER, None, lambda home: cls.there.sign_in(cls.copy, home, clock=lambda: cls.now)))
         cls.browser = open_browser(cls.enterClassContext(sync_playwright()))
