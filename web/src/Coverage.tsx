@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { asProblem, isStopped, read, useNewest, type List, type Model, type Models, type Problem, type Table } from './api'
 import { ACCEPTED_ICON, FILTERS } from './generated/core'
 import { toMap, toTable } from './go'
-import { Failed, Icon, plural, Status, Title, upper, Working, Yours } from './parts'
+import { Failed, Icon, local, plural, Status, Title, upper, Working, Yours } from './parts'
 
 const FILTER_WORDS: Record<string, string> = { all: 'All', attention: 'Needs attention', accepted: 'Accepted as an exception' }
 
@@ -62,7 +62,7 @@ export function Coverage({ wanted, setWanted }: { wanted: Wanted; setWanted: (w:
           <Summary model={model} scan={models.scan} />
           <Tables key={models.read} model={model} at={models.read} status={status} text={text} otherReading={otherReading}
             clear={() => { setWanted({ ...wanted, status: 'all', text: '' }); find.current?.focus() }} />
-          {models.notes.map((note) => <p key={note} className="muted small">Note: {note}</p>)}
+          {models.notes.map((note) => <p key={note} className="muted small">Note: {local(note)}</p>)}
         </>
       )}
     </>
@@ -82,7 +82,7 @@ function Summary({ model, scan }: { model: Model; scan: string }) {
   return (
     <section className="card" aria-labelledby="model">
       <h2 id="model">{model.name}: {plural(model.tables, 'table')}, {model.attention || 'none'} need{model.attention === 1 ? 's' : ''} attention</h2>
-      <p className="muted small">{model.scanned ? `From the ${scan}` : 'From the model files on disk'}</p>
+      <p className="muted small">{model.scanned ? `From the ${local(scan)}` : 'From the model files on disk'}</p>
       <ul className="counts">
         {model.counts.map((c) => <li key={c.status}><Status status={c.status} count={c.tables} /></li>)}
         <li><span className="status plain"><Icon path={ACCEPTED_ICON} />Accepted<b>{model.accepted}</b></span></li>
@@ -153,7 +153,7 @@ function TableRow({ t }: { t: Table }) {
       <td role="cell" data-head="Stops at">
         {t.stops_at.map((s) => <span key={s} className="place">{s}</span>)}
         {t.comes_from && <span className="muted">Doesn't stop. Comes from {t.comes_from}</span>}
-        <small>{t.status === "Couldn't check" ? `Couldn't check: ${t.reason}` : upper(t.reason)}</small>
+        <small>{t.status === "Couldn't check" ? `Couldn't check: ${local(t.reason)}` : upper(local(t.reason))}</small>
       </td>
       <td role="cell" data-head="Owner">{t.owner}</td>
       <td role="cell" data-head="Decision">

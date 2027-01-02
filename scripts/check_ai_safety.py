@@ -540,8 +540,8 @@ def _():
 # signing, signed definitions, the person's screens, and the ledger store (the only thing that can append)
 PERSON_MODULES = {"signing", "lineage_signing", "snapshots", "kept", "inbox", "review", "ledger_store", "pbi_items", "pbi_links",
                   "pbi_review", "model_writeback", "catalog_entries", "catalog_writes", "catalog_shells",
-                  "catalog_approvals", "practice", "practice_people", "lineage_review", "postgres_store", "postgres_tables", "practice_database",
-                  "audit_trail", "anchors", "backups", "ledger_move"}
+                  "catalog_approvals", "practice", "practice_model", "practice_people", "lineage_review", "postgres_store", "postgres_tables", "practice_database",
+                  "audit_trail", "anchors", "backups", "ledger_move", "description_screens"}
 AI_SCRIPTS = ("ai_gateway", "draft_catalog", "draft_metric", "draft_model", "mcp_server")
 
 
@@ -2070,7 +2070,7 @@ def _scan_project(name: str, tenant: dict | None = None) -> "_Project":
     import subprocess
     root = TMP / name
     shutil.copytree(PROJECT_ROOT / "governance", root / "governance",
-                    ignore=shutil.ignore_patterns("*.jsonl", "signed", "*.json", "*.md"))
+                    ignore=shutil.ignore_patterns("private", "*.jsonl", "signed", "*.json", "*.md"))
     shutil.copytree(PROJECT_ROOT / "fixtures", root / "fixtures")
     shutil.copy2(PROJECT_ROOT / ".gitignore", root / ".gitignore")
     if tenant is not None:
@@ -4476,7 +4476,7 @@ def _():
     from countersign_core.project import Project
     root = Path(tempfile.mkdtemp(prefix="countersign_checks_", dir=TMP))
     shutil.copytree(PROJECT_ROOT / "governance", root / "governance",
-                    ignore=shutil.ignore_patterns("*.jsonl", "signed", "*.json", "*.md"))
+                    ignore=shutil.ignore_patterns("private", "*.jsonl", "signed", "*.json", "*.md"))
     shutil.copy2(PROJECT_ROOT / ".gitignore", root / ".gitignore")
     folder = _model_copy()
     project = Project(root)
@@ -8864,7 +8864,7 @@ def _():
         assert not root.is_relative_to(PROJECT_ROOT.resolve()), "it is inside the repo"
         git = lambda *a: subprocess.run(["git", *a], cwd=root, capture_output=True, text=True, timeout=60).stdout.strip()      # noqa: E731
         assert git("remote") == "" and git("config", "--local", "user.name") == fd.PLANNED["signers"][fd.OWNER]["name"], "a remote, or another identity"
-        assert not (root / ".env").exists() and not (root / "powerbi").exists() and ledger_store(copy.project).head() == ledger.GENESIS, "it holds something real"
+        assert not (root / ".env").exists() and [p.name for p in (root / "powerbi").iterdir()] == ["FEC Practice.SemanticModel"] and ledger_store(copy.project).head() == ledger.GENESIS, "it holds something real"
         text = "\n".join(p.read_bytes().decode("utf-8", errors="replace") for p in root.rglob("*") if p.is_file()).casefold()
         assert not any(str(v).casefold() in text for who, e in listed.items() for v in (who, e["name"], e["email"])), "it names a real signer"
         plan = signing.plan_decision(copy.project, fd.wish("scorecard"), practice.SIGNER)
@@ -9485,7 +9485,8 @@ def _():
 
 
 HIDES = [{"match": "contoso-stores*", "see": ["cs-owners", "cs-stores"], "sign": ["cs-owners", "cs-stores"]},
-         {"match": "contoso-s[au]*", "see": ["cs-owners"], "sign": ["cs-owners"]}, {"match": "svc:*", "see": ["cs-owners"], "sign": ["cs-owners"]}]
+         {"match": "contoso-s[au]*", "see": ["cs-owners"], "sign": ["cs-owners"]}, {"match": "svc:*", "see": ["cs-owners"], "sign": ["cs-owners"]},
+         {"match": "fec-practice", "see": ["cs-owners"], "sign": ["cs-owners"]}]
 
 
 @check("web app", "every call asks who may see it, and nobody sees a model that no setting gives them")
@@ -9500,11 +9501,12 @@ def _():
         table = next(iter(json.loads(app.ask(f"/api/lineage/tables?model={m['id']}", headers={"Cookie": owner})[2])["items"][0]["id"]
                                           for m in json.loads(app.ask("/api/lineage/models", headers={"Cookie": owner})[2])["items"] if m["tables"]))
         model = json.loads(app.ask("/api/lineage/models", headers={"Cookie": owner})[2])["items"][0]["id"]
-        # every address there is about lineage, and what it answers somebody who has a role and no model
+        # every address there is about lineage or a description, and what it answers somebody who has a role and no model
         asked = {"/api/lineage/models": ("", 200), "/api/lineage/map": ("", 200), "/api/lineage/decisions": ("", 200), "/api/lineage/tables": (f"?model={model}", 404),
                  "/api/lineage/tables/{which}": ("", 404), "/api/lineage/tables/{which}/sources": ("?place=x", 404), "/api/lineage/tables/{which}/again": ("?decision=x", 404),
                  "/api/lineage/waiting": ("?which=x", 404)}
-        routes = {r.path for r in app.app.app.routes if r.path.startswith("/api/lineage") and "GET" in (r.methods or ())}
+        asked |= {"/api/descriptions": ("", 200), "/api/descriptions/items/{which}": ("", 404)}
+        routes = {r.path for r in app.app.app.routes if r.path.startswith(("/api/lineage", "/api/descriptions")) and "GET" in (r.methods or ())}
         assert routes == set(asked), f"addresses that this check doesn't know: {sorted(routes ^ set(asked))}"
         names = {m.name for m in now.view.models} | {t.row.table for m in now.view.models for t in m.tables if re.search(r"[a-z][ _][A-Za-z]", t.row.table)}
         for cookie in nothing:
@@ -9512,7 +9514,7 @@ def _():
                 got, _, body = app.ask(path.replace("{which}", table) + more, headers={"Cookie": cookie})
                 assert got in (status, 403), f"{path} answers {got} to somebody without a model"
                 said = json.loads(body)
-                assert not any(n in body.decode() for n in names) and not any(said.get(k) for k in ("items", "total", "choices", "groups", "decisions", "notes")), f"{path} gives something"
+                assert not any(n in body.decode() for n in names) and not any(said.get(k) for k in ("items", "total", "choices", "groups", "decisions", "notes", "models", "gone", "problem" if got == 200 else "gone")), f"{path} gives something"
                 assert got != 200 or said["no_models"] == access.NO_MODELS, f"{path} doesn't say why it is empty"
     return f"{len(asked)} addresses, each tried by a Viewer, an Admin and an Analyst that no setting gives a model"
 
@@ -9560,6 +9562,77 @@ def _():
         count = json.loads(ask("/api/lineage/decisions", theirs)[2])["decisions"]
         assert 0 < count < json.loads(ask("/api/lineage/decisions", owner)[2])["decisions"], "the decisions aren't counted for this person"
     return f"{len(names)} hidden names on none of {len(said)} answers; {len(hidden)} hidden tables answer like one that isn't there"
+
+
+@check("web app", "the Descriptions screens show nothing somebody can't see, also in counts, a search, a way to the next item or an error")
+def _():
+    import dataclasses
+    from countersign_core import description_screens as ds, pbi_items, settings_edit
+    with _people() as (project, there, app, ours, enter, _):
+        everything = ds.load(project)                                # with git: the whole of it
+        settings_edit.set_value(project.settings, "access.models", HIDES)
+        before = there.people["analyst"]
+        there.people["analyst"] = dataclasses.replace(before, roles=(*before.roles, "cs-stores"))
+        try:
+            owner, theirs = enter("owner")[0], enter("analyst")[0]
+        finally:
+            there.people["analyst"] = before
+
+        def ask(path, cookie):
+            status, headers, body = app.ask(path, headers={"Cookie": cookie})
+            return status, {k: v for k, v in headers.items() if k != "date"}, body
+        mine = {k: t for k, (r, t) in everything.models.items.items() if r.key == "contoso-stores"}
+        hidden = {k: (r, t) for k, (r, t) in everything.models.items.items() if k not in mine}
+        ours_too = {x for t in mine.values() for x in (t.item.name, t.table.name)}
+        names = {x for r, t in hidden.values() for x in (r.name.removesuffix(".SemanticModel"), t.table.name, t.item.name) if re.search(r"[a-z][ _][A-Za-z]", x)} - ours_too
+        listed = json.loads(ask("/api/descriptions?show=all", theirs)[2])
+        assert [m["name"] for m in listed["models"]] == ["Contoso Stores"] and listed["gone"] == 0, "another model is listed, or something of one is counted"
+        assert listed["total"] == listed["models"][0]["total"] == sum(c["items"] for c in listed["models"][0]["counts"]) <= len(mine), "a count includes something hidden"
+        said = [ask(p, theirs)[2].decode() for p in ("/api/descriptions", "/api/descriptions?show=all", *(f"/api/descriptions/items/{i['id']}" for i in listed["items"]))]
+        shown = sorted(n for n in names if any(n in one for one in said))
+        assert not shown, f"{len(shown)} hidden names are shown"
+        full = "".join(ask(f"/api/descriptions?show=all&model={ds.model_id(r.key)}", owner)[2].decode() for r in everything.runs)
+        assert sum(n in full for n in names) > len(names) * 0.9, "somebody who sees everything doesn't find these names either, so this proves nothing"
+        for text in sorted(names)[:3]:
+            assert json.loads(ask(f"/api/descriptions?show=all&text={text.replace(' ', '%20')}", theirs)[2])["total"] == 0, "a search finds something hidden"
+        none = ask(f"/api/descriptions/items/{'0' * 12}", theirs)
+        few = [k for k in hidden if "fec-practice" in k][:8] + [k for k in hidden if "fec-practice" not in k][:4]
+        assert none[0] == 404 and all(ask(f"/api/descriptions/items/{ds.item_id(k)}", theirs) == none for k in few), "a hidden item answers differently from one that isn't there"
+        gone = ask(f"/api/descriptions?model={'0' * 12}", theirs)
+        assert gone[0] == 404 and ask(f"/api/descriptions?model={ds.model_id('fec-practice')}", theirs) == gone, "a hidden model answers differently from one that isn't there"
+        assert pbi_items.load(project).runs, "no model was read"
+    return f"{len(names)} hidden names on none of {len(said)} answers; {len(few)} hidden items and a hidden model answer like ones that aren't there"
+
+
+@check("web app", "FEC Practice differs from the real model only as listed, and names no real metric")
+def _():
+    import difflib
+    import subprocess
+    from countersign_core import practice, practice_model as pm
+    git = lambda *a: subprocess.run(["git", *a], cwd=PROJECT_ROOT, capture_output=True, timeout=60, check=True).stdout      # noqa: E731
+    real = git("ls-tree", "-r", "--name-only", "HEAD", pm.REAL).decode("utf-8").splitlines()
+    taken = {"description": 0, "ending or link": 0, "name, ID or data folder": 0}
+    with _test_run(False), practice.make(_Project(PROJECT_ROOT)) as copy:
+        folder = copy.project.root / pm.FOLDER
+        assert sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()) == sorted(r.removeprefix(pm.REAL + "/") for r in real), "another file is in it"
+        for rel in real:
+            before, name = git("show", f"HEAD:{rel}").decode("utf-8").replace("\r\n", "\n").splitlines(), rel.removeprefix(pm.REAL + "/")
+            for line in difflib.ndiff(before, (folder / name).read_text(encoding="utf-8").splitlines()):
+                said = line[2:].strip()
+                if line[0] not in "+-" or not said:
+                    continue
+                if name == ".platform" and said.startswith(('"displayName"', '"logicalId"')) or name == "definition/expressions.tmdl" and said.startswith("expression DataFolder"):
+                    taken["name, ID or data folder"] += 1
+                elif line[0] == "-" and said.startswith("///"):
+                    taken["description"] += 1
+                elif line[0] == "-" and said.startswith("annotation Countersign_MetricLink"):
+                    taken["ending or link"] += 1
+                else:
+                    raise AssertionError(f"{name} differs in a line that isn't on the list")
+        assert pm.problems(copy.project) == [], "it holds an ending, a link or a real metric's ID, or other items have no description"
+        text = "".join(p.read_text(encoding="utf-8") for p in folder.rglob("*") if p.is_file())
+        assert not re.search(r"\bMET-\d", text) and not re.search(r"\bmet-\d", text), "it names a metric"
+    return f"{len(real)} files; taken out or changed: " + ", ".join(f"{n} lines ({what})" for what, n in taken.items())
 
 
 @check("web app", "browser packages are pinned to exact versions and run no install scripts")

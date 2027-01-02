@@ -179,7 +179,8 @@ are exactly the ones it expects.
 
 ## Audit trail
 
-For an Admin only. It says what happened around the decisions, newest first: the time, what happened, the signer ID and the entry's short hash. Filter by kind and by date. It can only be read. For anybody else the
+For an Admin only. It says what happened around the decisions, newest first: the time, what happened, the signer ID and the entry's short hash. Filter by kind and by date. The times and the days are the ones where you are;
+the trail itself keeps UTC. It can only be read. For anybody else the
 menu doesn't show it, and its address answers like one that doesn't exist.
 
 **It records** signing in, being refused and signing out; proofs, accepted or refused; decisions signed, withdrawn or refused; asking for something you may not see; people who got a signer ID; anchors, backups,
@@ -370,6 +371,25 @@ To start over, press Ctrl+C and start it again: every practice copy is new. For 
 Everything owners signed about a gap, with the ones to look at first: needs review, ends soon, please confirm, in use, couldn't be checked, ended, no longer
 needed and withdrawn. A group with nothing in it isn't shown. Each says a role and a date, and never the signer's name. **Withdraw** and **Sign again** are beside
 each one that allows them, in a practice copy. On this project they say why they can't be used: withdraw with `sign.py`.
+
+## Descriptions
+
+**Models** in the menu shows what each table, column and measure of a Power BI model means, and which ones nobody has described yet. It opens with the model that has the
+most drafts to review. Each item is in one group: needs a description, has one that nobody signed here, signed and not in the model yet, signed and in the model, or needs a look.
+
+An item's page shows what the model says now, the draft beside what it is based on, the checks, and what was sent to AI. A draft with nothing to cite is a **best guess**
+and says so in the list and on the page.
+
+A practice copy holds a second model, **FEC Practice**. It is this repo's public FEC model with the descriptions of ten items taken out, and with no metric ending and no metric link.
+Eight of the ten have a draft that was made earlier, in December, for the real model. Each one says so, with the day and the AI that made it.
+
+You see only the models you have access to. Anything else isn't listed or counted, and its address answers like one that doesn't exist. Names with a person in them aren't shown.
+The real project is only read here.
+
+## Times
+
+Every time is kept in UTC, and every screen shows it in the time zone of the browser you look with. So two people in two countries read another clock time, and near midnight another day, for the same moment. Dates
+without a time, such as the day somebody signed or the last day of an exception, are the same for everybody.
 
 ## When something is wrong
 

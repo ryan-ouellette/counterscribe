@@ -115,8 +115,10 @@ class Lines(unittest.TestCase):
         self.assertEqual((first["total"], len(first["items"]), len(second["items"])), (90, 50, 40))
         self.assertEqual((first["items"][0]["at"], second["items"][-1]["at"]), (days[-1], days[0]))
         self.assertEqual({x["what"] for x in at.page(self.project, "proofs")["items"]}, {"Proved who they are, for a decision"})
-        self.assertEqual(at.page(self.project, "in", "2026-11-29", "2026-11-29")["total"], 2)
-        for wrong in (("made-up",), ("", "yesterday"), ("", "2026-02-31"), ("", "", "2026-1-1"), ("", "", "", "-1"), ("", "", "", "x")):
+        self.assertEqual(at.page(self.project, "in", "2026-11-29T00:00:00+00:00", "2026-11-30T00:00:00+00:00")["total"], 2)
+        self.assertEqual(at.page(self.project, "in", days[28], days[28])["total"], 0)                    # until just before the other
+        self.assertEqual(at.page(self.project, "in", days[28])["total"], 4)
+        for wrong in (("made-up",), ("", "yesterday"), ("", "2026-11-29"), ("", "2026-02-31T00:00:00+00:00"), ("", "", "2026-01-01T00:00:00-05:00"), ("", "", "", "-1"), ("", "", "", "x")):
             with self.subTest(wrong), self.assertRaises(at.NotAFilter):
                 at.page(self.project, *wrong)
 

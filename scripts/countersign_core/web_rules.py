@@ -83,7 +83,7 @@ def listen_problems(scripts: Path) -> list[str]:
     return problems
 
 
-PERSONS = {"signing", "ledger", "ledger_store", "snapshots", "kept", "identity", "postgres_store", "postgres_tables"}      # what the service must reach only through lineage_review and lineage_signing
+PERSONS = {"pbi_items", "pbi_review", "signing", "ledger", "ledger_store", "snapshots", "kept", "identity", "postgres_store", "postgres_tables"}      # what the service must reach only through lineage_review, lineage_signing and description_screens
 
 
 def write_problems(scripts: Path) -> list[str]:
@@ -200,9 +200,10 @@ def sign_in_problems(scripts: Path) -> list[str]:
 # _everything gives IDs only, to tell the audit trail that somebody asked for one they may not see
 EVERYTHING = {"lineage_view.build": ["session.py:_everything", "session.py:_seen"], "lineage_seen.limited": ["session.py:_seen"], "lineage_signing.seen_by": ["session.py:_seen"],
               "access.asking": ["session.py:_asking"], "lineage_signing.load": ["main.py:who_sees_what", "session.py:_read", "session.py:_shown", "session.py:again"],
-              "self._newest": ["session.py:__init__", "session.py:_everything", "session.py:_forget", "session.py:reading"], "lineage_seen.models_of": ["main.py:who_sees_what"]}
+              "self._newest": ["session.py:__init__", "session.py:_everything", "session.py:_forget", "session.py:reading"], "lineage_seen.models_of": ["main.py:who_sees_what"],
+              "description_screens.load": ["descriptions.py:_state"], "description_screens.every_id": ["session.py:looked_for"]}
 NOT_LOADED = {"lineage_rules", "lineage_graph", "lineage_readers", "lineage_store", "lineage_service", "lineage_usage", "lineage_outside", "lineage_scene", "lineage_layout",
-              "lineage_draw", "warehouse_store", "scan_store"}       # each would be a second way to a model, a table or a count
+              "lineage_draw", "warehouse_store", "scan_store", "pbip_model", "model_rules", "model_drafting", "model_pieces"}       # each would be a second way to a model, a table or a count
 
 
 def access_problems(scripts: Path) -> list[str]:
@@ -214,16 +215,17 @@ def access_problems(scripts: Path) -> list[str]:
         for node in ast.walk(tree):
             if isinstance(node, ast.Attribute) and ast.unparse(node) in used:
                 used[ast.unparse(node)].add(f"{path.name}:{inside.get(id(node), '')}")
-        for route in [f for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) and any(_is_about_lineage(d) for d in f.decorator_list)]:
+        for route in [f for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) and any(_shows_a_model(d) for d in f.decorator_list)]:
             for node in ast.walk(route):
                 if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "session" and node.attr.startswith("_") \
-                        or isinstance(node, ast.Name) and node.id in ("lineage_signing", "lineage_seen", "lineage_review"):
+                        or isinstance(node, ast.Name) and node.id in ("lineage_signing", "lineage_seen", "lineage_review", "description_screens"):
                     problems.append(f"{path.name}:{node.lineno} asks the core past session.py")
     problems += [f"{name} is used in {sorted(places)}, not only in {EVERYTHING[name]}" for name, places in used.items() if sorted(places) != EVERYTHING[name]]
-    signing = ast.parse((scripts / "countersign_core" / "lineage_signing.py").read_text(encoding="utf-8"))
-    load = next(f for f in signing.body if isinstance(f, ast.FunctionDef) and f.name == "load")
-    if not {"access.asking", "seen_by"} <= {ast.unparse(n.func) for n in ast.walk(load) if isinstance(n, ast.Call)}:
-        problems.append("lineage_signing.load doesn't ask who is asking")
+    for name, asks in (("lineage_signing", {"access.asking", "seen_by"}), ("description_screens", {"access.asking", "_may_see"})):
+        module = ast.parse((scripts / "countersign_core" / f"{name}.py").read_text(encoding="utf-8"))
+        load = next(f for f in module.body if isinstance(f, ast.FunctionDef) and f.name == "load")
+        if not asks <= {ast.unparse(n.func) for n in ast.walk(load) if isinstance(n, ast.Call)}:
+            problems.append(f"{name}.load doesn't ask who is asking")
     return problems
 
 
@@ -232,9 +234,9 @@ def _named(tree: ast.AST) -> list[str]:
            [n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module]
 
 
-def _is_about_lineage(node: ast.expr) -> bool:
+def _shows_a_model(node: ast.expr) -> bool:
     return isinstance(node, ast.Call) and bool(node.args) and ast.unparse(node.func).startswith("app.") \
-        and (isinstance(node.args[0], ast.Name) or "/api/lineage" in ast.unparse(node.args[0]))
+        and (isinstance(node.args[0], ast.Name) or any(part in ast.unparse(node.args[0]) for part in ("/api/lineage", "/api/descriptions")))
 
 
 def page_problems(files: dict[str, bytes]) -> list[str]:
@@ -255,7 +257,7 @@ def page_problems(files: dict[str, bytes]) -> list[str]:
 
 
 AS_CODE = re.compile(r"dangerouslySetInnerHTML|\b(?:innerHTML|outerHTML|insertAdjacentHTML|srcDoc|srcdoc|DOMParser|createContextualFragment|eval)\b|document\.write|new Function")
-OWN_LINKS = re.compile(r'\{(?:to|COVERAGE|DECISIONS|TRAIL|toMap\([\w.]*\)|toTable\([\w.]+\))\}|"#content"')
+OWN_LINKS = re.compile(r'\{(?:to|COVERAGE|DECISIONS|DESCRIPTIONS|TRAIL|toMap\([\w.]*\)|toTable\([\w.]+\)|toDescription\([\w.]+\))\}|"#content"')
 
 
 def source_problems(web: Path) -> list[str]:

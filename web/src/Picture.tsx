@@ -2,7 +2,7 @@ import { Fragment, useCallback, useId, useLayoutEffect, useRef, useState } from 
 import type { Box, Drawn, Part, Scene } from './api'
 import { toTable } from './go'
 import { ACCEPTED_ICON, LEGEND, RISK_ICON } from './generated/core'
-import { Icon, Status, upper } from './parts'
+import { Icon, local, Status, upper } from './parts'
 
 const LEAST = 0.2
 const MOST = 3
@@ -75,13 +75,13 @@ function Drawing({ scene, scale }: { scene: Scene; scale: number }) {
 /** Every word is given to React as text, so a name can only ever be shown. */
 function Piece({ p }: { p: Part }) {
   switch (p.is) {
-    case 'words': return <text className={p.look} x={p.x} y={p.y}>{p.text}</text>
+    case 'words': return <text className={p.look} x={p.x} y={p.y}>{local(p.text)}</text>
     case 'rect': return <rect x={p.x} y={p.y} width={p.wide} height={p.tall} rx={p.round} />
     case 'icon': return <path className="i" transform={`translate(${p.x} ${p.y})`} d={p.path} />
     case 'line': return <><path className={`e ${p.look}`} d={p.path} /><path className={`a ${p.look}`} d={p.head} /></>
     case 'group': {
-      const box = <g className={p.look}>{p.title && <title>{p.title}</title>}{p.parts.map((q, i) => <Fragment key={i}><Piece p={q} />{' '}</Fragment>)}</g>
-      return p.opens ? <a href={toTable(p.opens)} aria-label={p.says}>{box}</a> : box
+      const box = <g className={p.look}>{p.title && <title>{local(p.title)}</title>}{p.parts.map((q, i) => <Fragment key={i}><Piece p={q} />{' '}</Fragment>)}</g>
+      return p.opens ? <a href={toTable(p.opens)} aria-label={p.says && local(p.says)}>{box}</a> : box
     }
   }
 }
@@ -104,8 +104,8 @@ function ListBox({ b }: { b: Box }) {
     <li className={b.gap ? 'gap' : undefined}>
       <p><b>{b.gap && 'Gap: '}{b.opens ? <a href={toTable(b.opens)}>{b.name}</a> : b.name}</b></p>
       {b.status && <p><Status status={b.status} /></p>}
-      {b.what && <p className="small muted">{upper(b.what)}{b.native && ', native SQL'}</p>}
-      {b.mark && <p className="decision">{b.risk && <Icon path={b.risk === 'risk' ? RISK_ICON : ACCEPTED_ICON} />}{upper(b.mark)}</p>}
+      {b.what && <p className="small muted">{upper(local(b.what))}{b.native && ', native SQL'}</p>}
+      {b.mark && <p className="decision">{b.risk && <Icon path={b.risk === 'risk' ? RISK_ICON : ACCEPTED_ICON} />}{upper(local(b.mark))}</p>}
       {b.fed_by.length > 0 && <p className="small">Fed by: {b.fed_by.join('; ')}</p>}
     </li>
   )

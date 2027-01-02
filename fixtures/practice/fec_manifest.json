@@ -1,0 +1,363 @@
+{
+ "metadata": {
+  "project_name": "fec_practice",
+  "generated_at": "2026-12-15T00:00:00Z"
+ },
+ "nodes": {
+  "model.fec_semantic.dim_candidates": {
+   "resource_type": "model",
+   "schema": "main",
+   "name": "dim_candidates",
+   "config": {
+    "meta": {
+     "sensitivity": "public"
+    }
+   },
+   "depends_on": {
+    "nodes": [
+     "model.fec_semantic.stg_fec__candidates"
+    ]
+   },
+   "description": "One row per FEC candidate ID in the loaded cycle, from the FEC candidate master file, with codes decoded into plain language. The governed source for candidate names, party, office, state and incumbency.",
+   "original_file_path": "models/marts/dim_candidates.sql",
+   "columns": {
+    "candidate_id": {
+     "name": "candidate_id",
+     "description": "FEC candidate ID. FEC issues a separate ID for each office a person seeks."
+    },
+    "candidate_name": {
+     "name": "candidate_name",
+     "description": "Candidate name as registered with the FEC, usually LAST, FIRST in capitals."
+    },
+    "party": {
+     "name": "party",
+     "description": "Democratic, Republican, or Other or none. DFL (Minnesota) counts as Democratic."
+    },
+    "party_code": {
+     "name": "party_code",
+     "description": "Party code exactly as the candidate reported it, for example DEM, REP, LIB, IND."
+    },
+    "office": {
+     "name": "office",
+     "description": "Office sought, House, Senate or President."
+    },
+    "state": {
+     "name": "state",
+     "description": "State of the race. Presidential candidates show US."
+    },
+    "district": {
+     "name": "district",
+     "description": "Congressional district number. 00 for at-large seats, Senate and President."
+    },
+    "incumbent_challenger": {
+     "name": "incumbent_challenger",
+     "description": "Whether the candidate is the incumbent, a challenger, or running for an open seat."
+    },
+    "candidate_status": {
+     "name": "candidate_status",
+     "description": "FEC candidate status, for example statutory candidate."
+    },
+    "election_year": {
+     "name": "election_year",
+     "description": "Election year from the candidate's Statement of Candidacy or the state ballot list."
+    }
+   }
+  },
+  "model.fec_semantic.dim_committees": {
+   "resource_type": "model",
+   "schema": "main",
+   "name": "dim_committees",
+   "config": {
+    "meta": {
+     "sensitivity": "public"
+    }
+   },
+   "depends_on": {
+    "nodes": [
+     "model.fec_semantic.stg_fec__committees",
+     "seed.fec_semantic.committee_interest_groups"
+    ]
+   },
+   "description": "One row per FEC committee or filer ID in the loaded cycle, from the FEC committee master file, with codes decoded into plain language. Includes non-committee filers (individuals and groups that report independent expenditures). The governed source for committee names, types and party.",
+   "original_file_path": "models/marts/dim_committees.sql",
+   "columns": {
+    "committee_id": {
+     "name": "committee_id",
+     "description": "FEC committee or filer ID."
+    },
+    "committee_name": {
+     "name": "committee_name",
+     "description": "Committee name as registered with the FEC."
+    },
+    "committee_category": {
+     "name": "committee_category",
+     "description": "Broad type matching the filer types in FEC's Independent Expenditure Table 1: super_pac, hybrid_pac, pac, party, non_committee_filer, candidate_committee or other. Based on the committee's current registered type."
+    },
+    "committee_type": {
+     "name": "committee_type",
+     "description": "FEC committee type in plain language, for example \"Super PAC (independent expenditure-only)\"."
+    },
+    "committee_type_code": {
+     "name": "committee_type_code",
+     "description": "One-letter FEC committee type code, for example O for super PAC."
+    },
+    "designation": {
+     "name": "designation",
+     "description": "FEC designation, for example leadership PAC or principal campaign committee."
+    },
+    "party": {
+     "name": "party",
+     "description": "Committee's party affiliation, Democratic, Republican, or Other or none."
+    },
+    "organization_type": {
+     "name": "organization_type",
+     "description": "For PACs with a sponsoring organization, its type, for example corporation or labor organization."
+    },
+    "connected_organization": {
+     "name": "connected_organization",
+     "description": "Name of the organization that sponsors the committee, when there is one."
+    },
+    "interest_group": {
+     "name": "interest_group",
+     "description": "Interest group from seeds/committee_interest_groups.csv. Blank when the committee is not on that list, which ships empty."
+    }
+   }
+  },
+  "model.fec_semantic.fct_independent_expenditures": {
+   "resource_type": "model",
+   "schema": "main",
+   "name": "fct_independent_expenditures",
+   "config": {
+    "meta": {
+     "sensitivity": "public"
+    }
+   },
+   "depends_on": {
+    "nodes": [
+     "model.fec_semantic.int_ie__current_filings",
+     "seed.fec_semantic.filing_reviews"
+    ]
+   },
+   "description": "One row per independent expenditure reported to the FEC, after removing rows from filings that were later amended and filings set aside in seeds/filing_reviews.csv. An independent expenditure is money an outside group spends itself to support or oppose a federal candidate without coordinating with the campaign. The candidate never receives it.",
+   "original_file_path": "models/marts/fct_independent_expenditures.sql",
+   "columns": {
+    "ie_id": {
+     "name": "ie_id",
+     "description": "Surrogate key for one expenditure row."
+    },
+    "spender_id": {
+     "name": "spender_id",
+     "description": "FEC ID of the committee, group or person that made the expenditure. Joins to dim_committees."
+    },
+    "candidate_id": {
+     "name": "candidate_id",
+     "description": "FEC ID of the candidate supported or opposed. Joins to dim_candidates. Sometimes blank in FEC data."
+    },
+    "expenditure_date": {
+     "name": "expenditure_date",
+     "description": "Date the money was spent, as reported by the spender. Default date for all metrics."
+    },
+    "dissemination_date": {
+     "name": "dissemination_date",
+     "description": "Date the ad or communication was first publicly distributed."
+    },
+    "filing_received_date": {
+     "name": "filing_received_date",
+     "description": "Date the FEC received the filing."
+    },
+    "support_oppose": {
+     "name": "support_oppose",
+     "description": "Whether the expenditure supports or opposes the candidate, as reported by the spender."
+    },
+    "election_type": {
+     "name": "election_type",
+     "description": "Election the spending was for, primary, general, special, runoff, convention or other."
+    },
+    "election_cycle": {
+     "name": "election_cycle",
+     "description": "Two-year FEC election cycle, for example 2024."
+    },
+    "spender_name_reported": {
+     "name": "spender_name_reported",
+     "description": "Spender name exactly as the filer typed it. Use committee__committee_name instead; this is for rows whose spender ID is not found in the committee file."
+    },
+    "candidate_name_reported": {
+     "name": "candidate_name_reported",
+     "description": "Candidate name exactly as the filer typed it, with inconsistent spelling and capitals. Use candidate__candidate_name instead; this is for rows with a blank or unknown candidate ID."
+    },
+    "amount": {
+     "name": "amount",
+     "description": "Dollar amount of this expenditure."
+    }
+   }
+  },
+  "model.fec_semantic.int_ie__current_filings": {
+   "resource_type": "model",
+   "schema": "main",
+   "name": "int_ie__current_filings",
+   "config": {
+    "meta": {
+     "sensitivity": "public"
+    }
+   },
+   "depends_on": {
+    "nodes": [
+     "model.fec_semantic.stg_fec__independent_expenditures"
+    ]
+   }
+  },
+  "model.fec_semantic.stg_fec__candidates": {
+   "resource_type": "model",
+   "schema": "main",
+   "name": "stg_fec__candidates",
+   "config": {
+    "meta": {
+     "sensitivity": "public"
+    }
+   },
+   "depends_on": {
+    "nodes": [
+     "source.fec_semantic.fec_raw.candidates"
+    ]
+   }
+  },
+  "model.fec_semantic.stg_fec__committees": {
+   "resource_type": "model",
+   "schema": "main",
+   "name": "stg_fec__committees",
+   "config": {
+    "meta": {
+     "sensitivity": "public"
+    }
+   },
+   "depends_on": {
+    "nodes": [
+     "source.fec_semantic.fec_raw.committees"
+    ]
+   }
+  },
+  "model.fec_semantic.stg_fec__independent_expenditures": {
+   "resource_type": "model",
+   "schema": "main",
+   "name": "stg_fec__independent_expenditures",
+   "config": {
+    "meta": {
+     "sensitivity": "public"
+    }
+   },
+   "depends_on": {
+    "nodes": [
+     "source.fec_semantic.fec_raw.independent_expenditures"
+    ]
+   }
+  },
+  "seed.fec_semantic.committee_interest_groups": {
+   "resource_type": "seed",
+   "schema": "main",
+   "name": "committee_interest_groups",
+   "config": {
+    "meta": {
+     "sensitivity": "public"
+    }
+   }
+  },
+  "seed.fec_semantic.filing_reviews": {
+   "resource_type": "seed",
+   "schema": "main",
+   "name": "filing_reviews",
+   "config": {
+    "meta": {
+     "sensitivity": "public"
+    }
+   }
+  }
+ },
+ "sources": {
+  "source.fec_semantic.fec_raw.candidates": {
+   "resource_type": "source",
+   "schema": "raw",
+   "name": "candidates",
+   "identifier": "candidates",
+   "config": {
+    "meta": {
+     "sensitivity": "public"
+    }
+   }
+  },
+  "source.fec_semantic.fec_raw.committees": {
+   "resource_type": "source",
+   "schema": "raw",
+   "name": "committees",
+   "identifier": "committees",
+   "config": {
+    "meta": {
+     "sensitivity": "public"
+    }
+   }
+  },
+  "source.fec_semantic.fec_raw.independent_expenditures": {
+   "resource_type": "source",
+   "schema": "raw",
+   "name": "independent_expenditures",
+   "identifier": "independent_expenditures",
+   "config": {
+    "meta": {
+     "sensitivity": "public"
+    }
+   }
+  }
+ },
+ "metrics": {
+  "metric.fec_semantic.candidates_targeted": {
+   "name": "candidates_targeted",
+   "description": "Number of distinct FEC candidate IDs named in at least one independent expenditure, for or against, under the same rules as total_independent_expenditures. Rows with a blank candidate ID are not counted. FEC issues a separate ID for each office sought, so this counts candidacies, not people.",
+   "original_file_path": "models/marts/fct_independent_expenditures.yml",
+   "config": {
+    "meta": {
+     "sensitivity": "public"
+    }
+   }
+  },
+  "metric.fec_semantic.independent_expenditures_opposing": {
+   "name": "independent_expenditures_opposing",
+   "description": "Total independent expenditures, under the same rules as total_independent_expenditures, where the spender reported opposing the candidate. Counts money spent to defeat a candidate. Does not count spending that supports candidates, or rows with no support/oppose code. Shows $0, not a blank, for a slice with no opposing spending.",
+   "original_file_path": "models/marts/fct_independent_expenditures.yml",
+   "config": {
+    "meta": {
+     "sensitivity": "public"
+    }
+   }
+  },
+  "metric.fec_semantic.share_of_spending_opposing": {
+   "name": "share_of_spending_opposing",
+   "description": "Opposing spending divided by total spending, under the same rules as total_independent_expenditures, as a fraction from 0 to 1. Shows 0 when a slice has spending but none of it opposes; shows no value when there is no spending at all.",
+   "original_file_path": "models/marts/fct_independent_expenditures.yml",
+   "config": {
+    "meta": {
+     "sensitivity": "public"
+    }
+   }
+  },
+  "metric.fec_semantic.super_pac_independent_expenditures": {
+   "name": "super_pac_independent_expenditures",
+   "description": "Independent expenditures, under the same rules as total_independent_expenditures, made by committees registered with the FEC as super PACs (independent expenditure-only committees, type O). Does not include hybrid PACs, which FEC reports separately.",
+   "original_file_path": "models/marts/fct_independent_expenditures.yml",
+   "config": {
+    "meta": {
+     "sensitivity": "public"
+    }
+   }
+  },
+  "metric.fec_semantic.total_independent_expenditures": {
+   "name": "total_independent_expenditures",
+   "description": "Total dollars that outside spenders (super PACs, other PACs, party committees, groups and individuals) reported spending to support or oppose federal candidates without coordinating with the campaigns. This money is spent about candidates, never given to them. Each transaction counts once: when a filing is amended, only the latest version counts. Filings set aside after review (seeds/filing_reviews.csv, decision exclude) are not counted.",
+   "original_file_path": "models/marts/fct_independent_expenditures.yml",
+   "config": {
+    "meta": {
+     "sensitivity": "public"
+    }
+   }
+  }
+ },
+ "semantic_models": {}
+}

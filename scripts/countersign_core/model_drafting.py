@@ -789,8 +789,8 @@ def draft_header(saved: dict, problems: list[str], warnings: list[str], in_model
 
 
 def save_draft(ctx: Context, target: Target, outcome: Outcome, evidence: list[dict], drafted_by: str, drafted_model: str,
-               policy_sha: str, now: dt.datetime) -> str:
-    """Write one draft. An earlier draft of the item is moved to replaced/, never overwritten."""
+               policy_sha: str, now: dt.datetime, more: dict[str, Any] | None = None) -> str:
+    """Write one draft. An earlier draft of the item is moved to replaced/, never overwritten. more: fields to add (practice_model.py)."""
     path = draft_path(ctx.project, ctx.model.key, target.key)
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
@@ -809,7 +809,7 @@ def save_draft(ctx: Context, target: Target, outcome: Outcome, evidence: list[di
         "drafted_at": now.isoformat(timespec="seconds"), "policy_sha256": policy_sha,
         "check": "pass" if not outcome.problems else "fail", "basis": outcome.basis,
         "description": outcome.description, "drafted_text_sha256": _sha(outcome.description),
-        "evidence": evidence, "conflicts": outcome.conflicts,
+        "evidence": evidence, "conflicts": outcome.conflicts, **(more or {}),
     }
     head = draft_header(body, [p.text for p in outcome.problems], [w.text for w in outcome.warnings],
                         target.item.description)
@@ -832,7 +832,7 @@ def _texts(public: bool, name: str, text: str) -> dict[str, str]:
 
 
 def log_outcome(ctx: Context, outcome: Outcome, released: set[str], drafted_by: str, drafted_model: str,
-                now: dt.datetime) -> None:
+                now: dt.datetime, more: dict[str, Any] | None = None) -> None:
     """One item's line. For a model that isn't public, or a draft that cites evidence that isn't: hashes, problem codes and
     counts, never the AI's words."""
     level = ctx.level.effective
@@ -850,7 +850,7 @@ def log_outcome(ctx: Context, outcome: Outcome, released: set[str], drafted_by: 
         fields.update(errors=[p.code for p in outcome.problems], warnings=[w.code for w in outcome.warnings],
                       conflicts=len(outcome.conflicts))
     log_line(ctx.project, "drafted", ctx.model.key, level, now, **fields, draft_file=outcome.draft_file,
-             **_texts(public, "description", outcome.description))
+             **(more or {}), **_texts(public, "description", outcome.description))
 
 
 # ---------------------------------------------------------------- a whole answer

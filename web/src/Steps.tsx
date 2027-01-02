@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import type { Confirm, Said } from './api'
 import type { Deciding, Problems } from './deciding'
 import { DECISIONS } from './go'
-import { plural, Status, upper } from './parts'
+import { local, plural, Status, upper } from './parts'
 
 // What signing and withdrawing show alike: a step's heading, what is wrong with a form, the confirm step, and how it ended when nothing was written.
 
@@ -119,7 +119,7 @@ function Check({ on, c, said }: { on: Deciding; c: Confirm; said: string }) {
     <Step on={on} title={`You are about to ${way.verb} ${what}`}>
       {said && <p role="alert" className="notice">{said}</p>}
       <ul className="signs">{c.signs.map((s) => <li key={s}>{upper(s)}</li>)}</ul>
-      {c.notes.map((n) => <p key={n} className="small">Note: {n}</p>)}
+      {c.notes.map((n) => <p key={n} className="small">Note: {local(n)}</p>)}
       {c.changes.length > 0 && (
         <table role="table" aria-label="What changes">
           <thead role="rowgroup"><tr role="row">{['What changes', 'Now', 'After'].map((h) => <th key={h} role="columnheader" scope="col">{h}</th>)}</tr></thead>

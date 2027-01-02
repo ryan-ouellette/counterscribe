@@ -205,11 +205,11 @@ def add_audit(project: Project, lines: list[tuple[str, str, str]]) -> None:
 
 
 def read_audit(project: Project, kinds: list[str], first: str, last: str, start: int, most: int) -> tuple[int, list[str]]:
-    """(how many fit, the newest of them from start on). first and last: days, or nothing."""
+    """(how many fit, the newest of them from start on). first and last: from the one until just before the other, in UTC, or nothing."""
     access = _held(project).access
     if not access.trail:
         raise LedgerStoreError("this program wasn't given the role that reads the audit trail")
-    fit = (kinds, first, f"{last}T99" if last else "9999")
+    fit = (kinds, first, last or "9999")
     with contextlib.closing(connect(replace(access, user=postgres_tables.TRAIL, password=access.trail, trail=""))) as conn:
         total = _run(conn, "SELECT count(*) FROM counterscribe.audit WHERE what = ANY(%s) AND at >= %s AND at < %s", fit)[0][0]
         return total, [x for x, in _run(conn, "SELECT line FROM counterscribe.audit WHERE what = ANY(%s) AND at >= %s AND at < %s ORDER BY id DESC LIMIT %s OFFSET %s",

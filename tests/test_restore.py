@@ -501,7 +501,8 @@ class InTheDatabase(Kept):
         shown, = audit_trail.page(self.project)["items"]
         self.assertEqual((shown["what"], shown["who"], shown["entry"]), ("Signed a decision", "contoso-owner", ledger_store.ledger_store(self.project).head()[7:19]))
         self.assertEqual(audit_trail.page(self.project, "in")["total"], 0)
-        self.assertEqual(audit_trail.page(self.project, "", shown["at"][:10], shown["at"][:10])["total"], 1)
+        self.assertEqual(audit_trail.page(self.project, "", shown["at"])["total"], 1)
+        self.assertEqual(audit_trail.page(self.project, "", "", shown["at"])["total"], 0)
 
 
 if __name__ == "__main__":

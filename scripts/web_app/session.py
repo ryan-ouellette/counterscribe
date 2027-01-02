@@ -35,11 +35,12 @@ from contextvars import ContextVar
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, fields, is_dataclass, replace
 
-from countersign_core import access, audit_trail, lineage_review, lineage_screens, lineage_seen, lineage_signing, lineage_view, web_identity
+from countersign_core import access, audit_trail, description_screens, lineage_review, lineage_screens, lineage_seen, lineage_signing, lineage_view, web_identity
 from countersign_core.lineage_decision import EXCEPTION, KINDS, LINK, LOAD, WITHDRAWN, Fact, about
 from countersign_core.model_files import staged_or_tracked_data_files
 from countersign_core.project import Project
 from countersign_core.settings import ADMIN, SettingsError, UnreadableSettings, load_setting
+from descriptions import Descriptions
 from reviews import MINUTES, NotUsable, Review, Reviews
 from sign_in import LATE, PROVED, SignIn, Waiting, cookie, cookies
 
@@ -137,6 +138,7 @@ class Session:
         self._shown_as: dict[access.Asking, tuple[str, str, str]] = {}       # what somebody who can't see everything was shown last: its hash, ID and time
         self._signing = threading.Lock()                 # one signature or withdrawal at a time, from the last check until it is written
         self._reviews = Reviews()
+        self.descriptions = Descriptions(self)
 
     def only_read(self) -> bool:
         return not self._where_it_says() or self.sign_in is not None and not self.sign_in.can_prove(_SID.get())
@@ -202,7 +204,8 @@ class Session:
         """Counted, never which. hidden: it is known already that it is there. Asked after the answer was sent, so how long that took says nothing."""
         if self.sign_in is None or web_identity.current() is None:
             return
-        if hidden or not self._everything().isdisjoint(ids):
+        ids = tuple(ids)
+        if hidden or not self._everything().isdisjoint(ids) or not description_screens.every_id(self.project).isdisjoint(ids):
             self.sign_in.trail.count(audit_trail.NOT_SEEN, web_identity.current().signer)
 
     def _everything(self) -> frozenset[str]:

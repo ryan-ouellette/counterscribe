@@ -11,11 +11,12 @@
 The permission is a set in this process's memory. No setting, environment variable, file or folder name is looked at, so none can turn it
 on: the real project refuses, and so does a copy that another process made, or one that is left behind.
 
-What goes in: the Contoso fixtures, the settings, the rubric and the AI policy as they were last committed (FILES), never the working files,
-so no local line of anyone's comes along. The settings name the AI policy, so it has to be there, but no provider is allowed and a copy
-calls no AI. The FEC parts of the settings are taken out, the ledger is empty, the signers are the made-up people of
-fixtures/lineage/contoso/decisions.json, and the copy has its own git identity and no remote. Before anyone gets to see it, every file is
-searched for the name, ID and address of the real project's signers.
+What goes in: the Contoso fixtures, the settings, the rubric, the AI policy and the reference documents as they were last committed (FILES), never the
+working files, so no local line of anyone's comes along. The settings name the AI policy, so it has to be there, but no provider is allowed and a copy
+calls no AI. Beside the Contoso models there is FEC Practice: the committed FEC model with ten descriptions and everything that names a real metric taken
+out, a name and an owner of its own, and the drafts that AI made for the real model in December (practice_model.py). The ledger is empty, the signers are
+the made-up people of fixtures/lineage/contoso/decisions.json, and the copy has its own git identity and no remote. Before anyone gets to see it, every
+file is searched for the name, ID and address of the real project's signers.
 """
 
 from __future__ import annotations
@@ -36,23 +37,26 @@ from typing import Iterator
 
 import yaml
 
-from . import scan_store, service_scan, settings_edit, web_identity
+from . import practice_model, scan_store, service_scan, settings_edit, web_identity
 from .identity import _git_env
+from .metric_ending import rule_from
 from .project import Project
 from .settings import load_setting
 
 SIGNER = "contoso-owner"
 BANNER = "Practice copy. Made-up data. Nothing here reaches your real ledger."
 PLANNED = "fixtures/lineage/contoso/decisions.json"
+RECORDS = ("data/export_record.json", "data/raw/load_log.jsonl")          # what the FEC tables were loaded from and exported to: no person, no data
 FILES = ("fixtures/lineage/contoso", "fixtures/powerbi_model/contoso", "fixtures/powerbi_service/contoso", "fixtures/warehouse/contoso",
-         "governance/organization.yml", "governance/rubric.yml", "governance/ai_policy.yml", ".gitignore")
+         "governance/organization.yml", "governance/rubric.yml", "governance/ai_policy.yml", ".gitignore", "reference", *RECORDS)
 MODELS = ("fixtures/powerbi_model/contoso/Contoso Sales.SemanticModel", "fixtures/lineage/contoso/Contoso Supply.SemanticModel",
           "fixtures/lineage/contoso/Contoso Stores.SemanticModel")
 REPORTS = ("fixtures/lineage/contoso/Supply Overview.Report",)
 BECAUSE = "Made up, for practice"
 # Who sees what once people sign in to a practice copy (access.py). cs-owners is a role in the app; the other two are groups that only open models
 ACCESS = [{"match": match, "see": who, "sign": who} for match, who in (
-    ("contoso-stores*", ["cs-owners", "cs-stores"]), ("contoso-supply*", ["cs-owners", "cs-supply"]), ("contoso-sales*", ["cs-owners"]), ("svc:*", ["cs-owners"]))]
+    ("contoso-stores*", ["cs-owners", "cs-stores"]), ("contoso-supply*", ["cs-owners", "cs-supply"]), ("contoso-sales*", ["cs-owners"]), (f"{practice_model.KEY}*", ["cs-owners"]),
+    ("svc:*", ["cs-owners"]))]
 SALES_ANSWERS = "fixtures/warehouse/contoso/sales/answers.json"
 
 _MADE: set[Path] = set()                                  # the folders this process made, and nothing else ever adds to it
@@ -127,8 +131,12 @@ def make(repo: Project, examples: bool = False, database: "Access | None" = None
         if root.is_relative_to(repo.root.resolve()):
             raise PracticeError("the temporary folder is inside the project, so no practice copy is made. Check the TEMP variable")
         copy.commit = _files(repo.root, root)
+        _fec_practice(repo.root, root, copy.commit)
         planned = json.loads((root / PLANNED).read_text(encoding="utf-8"))
         _settings(copy.project, planned)
+        if wrong := practice_model.problems(copy.project):
+            raise PracticeError(f"{practice_model.NAME} isn't as it has to be: {wrong[0]}")
+        practice_model.made_earlier(copy.project)
         _git(root, planned["signers"][SIGNER])
         _scan(copy.project)
         _nobody_real(repo, root)
@@ -165,8 +173,26 @@ def _files(repo: Path, root: Path) -> str:
     return commit
 
 
+def _fec_practice(repo: Path, root: Path, commit: str) -> None:
+    """The committed FEC model as FEC Practice, and what belongs to it. The real one never gets into the copy."""
+    with tarfile.open(fileobj=io.BytesIO(_run(repo, "archive", "--format=tar", commit, "--", practice_model.REAL))) as tar:
+        files = {m.name.removeprefix(f"{practice_model.REAL}/"): tar.extractfile(m).read() for m in tar.getmembers() if m.isfile()}
+    settings = yaml.safe_load((root / "governance" / "organization.yml").read_text(encoding="utf-8"))
+    try:
+        files = practice_model.changed(files, rule_from(settings["catalog"]))
+    except (ValueError, KeyError) as e:
+        raise PracticeError(f"{practice_model.NAME} can't be made: {e}") from None
+    own = Path(__file__).resolve().parents[2]            # the made-up parts are this program's own, as its code is
+    made = {**{f"{practice_model.FOLDER}/{rel}": data for rel, data in files.items()},
+            **{rel: (own / rel).read_bytes() for rel in (practice_model.MANIFEST, practice_model.DRAFTS)}}
+    made[Project(root).manifest.relative_to(root).as_posix()] = made[practice_model.MANIFEST]
+    for rel, data in made.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_bytes(data)
+
+
 def _settings(project: Project, planned: dict) -> None:
-    """The committed settings, with the Contoso parts only and every Contoso model public."""
+    """The committed settings, with the Contoso parts and FEC Practice only, and every model public."""
     settings = yaml.safe_load(project.settings.read_text(encoding="utf-8"))
     lineage = settings["lineage"]
     if "sign_in" not in settings:                        # the last commit is older than these settings
@@ -180,15 +206,18 @@ def _settings(project: Project, planned: dict) -> None:
         settings_edit.add_top_level(project.settings, "access", {"models": []})
     scanned = [team for e in settings["service_rules"]["owning_teams"] for team in e["groups"]]     # so a certified model there says why it is refused
 
+    fec = project.manifest.relative_to(project.root).as_posix()                    # the warehouse that FEC Practice reads, by its manifest: _fec_practice wrote it there
+
     def contoso(entries: list[dict], name: str) -> list[dict]:
         return [e for e in entries if str(e[name]).removeprefix("pbi:").startswith("contoso-")]
     for key, value in {
         "adapters.web_identity": "none", "sign_in": _sign_in_off(), "access.models": [], "signing.require_sign_in": False,
         "adapters.ai_providers": [], "adapters.governance_catalog": "none", "adapters.service_scanner": "fixture",
         "adapters.model_source": "pbip_folder",
-        "model_source.folders": [{"folder": f, "sensitivity": "public", "lowered_because": BECAUSE} for f in MODELS],
+        "model_source.folders": [*({"folder": f, "sensitivity": "public", "lowered_because": BECAUSE} for f in MODELS),
+                                 {"folder": practice_model.FOLDER, "sensitivity": "public", "owner": SIGNER}],
         "lineage.extra_folders": [], "lineage.report_folders": list(REPORTS), "lineage.same_model": [],
-        "lineage.warehouses": contoso(lineage["warehouses"], "name"),
+        "lineage.warehouses": [*contoso(lineage["warehouses"], "name"), *(w for w in lineage["warehouses"] if w["dbt_manifest"] == fec)],
         "lineage.declared_sources": contoso(lineage["declared_sources"], "id"),
         "lineage.consumers": contoso(lineage["consumers"], "id"),
         "lineage.owners": [*contoso(lineage["owners"], "match"), *planned["owners"]],

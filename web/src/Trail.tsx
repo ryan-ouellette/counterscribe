@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ask, asProblem, isStopped, useNewest, type Problem, type TrailAnswer } from './api'
-import { day, Failed, plural, Title } from './parts'
+import { begins, Failed, moment, plural, Title } from './parts'
 
 // For an Admin only. Every word about what happened comes from the service; nothing here can be changed.
 
 const NOTHING = { kind: '', first: '', last: '' }
-const HEADS = ['When (UTC)', 'What happened', 'Who', 'Entry']
+const HEADS = ['When', 'What happened', 'Who', 'Entry']
 
 export function Trail() {
   const [wanted, setWanted] = useState(NOTHING)
@@ -19,7 +19,7 @@ export function Trail() {
   const load = useCallback(() => {
     if (wrong) return
     const signal = newest()
-    ask<TrailAnswer>('/api/trail', { kind, first, last, start: String(start) }, signal).then(
+    ask<TrailAnswer>('/api/trail', { kind, first: first && begins(first), last: last && begins(last, 1), start: String(start) }, signal).then(
       (answer) => { setProblem(undefined); setFound(answer) },
       (e) => { if (!isStopped(e)) { setFound(undefined); setProblem(asProblem(e)) } })
   }, [newest, kind, first, last, start, wrong])
@@ -87,5 +87,3 @@ export function Trail() {
 function Step({ on, go, children }: { on: boolean; go: () => void; children: string }) {
   return <button type="button" aria-disabled={!on} onClick={() => { if (on) { document.querySelector('h1')?.focus(); go() } }}>{children}</button>
 }
-
-const moment = (at: string) => `${day(at.slice(0, 10))}, ${at.slice(11, 19)}`

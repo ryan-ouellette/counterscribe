@@ -69,7 +69,6 @@ KINDS = {"in": ("Signing in and out", (SIGNED_IN, NOT_IN, SIGNED_OUT)), "proofs"
 WHO = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 HASH = re.compile(r"sha256:[0-9a-f]{64}")
 AT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00")
-DAY = re.compile(r"\d{4}-\d\d-\d\d")
 FIELDS = ("at", "what", "who", "why", "entry", "settings", "count", "since")
 PAGE = 50
 TOGETHER_SECONDS = 10 * 60
@@ -212,7 +211,7 @@ def _found(project: Project, kinds: tuple[str, ...], first: str, last: str, star
     for one in reversed(_lines(project)):
         if (said := _read(one)) is None:
             bad += 1
-        elif said["what"] in kinds and (not first or said["at"][:10] >= first) and (not last or said["at"][:10] <= last):
+        elif said["what"] in kinds and first <= said["at"] < (last or "9999"):
             fit.append(one)
     return len(fit), fit[start:start + most], bad
 
@@ -223,12 +222,13 @@ def everything(project: Project) -> list[str]:
 
 
 class NotAFilter(ValueError):
-    """Not a kind, a day or a place in the list."""
+    """Not a kind, a time or a place in the list."""
 
 
 def page(project: Project, kind: str = "", first: str = "", last: str = "", start: str = "") -> dict:
-    """One page for the screen. Every word on it is from here: a line is only ever looked up in WORDS."""
-    if kind and kind not in KINDS or any(d and not _day(d) for d in (first, last)) or start and not re.fullmatch(r"\d{1,9}", start):
+    """One page for the screen. Every word on it is from here: a line is only ever looked up in WORDS. first and last: lines from the one until just before the
+    other, both in UTC. The page works them out, since a day begins at another time for each person looking."""
+    if kind and kind not in KINDS or any(t and not _time(t) for t in (first, last)) or start and not re.fullmatch(r"\d{1,9}", start):
         raise NotAFilter
     at = int(start or 0)
     total, lines, bad = _found(project, KINDS[kind][1] if kind else tuple(WORDS), first, last, at, PAGE)
@@ -238,9 +238,9 @@ def page(project: Project, kind: str = "", first: str = "", last: str = "", star
             "kinds": [{"id": k, "name": name} for k, (name, _) in KINDS.items()]}
 
 
-def _day(text: str) -> bool:
+def _time(text: str) -> bool:
     try:
-        return DAY.fullmatch(text) is not None and bool(dt.date.fromisoformat(text))
+        return AT.fullmatch(text) is not None and bool(dt.datetime.fromisoformat(text))
     except ValueError:
         return False
 

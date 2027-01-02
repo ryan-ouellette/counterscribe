@@ -29,7 +29,7 @@ import sign_in  # noqa: E402
 from oidc_client import Client, NotReachable, Refused  # noqa: E402
 from session import CANT_SIGN, NO_ACCESS, NO_TIME  # noqa: E402
 
-from countersign_core import identity, lineage_screens, practice, proofs, runtime, web_identity
+from countersign_core import description_screens, identity, lineage_screens, practice, practice_model, proofs, runtime, web_identity
 from countersign_core.project import Project
 
 BACK_TO = "http://127.0.0.1:1/auth/callback"
@@ -679,7 +679,8 @@ class Requests(Asks):
                  ("GET", "/api/lineage/decisions"): "/api/lineage/decisions", ("GET", "/api/trail"): "/api/trail", ("POST", "/api/lineage/reviews"): "/api/lineage/reviews",
                  ("POST", "/api/lineage/prove"): "/api/lineage/prove", ("GET", "/api/lineage/waiting"): "/api/lineage/waiting?which=x",
                  ("POST", "/api/lineage/reviews/look"): "/api/lineage/reviews/look", ("POST", "/api/lineage/sign"): "/api/lineage/sign",
-                 ("POST", "/api/lineage/withdraw"): "/api/lineage/withdraw", ("GET", "/{path:path}"): "/"}
+                 ("POST", "/api/lineage/withdraw"): "/api/lineage/withdraw", ("GET", "/{path:path}"): "/",
+                 ("GET", "/api/descriptions"): "/api/descriptions?model=TEXTS", ("GET", "/api/descriptions/items/{which}"): "/api/descriptions/items/ITEM"}
     OPEN = {"/auth/callback", "/auth/back.js", "/auth/out", "/"}         # the page itself, the way back to it, and signing out
 
     def everywhere(self, cookie: str) -> dict[str, tuple[int, str]]:
@@ -688,7 +689,8 @@ class Requests(Asks):
         self.assertEqual(routes, set(self.ADDRESSES), "an address that this test doesn't ask for")
         view = self.app.session.reading().view
         model, found = view.models[0], {}
-        ids = {"MODEL": lineage_screens.models(view)["items"][0]["id"], "TABLE": lineage_screens.table_id(model.scanned, model.tables[0].row)}
+        ids = {"MODEL": lineage_screens.models(view)["items"][0]["id"], "TABLE": lineage_screens.table_id(model.scanned, model.tables[0].row),
+               "TEXTS": description_screens.model_id(practice_model.KEY), "ITEM": description_screens.item_id(practice_model.key_of(practice_model.GAPS[0]))}
         for (method, _), path in sorted(self.ADDRESSES.items(), key=lambda a: a[1] == "/auth/out"):
             for word, value in ids.items():
                 path = path.replace(word, value)
@@ -702,7 +704,7 @@ class Requests(Asks):
     def names(self) -> set[str]:
         """Every model and table there is."""
         view = self.app.session.reading().view
-        return {m.name for m in view.models} | {t.row.table for m in view.models for t in m.tables}
+        return {m.name for m in view.models} | {t.row.table for m in view.models for t in m.tables} | {practice_model.NAME} | {g[2] for g in practice_model.GAPS if " " in g[2]}
 
     def test_without_a_known_role_every_address_is_refused(self):
         names = self.names()

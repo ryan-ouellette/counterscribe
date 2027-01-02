@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 import time
 import unittest
+from pathlib import Path
 
 from playwright.sync_api import Error, expect, sync_playwright
 
@@ -22,6 +23,7 @@ from countersign_core.project import Project
 expect.set_options(timeout=20_000)                       # how long to wait for what a click brings up: a busy computer takes longer than the usual 5 seconds
 BROWSERS = ("msedge", "chrome")
 AXE = ROOT / "web" / "node_modules" / "axe-core" / "axe.min.js"
+SHOTS: Path | None = None                             # a folder for pictures, set by whoever wants them
 LAPTOP, NARROW, ZOOMED = {"width": 1366, "height": 768}, {"width": 390, "height": 844}, {"width": 320, "height": 640}    # 1280 at 400% is 320
 
 
@@ -72,8 +74,10 @@ class Browser(unittest.TestCase):
     def setUp(self):
         self.asked, self.trouble = [], []
 
+    zone: str | None = None                             # where the person looking is. None: as this computer
+
     def page(self, size=LAPTOP, url: str = "", ready: bool = True, script: str = ""):
-        page = self.browser.new_page(viewport=size, service_workers="block", locale="en-US")
+        page = self.browser.new_page(viewport=size, service_workers="block", locale="en-US", timezone_id=self.zone)
         self.addCleanup(page.close)
         page.set_default_timeout(20_000)
         page.add_init_script(path=AXE)
@@ -229,7 +233,7 @@ class Screens(Browser):
             page.keyboard.press("Tab")
             order.append(page.evaluate("() => { const e = document.activeElement; return e.labels?.[0]?.firstChild.textContent.trim() || e.textContent }"))
             self.assertNotEqual(page.evaluate("() => getComputedStyle(document.activeElement).outlineStyle"), "none")
-        self.assertEqual(order, ["Skip to content", "Coverage", "Map", "Decisions (4)", "Read again", "Model", "Status", "Find"])
+        self.assertEqual(order, ["Skip to content", "Coverage", "Map", "Decisions (4)", "Models", "Read again", "Model", "Status"])
         page.reload()
         page.get_by_role("table").wait_for()
         page.keyboard.press("Tab")
@@ -477,6 +481,21 @@ class Screens(Browser):
                 expect(page.locator("button:not([aria-disabled])").filter(has_text=re.compile("Withdraw|Sign"))).to_have_count(1 if name == "Supplier Scorecard" else 0)
                 self.go(page, "Coverage")
                 page.get_by_role("table").wait_for()
+
+    def test_times_in_a_sentence_are_where_the_person_looking_is(self):
+        """History until 06:00 in UTC is until 1 in the morning in New York. Nothing on the page, in the picture or in what is read aloud stays in UTC."""
+        self.zone = "America/New_York"
+        page = self.page()
+        self.open_table(page, "Contoso Stores", "Old Promotions")
+        expect(page.locator("main")).to_contain_text("to 20 Dec 2026 at 1:00 AM")
+        self.assertNotIn("UTC", page.locator("main").inner_html())
+        if SHOTS:
+            page.screenshot(path=SHOTS / "times-in-new-york.png", full_page=True)
+        self.go(page, "Coverage")
+        page.get_by_role("table").wait_for()
+        self.pick(page, "Marketing Sandbox / Marketing Model")
+        expect(page.get_by_text(re.compile(r"From the Service scan of \d+ \w{3} \d{4} at \d+:\d\d [AP]M"))).to_be_visible()
+        self.assertNotIn("UTC", page.locator("main").inner_html())
 
     def test_a_table_that_is_gone(self):
         page = self.page(url=f"{self.app.url}/#/table/0123456789ab", ready=False)

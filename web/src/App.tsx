@@ -3,8 +3,10 @@ import mark from '../counterscribe-mark.svg'
 import { ask, asProblem, isStopped, useNewest, whenRead, whenSignedOut, type Problem, type Session } from './api'
 import { Coverage, EVERYTHING } from './Coverage'
 import { Decisions } from './Decisions'
+import { Description } from './Description'
+import { Descriptions, NEEDS } from './Descriptions'
 import { MOTTO, NAME, RISK_ICON } from './generated/core'
-import { arrived, COVERAGE, DECISIONS, toMap, TRAIL, usePlace, type Place } from './go'
+import { arrived, COVERAGE, DECISIONS, DESCRIPTIONS, toMap, TRAIL, usePlace, type Place } from './go'
 import { Map } from './Map'
 import { Failed, Icon, People } from './parts'
 import { NoAccess, NotSetUp, SignIn, Who } from './SignIn'
@@ -17,6 +19,7 @@ export function App() {
   const [problem, setProblem] = useState<Problem>()
   const [decisions, setDecisions] = useState<number | null>(null)
   const [wanted, setWanted] = useState(EVERYTHING) // what Coverage shows, so going back to it finds it as it was
+  const [listed, setListed] = useState(NEEDS)
   const asked = usePlace()
 
   const newest = useNewest()
@@ -81,6 +84,9 @@ export function App() {
             <Tab to={COVERAGE} on={place.screen === 'coverage'}>Coverage</Tab>
             <Tab to={toMap()} on={place.screen === 'map'}>Map</Tab>
             <Tab to={DECISIONS} on={place.screen === 'decisions'}>{decisions === null ? 'Decisions' : `Decisions (${decisions})`}</Tab>
+            <span className="group" aria-hidden="true">Descriptions</span>
+            <Tab to={DESCRIPTIONS} on={place.screen === 'descriptions'}>Models</Tab>
+            {sign_in?.trail && <span className="group" aria-hidden="true">Admin</span>}
             {sign_in?.trail && <Tab to={TRAIL} on={place.screen === 'trail'}>Audit trail</Tab>}
           </nav>
           {sign_in ? <Who session={session} left={start} /> : (
@@ -93,7 +99,7 @@ export function App() {
         {sign_in && (signer.problem || sign_in.off) && <p className="reads-only">{signer.problem ? <>You can look, but you can't sign: {signer.problem}.</> : sign_in.off}</p>}
       </header>
       <main id="content" tabIndex={-1}>
-        <Screen place={place} coverage={<Coverage wanted={wanted} setWanted={setWanted} />} />
+        <Screen place={place} coverage={<Coverage wanted={wanted} setWanted={setWanted} />} descriptions={<Descriptions wanted={listed} setWanted={setListed} />} />
       </main>
     </People>
   )
@@ -113,11 +119,12 @@ function Brand() {
   )
 }
 
-function Screen({ place, coverage }: { place: Place; coverage: ReactNode }) {
+function Screen({ place, coverage, descriptions }: { place: Place; coverage: ReactNode; descriptions: ReactNode }) {
   switch (place.screen) {
     case 'map': return <Map id={place.id} />
     case 'table': return <TablePage key={place.id} id={place.id} />
     case 'decisions': return <Decisions />
+    case 'descriptions': return place.id ? <Description key={place.id} id={place.id} /> : descriptions
     case 'trail': return <Trail />
     default: return coverage
   }

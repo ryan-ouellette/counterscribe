@@ -166,6 +166,69 @@ export interface List<Item> extends Read {
   next: number | null
 }
 
+/** How an item's description stands, and its draft. group and draft are words the service chose from a closed list (description_screens.py). */
+export interface Described {
+  id: string                   // empty when it can't be opened
+  name: string
+  table: string
+  kind: string
+  group: 'needs' | 'unsigned' | 'waiting' | 'signed' | 'look'
+  said: string
+  why: string
+  draft: 'none' | 'ready' | 'guess' | 'work' | 'rejected'
+  draft_said: string
+}
+
+export interface DescriptionsAnswer {
+  models: { id: string; name: string; total: number; unread: string; counts: { group: string; said: string; items: number }[] }[]
+  model: string
+  items: Described[]
+  total: number
+  next: number | null
+  problem: string
+  gone: number
+  read_at: string
+  only_yours: string
+  no_models: string
+}
+
+export interface DescriptionDraft {
+  how: Described['draft']
+  unread: string
+  text: string
+  guess: boolean
+  edited: boolean
+  first: string
+  by: string
+  ai: string
+  when: string
+  earlier: string
+  sources: { kind: string; name: string; where: string; text: string; used_for: string }[]
+  nothing_cited: string
+  sent: string[]
+  never_sent: string
+  not_known: string
+  conflicts: string[]
+  checks: { ok: boolean; words: string }[]
+  warnings: string[]
+}
+
+export interface DescriptionItem extends Described {
+  model: string
+  model_id: string
+  facts: string[]
+  now: string
+  signed: { text: string; role: string; on: string; guess: boolean; why: string } | null
+  drafted: DescriptionDraft | null
+  rejected: { when: string; reason: string } | null
+  place: string
+  next: string
+  off: string                  // why nothing can be done with it here
+  cant: string[]
+  only_yours: string
+  no_models: string
+}
+
 /** A page of the audit trail. count and since: how many of the same were counted together, and since when. waiting: how many are still being counted. */
 export interface TrailAnswer {
   items: { at: string; what: string; why: string; who: string; entry: string; count: number; since: string }[]

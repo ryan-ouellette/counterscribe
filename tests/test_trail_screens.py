@@ -90,6 +90,20 @@ class TrailScreens(proving.SignInBrowser):
         newer.click()
         expect(page.get_by_text(re.compile("^1 to 50 of "))).to_be_visible()
 
+    def test_times_and_days_are_where_the_person_looking_is(self):
+        """Eight in the evening in UTC is the next morning in Tokyo, and the days somebody picks are theirs as well."""
+        at.add(self.copy.project, [at.line(at.PROVED, "contoso-owner", at="2026-11-28T20:00:00+00:00")])
+        self.zone = "Asia/Tokyo"
+        page = self.signed_in("Contoso Admin", LAPTOP, "/#/trail")
+        for day, many in (("2026-11-29", 1), ("2026-11-28", 0)):
+            page.get_by_label("To").fill(day)
+            page.get_by_label("From").fill(day)
+            expect(page.get_by_role("status").filter(has_text="1 line" if many else "No line matches.")).to_be_visible()
+            expect(self.rows(page)).to_have_count(many)
+            if many:
+                expect(self.rows(page)).to_contain_text("29 Nov 2026 at 5:00 AM")
+        expect(page.locator("main")).not_to_contain_text("UTC")
+
     def what_is_there(self, page) -> dict:
         """Everything a person or a program could tell two addresses apart by, once the page has loaded."""
         page.get_by_role("table").first.wait_for()

@@ -548,7 +548,7 @@ class Rules(unittest.TestCase):
         shutil.copytree(ROOT / "scripts" / "web_app", self.root / "scripts" / "web_app", ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copy2(ROOT / "scripts" / "build_web.py", self.root / "scripts")
         (self.root / "scripts" / "countersign_core").mkdir()
-        for name in ("lineage_review.py", "lineage_signing.py"):
+        for name in ("lineage_review.py", "lineage_signing.py", "description_screens.py"):
             shutil.copy2(ROOT / "scripts" / "countersign_core" / name, self.root / "scripts" / "countersign_core")
         (self.root / ".github" / "workflows").mkdir(parents=True)
         shutil.copy2(ROOT / ".github" / "workflows" / "checks.yml", self.root / ".github" / "workflows")

@@ -140,6 +140,15 @@ section.card ul.choices, section.card ul.picked { list-style: none; padding: 0; 
 .picked li { padding: 0.15rem 0; }
 .tick { display: flex; gap: 0.6rem; align-items: baseline; }
 
+.way { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 1rem; }
+.texts { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); }
+.text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.guess { display: flex; gap: 0.5rem; align-items: baseline; border-left: 5px solid var(--partly); background: var(--on-partly); padding: 0.5rem 0.9rem; }
+section.card ul.checks { list-style: none; padding: 0; display: grid; gap: 0.25rem; }
+.checks li { display: flex; gap: 0.5rem; align-items: baseline; }
+.checks li.ok .icon { color: var(--traced); }
+.checks li.not .icon { color: var(--broken); }
+
 /* A narrow window, or 400% zoom: no motto, and each row is a card with its headings beside the values */
 @media (max-width: 48rem) {
   .motto { display: none; }

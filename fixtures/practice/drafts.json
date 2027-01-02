@@ -1,0 +1,270 @@
+{
+ "_note": "Real drafts of Power BI descriptions, made by AI for the real FEC model in December 2026 (governance/draft_log.jsonl). Nobody asked AI for FEC Practice.",
+ "drafts": [
+  {
+   "item": "pbi:fec:column:Committees:party_code",
+   "at": "2026-12-15T22:49:27",
+   "drafted_by": "gemini",
+   "model": "gemini-flash-latest",
+   "basis": "best_guess",
+   "description": "Code representing the political party affiliation of the committee.",
+   "evidence": [],
+   "offered": [
+    "dbt:dim_committees",
+    "dbt:dim_committees.committee_category",
+    "dbt:dim_committees.designation",
+    "dbt:dim_committees.organization_type",
+    "dbt:dim_committees.party",
+    "ref:fec_committee_types.md#10",
+    "ref:fec_committee_types.md#12",
+    "ref:fec_committee_types.md#16",
+    "ref:fec_committee_types.md#17",
+    "ref:fec_committee_types.md#4",
+    "ref:fec_committee_types.md#6",
+    "ref:fec_committee_types.md#7",
+    "ref:fec_committee_types.md#9"
+   ]
+  },
+  {
+   "item": "pbi:fec:column:Committees:interest_group",
+   "at": "2026-12-15T22:51:28",
+   "drafted_by": "gemini",
+   "model": "gemini-flash-latest",
+   "basis": "cited",
+   "description": "Interest group category associated with the committee, recorded as text. Blank when the committee is not on the interest group list, which ships empty.",
+   "evidence": [
+    {
+     "id": "dbt:dim_committees.interest_group",
+     "used_for": "Interest group from the seed list and blank when not on the list",
+     "kind": "dbt description",
+     "location": "models/marts/dim_committees.sql",
+     "excerpt": "Interest group from seeds/committee_interest_groups.csv. Blank when the committee is not on that list, which ships empty."
+    }
+   ],
+   "offered": [
+    "dbt:dim_committees",
+    "dbt:dim_committees.connected_organization",
+    "dbt:dim_committees.interest_group",
+    "pbi:fec:measure:Independent Expenditures:Candidates Targeted",
+    "ref:fec_committee_types.md#10",
+    "ref:fec_committee_types.md#12",
+    "ref:fec_committee_types.md#13",
+    "ref:fec_committee_types.md#4",
+    "ref:fec_committee_types.md#6",
+    "ref:fec_committee_types.md#7",
+    "ref:fec_committee_types.md#9",
+    "ref:fec_independent_expenditures.md#6"
+   ]
+  },
+  {
+   "item": "pbi:fec:column:Independent Expenditures:support_oppose",
+   "at": "2026-12-15T22:52:16",
+   "drafted_by": "gemini",
+   "model": "gemini-flash-latest",
+   "basis": "cited",
+   "description": "Indicator of whether the expenditure supports or opposes the candidate, as reported by the spender.",
+   "evidence": [
+    {
+     "id": "dbt:fct_independent_expenditures.support_oppose",
+     "used_for": "defines column as whether the expenditure supports or opposes the candidate as reported by the spender",
+     "kind": "dbt description",
+     "location": "models/marts/fct_independent_expenditures.sql",
+     "excerpt": "Whether the expenditure supports or opposes the candidate, as reported by the spender."
+    },
+    {
+     "id": "ref:fec_independent_expenditures.md#6",
+     "used_for": "confirms values record whether expenditure supports (S) or opposes (O) candidate",
+     "kind": "reference document",
+     "location": "reference/fec_independent_expenditures.md, passage 6",
+     "excerpt": "SUP_OPP records whether the expenditure supports (S) or opposes (O) the candidate, as reported by the spender."
+    }
+   ],
+   "offered": [
+    "dbt:fct_independent_expenditures",
+    "dbt:fct_independent_expenditures.amount",
+    "dbt:fct_independent_expenditures.candidate_name_reported",
+    "dbt:fct_independent_expenditures.election_cycle",
+    "dbt:fct_independent_expenditures.election_type",
+    "dbt:fct_independent_expenditures.support_oppose",
+    "pbi:fec:measure:Independent Expenditures:Candidates Targeted",
+    "pbi:fec:measure:Independent Expenditures:Total Independent Expenditures",
+    "ref:fec_committee_types.md#13",
+    "ref:fec_committee_types.md#14",
+    "ref:fec_committee_types.md#5",
+    "ref:fec_committee_types.md#7",
+    "ref:fec_committee_types.md#9",
+    "ref:fec_independent_expenditures.md#3",
+    "ref:fec_independent_expenditures.md#6",
+    "ref:fec_independent_expenditures.md#7"
+   ]
+  },
+  {
+   "item": "pbi:fec:column:Independent Expenditures:amount",
+   "at": "2026-12-15T22:52:16",
+   "drafted_by": "gemini",
+   "model": "gemini-flash-latest",
+   "basis": "cited",
+   "description": "Dollar amount of the independent expenditure, in US dollars.",
+   "evidence": [
+    {
+     "id": "dbt:fct_independent_expenditures.amount",
+     "used_for": "defines column as dollar amount of the expenditure",
+     "kind": "dbt description",
+     "location": "models/marts/fct_independent_expenditures.sql",
+     "excerpt": "Dollar amount of this expenditure."
+    },
+    {
+     "id": "ref:fec_independent_expenditures.md#7",
+     "used_for": "confirms field represents the amount of the expenditure",
+     "kind": "reference document",
+     "location": "reference/fec_independent_expenditures.md, passage 7",
+     "excerpt": "EXP_AMO is the amount of the expenditure. EXP_DATE is the date of the expenditure. DISSEM_DT is the date the communication was first publicly distributed. RECEIPT_DAT is the date the FEC received the report."
+    }
+   ],
+   "offered": [
+    "dbt:fct_independent_expenditures",
+    "dbt:fct_independent_expenditures.amount",
+    "dbt:fct_independent_expenditures.candidate_name_reported",
+    "dbt:fct_independent_expenditures.election_cycle",
+    "dbt:fct_independent_expenditures.election_type",
+    "dbt:fct_independent_expenditures.support_oppose",
+    "pbi:fec:measure:Independent Expenditures:Candidates Targeted",
+    "pbi:fec:measure:Independent Expenditures:Total Independent Expenditures",
+    "ref:fec_committee_types.md#13",
+    "ref:fec_committee_types.md#14",
+    "ref:fec_committee_types.md#5",
+    "ref:fec_committee_types.md#7",
+    "ref:fec_committee_types.md#9",
+    "ref:fec_independent_expenditures.md#3",
+    "ref:fec_independent_expenditures.md#6",
+    "ref:fec_independent_expenditures.md#7"
+   ]
+  },
+  {
+   "item": "pbi:fec:column:Independent Expenditures:purpose",
+   "at": "2026-12-15T22:53:04",
+   "drafted_by": "gemini",
+   "model": "gemini-flash-latest",
+   "basis": "best_guess",
+   "description": "Description of the purpose or reason for the independent expenditure, such as media production or advertising.",
+   "evidence": [],
+   "offered": [
+    "dbt:fct_independent_expenditures",
+    "dbt:fct_independent_expenditures.dissemination_date",
+    "dbt:fct_independent_expenditures.expenditure_date",
+    "dbt:fct_independent_expenditures.filing_received_date",
+    "pbi:fec:measure:Independent Expenditures:Candidates Targeted",
+    "pbi:fec:measure:Independent Expenditures:Total Independent Expenditures",
+    "ref:fec_committee_types.md#13",
+    "ref:fec_committee_types.md#14",
+    "ref:fec_committee_types.md#7",
+    "ref:fec_committee_types.md#9",
+    "ref:fec_independent_expenditures.md#3",
+    "ref:fec_independent_expenditures.md#5",
+    "ref:fec_independent_expenditures.md#6",
+    "ref:fec_independent_expenditures.md#7"
+   ]
+  },
+  {
+   "item": "pbi:fec:column:Independent Expenditures:payee_name",
+   "at": "2026-12-15T22:53:04",
+   "drafted_by": "gemini",
+   "model": "gemini-flash-latest",
+   "basis": "best_guess",
+   "description": "Name of the person, vendor, or entity paid to provide goods or services for the independent expenditure.",
+   "evidence": [],
+   "offered": [
+    "dbt:fct_independent_expenditures",
+    "dbt:fct_independent_expenditures.dissemination_date",
+    "dbt:fct_independent_expenditures.expenditure_date",
+    "dbt:fct_independent_expenditures.filing_received_date",
+    "pbi:fec:measure:Independent Expenditures:Candidates Targeted",
+    "pbi:fec:measure:Independent Expenditures:Total Independent Expenditures",
+    "ref:fec_committee_types.md#13",
+    "ref:fec_committee_types.md#14",
+    "ref:fec_committee_types.md#7",
+    "ref:fec_committee_types.md#9",
+    "ref:fec_independent_expenditures.md#3",
+    "ref:fec_independent_expenditures.md#5",
+    "ref:fec_independent_expenditures.md#6",
+    "ref:fec_independent_expenditures.md#7"
+   ]
+  },
+  {
+   "item": "pbi:fec:column:Independent Expenditures:transaction_id",
+   "at": "2026-12-15T22:55:44",
+   "drafted_by": "gemini",
+   "model": "gemini-flash-latest",
+   "basis": "best_guess",
+   "description": "Unique identifier for the independent expenditure transaction as reported by the spender, stored as a text code with no unit. Excludes filing-level identifiers.",
+   "evidence": [],
+   "offered": [
+    "dbt:fct_independent_expenditures",
+    "dbt:metric.independent_expenditures_opposing",
+    "pbi:fec:measure:Independent Expenditures:Candidates Targeted",
+    "pbi:fec:measure:Independent Expenditures:Total Independent Expenditures",
+    "ref:fec_committee_types.md#13",
+    "ref:fec_committee_types.md#14",
+    "ref:fec_committee_types.md#7",
+    "ref:fec_committee_types.md#9",
+    "ref:fec_independent_expenditures.md#3",
+    "ref:fec_independent_expenditures.md#4",
+    "ref:fec_independent_expenditures.md#5",
+    "ref:fec_independent_expenditures.md#6"
+   ]
+  },
+  {
+   "item": "pbi:fec:measure:Independent Expenditures:Share of Spending Opposing",
+   "at": "2026-12-22T19:56:39",
+   "drafted_by": "gemini",
+   "model": "gemini-flash-latest",
+   "basis": "cited",
+   "description": "Share of independent expenditure spending reported to defeat federal candidates out of total independent spending, as a fraction from 0 to 1, excluding spending supporting candidates. Shows 0 when a slice has spending but none of it opposes, and shows no value when there is no spending at all.",
+   "evidence": [
+    {
+     "id": "dbt:metric.share_of_spending_opposing",
+     "used_for": "business meaning, unit as a fraction from 0 to 1, and zero versus blank behavior",
+     "kind": "dbt description",
+     "location": "models/marts/fct_independent_expenditures.yml",
+     "excerpt": "Opposing spending divided by total spending, under the same rules as total_independent_expenditures, as a fraction from 0 to 1. Shows 0 when a slice has spending but none of it opposes; shows no value when there is no spending at all."
+    },
+    {
+     "id": "pbi:fec:measure:Independent Expenditures:Independent Expenditures Opposing",
+     "used_for": "opposing spending context and exclusion of supporting spending",
+     "kind": "description in the same model",
+     "location": "the FEC model",
+     "excerpt": "Total dollars of independent expenditures reported to defeat a candidate for the 2024 cycle, in US dollars. Excludes spending supporting candidates and rows lacking a support or oppose code. Counts money spent to defeat a candidate once after amendments, showing $0 rather than blank when there is no opposing spending."
+    }
+   ],
+   "offered": [
+    "dbt:fct_independent_expenditures",
+    "dbt:metric.share_of_spending_opposing",
+    "pbi:fec:column:Committees:committee_category",
+    "pbi:fec:column:Committees:committee_type",
+    "pbi:fec:column:Independent Expenditures:amount",
+    "pbi:fec:column:Independent Expenditures:election_cycle",
+    "pbi:fec:column:Independent Expenditures:election_type",
+    "pbi:fec:column:Independent Expenditures:expenditure_date",
+    "pbi:fec:column:Independent Expenditures:file_num",
+    "pbi:fec:column:Independent Expenditures:filing_received_date",
+    "pbi:fec:column:Independent Expenditures:image_number",
+    "pbi:fec:column:Independent Expenditures:payee_name",
+    "pbi:fec:column:Independent Expenditures:purpose",
+    "pbi:fec:column:Independent Expenditures:support_oppose",
+    "pbi:fec:column:Independent Expenditures:transaction_id",
+    "pbi:fec:measure:Independent Expenditures:Candidates Targeted",
+    "pbi:fec:measure:Independent Expenditures:Independent Expenditures Opposing",
+    "pbi:fec:measure:Independent Expenditures:Total Independent Expenditures",
+    "pbi:fec:table:Committees",
+    "pbi:fec:table:Independent Expenditures",
+    "ref:fec_committee_types.md#13",
+    "ref:fec_committee_types.md#14",
+    "ref:fec_committee_types.md#7",
+    "ref:fec_committee_types.md#9",
+    "ref:fec_independent_expenditures.md#3",
+    "ref:fec_independent_expenditures.md#6",
+    "ref:fec_independent_expenditures.md#7"
+   ]
+  }
+ ]
+}

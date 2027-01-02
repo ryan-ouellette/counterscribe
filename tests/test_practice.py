@@ -50,16 +50,21 @@ class OneCopy(unittest.TestCase):
 
     def test_only_what_is_on_the_list_is_in_it(self):
         found = {p.relative_to(self.root).parts[0] for p in self.root.rglob("*") if p.is_file()}
-        self.assertEqual(found, {".git", ".gitignore", "fixtures", "governance", "scans"})
+        self.assertEqual(found, {".git", ".gitignore", "data", "drafts", "fec_semantic", "fixtures", "governance", "powerbi", "reference", "scans"})
         self.assertEqual({p.name for p in (self.root / "governance").iterdir()},
-                         {"organization.yml", "rubric.yml", "ai_policy.yml", "signers.yml", "signoffs.jsonl", "signed", "private"})
+                         {"organization.yml", "rubric.yml", "ai_policy.yml", "signers.yml", "signoffs.jsonl", "draft_log.jsonl", "signed", "private"})
         self.assertEqual({p.name for p in (self.root / "governance/private").iterdir()}, {"trail.jsonl", "trail.lock"})
         self.assertEqual({p.name for p in (self.root / "scans").iterdir()}, {"service"})
+        self.assertEqual([p.name for p in (self.root / "powerbi").iterdir()], ["FEC Practice.SemanticModel"])
+        self.assertEqual({p.relative_to(self.root / "data").as_posix() for p in (self.root / "data").rglob("*") if p.is_file()}, {"export_record.json", "raw/load_log.jsonl"})
+        self.assertEqual([p.name for p in (self.root / "fec_semantic").rglob("*") if p.is_file()], ["manifest.json"])
 
-    def test_its_settings_are_valid_and_about_contoso_only(self):
+    def test_its_settings_are_valid_and_about_contoso_and_fec_practice_only(self):
         settings = load_settings(self.project)
         self.assertEqual(settings.get("adapters.ai_providers"), [])
-        for key in ("model_source.folders", "lineage.warehouses", "lineage.owners", "lineage.declared_sources", "lineage.consumers", "lineage.report_folders"):
+        self.assertEqual([(f["owner"], f["sensitivity"]) for f in settings.get("model_source.folders") if "FEC" in f["folder"]], [(OWNER, "public")])
+        self.assertEqual([w["name"] for w in settings.get("lineage.warehouses") if not w["name"].startswith("contoso-")], ["fec-duckdb"])
+        for key in ("lineage.owners", "lineage.declared_sources", "lineage.consumers", "lineage.report_folders"):
             with self.subTest(key):
                 self.assertNotRegex(str(settings.get(key)).lower(), r"\bfec\b|fec[-_./]")
 

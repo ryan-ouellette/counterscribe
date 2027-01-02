@@ -54,7 +54,7 @@ TRIP_MINUTES = 10
 PROOF_SECONDS = 60
 MOST = 200                                               # sessions, and trips: the oldest go first, so memory never fills up
 TRAIL = "#/trail"
-PLACE = re.compile(r"#/(?:(?:map|table)/[0-9a-f]{1,40}|map|decisions|trail)?")                           # the app's own screens, and nothing else
+PLACE = re.compile(r"#/(?:(?:map|table|descriptions)/[0-9a-f]{1,40}|map|decisions|descriptions|trail)?")                           # the app's own screens, and nothing else
 
 
 class Cookies(NamedTuple):

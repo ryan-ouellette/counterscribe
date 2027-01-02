@@ -43,14 +43,14 @@ export function Title({ page, readAt, readAgain, children }: { page: string; rea
 }
 
 /** What a screen says to somebody who can't see everything. */
-export function Yours({ of }: { of?: Read }) {
+export function Yours({ of }: { of?: Pick<Read, 'only_yours' | 'no_models'> }) {
   if (of?.no_models) return <p className="card">{of.no_models}</p>
   return of?.only_yours ? <p className="muted small">{of.only_yours}</p> : null
 }
 
-/** Said once, while lineage is worked out. */
-export function Working({ on }: { on: boolean }) {
-  return <p role="status" className={on ? 'card' : 'unseen'}>{on ? 'Working out lineage…' : ''}</p>
+/** Said once, while the screen is worked out. */
+export function Working({ on, what = 'Working out lineage…' }: { on: boolean; what?: string }) {
+  return <p role="status" className={on ? 'card' : 'unseen'}>{on ? what : ''}</p>
 }
 
 /** What is shown in place of results that couldn't be worked out. Try again takes its own button away, so the keyboard's place moves to the screen's heading. */
@@ -96,7 +96,7 @@ export function Blocked({ actions, nobody }: { actions: Action[]; nobody?: strin
             </button>
           ))}
         </p>
-        <div id={`${id}${i}`} className="small">{why.map((w) => <p key={w}>{w}</p>)}</div>
+        <div id={`${id}${i}`} className="small">{why.map((w) => <p key={w}>{local(w)}</p>)}</div>
       </div>
     )
   })
@@ -113,9 +113,24 @@ export function day(iso: string): string {
   return `${date} ${MONTHS[month! - 1]} ${year}`
 }
 
+// Times are kept and sent in UTC. Every one is shown in the time zone of the person looking, and only here
+const clock = (then: Date) => then.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+const dayOf = (then: Date) => `${then.getDate()} ${MONTHS[then.getMonth()]} ${then.getFullYear()}`
+const known = (at: string) => !Number.isNaN(new Date(at).getTime())
+/** 26 Mar 2027 at 5:48 PM, and the day alone. Nearly midnight, the day can be another one than in UTC. */
+export const moment = (at: string) => (known(at) ? `${dayOf(new Date(at))} at ${clock(new Date(at))}` : "a day that isn't known")
+export const momentDay = (at: string) => (known(at) ? dayOf(new Date(at)) : "a day that isn't known")
 export function when(at: string): string {
   const then = new Date(at)
-  const time = then.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-  const today = then.toDateString() === new Date().toDateString()
-  return `Read ${today ? 'today' : `on ${then.getDate()} ${MONTHS[then.getMonth()]} ${then.getFullYear()}`} at ${time}`
+  return then.toDateString() === new Date().toDateString() ? `Read today at ${clock(then)}` : `Read on ${moment(at)}`
 }
+/** When a day begins for the person looking, or the day so many after it, in UTC as the service keeps its times. A day that isn't one goes as it is, and is refused. */
+export function begins(date: string, after = 0): string {
+  const then = new Date(`${date}T00:00:00`)
+  if (Number.isNaN(then.getTime())) return date
+  then.setDate(then.getDate() + after)
+  return `${then.toISOString().slice(0, -5)}+00:00`
+}
+const IN_WORDS = new RegExp(`\\b(\\d{1,2}) (${MONTHS.join('|')}) (\\d{4}) (\\d\\d):(\\d\\d) UTC\\b`, 'g')
+/** The times inside a sentence of the app's own. Never for a text that somebody wrote: that is shown as it is. */
+export const local = (words: string) => words.replace(IN_WORDS, (_, date, month, year, hour, minute) => moment(new Date(Date.UTC(+year, MONTHS.indexOf(month), +date, +hour, +minute)).toISOString()))

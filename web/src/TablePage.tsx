@@ -6,7 +6,7 @@ import { DecisionCard } from './DecisionCard'
 import { COVERAGE, takeProving, takeWanted, toMap } from './go'
 import { ACCEPTED_ICON } from './generated/core'
 import { Unread } from './Map'
-import { Failed, Icon, Nobody, Status, Title, upper, Working, Yours } from './parts'
+import { Failed, Icon, local, Nobody, Status, Title, upper, Working, Yours } from './parts'
 import { Picture } from './Picture'
 import { Result } from './Steps'
 
@@ -61,9 +61,9 @@ function Shown(showing: Showing) {
       <div className="pair">
         <section className="card">
           <h2>Why</h2>
-          {t.why.map((w) => <p key={w}>{upper(w)}</p>)}
+          {t.why.map((w) => <p key={w}>{upper(local(w))}</p>)}
           {t.sources.length > 0 && <p className="muted small">Comes from: {t.sources.join(', ')}</p>}
-          {t.remarks.map((r) => <p key={r} className="muted small">{upper(r)}</p>)}
+          {t.remarks.map((r) => <p key={r} className="muted small">{upper(local(r))}</p>)}
         </section>
         <section className="card">
           <h2>Used by</h2>
@@ -91,8 +91,8 @@ function Shown(showing: Showing) {
       <div className="pair">
         <section className="card">
           <h2>To do</h2>
-          {t.todo.length ? t.todo.map((x) => <p key={x} className="problem">{x}</p>) : <p>Nothing to do.</p>}
-          {t.in_settings.length > 0 && <details><summary>Settings that would also do it</summary>{t.in_settings.map((x) => <p key={x} className="problem">{x}</p>)}</details>}
+          {t.todo.length ? t.todo.map((x) => <p key={x} className="problem">{local(x)}</p>) : <p>Nothing to do.</p>}
+          {t.in_settings.length > 0 && <details><summary>Settings that would also do it</summary>{t.in_settings.map((x) => <p key={x} className="problem">{local(x)}</p>)}</details>}
         </section>
         {t.built.length > 0 && (
           <section className="card">
@@ -100,8 +100,8 @@ function Shown(showing: Showing) {
             {t.built.map((b) => (
               <div key={b.name}>
                 <h3>{b.name}</h3>
-                <dl>{b.answers.map((a) => <div key={a.question}><dt>{a.question}</dt><dd><b>{a.answer}</b>{a.why && `: ${a.why}`}</dd></div>)}</dl>
-                {b.maybe && <p className="muted small">{upper(b.maybe)}</p>}
+                <dl>{b.answers.map((a) => <div key={a.question}><dt>{a.question}</dt><dd><b>{local(a.answer)}</b>{a.why && `: ${local(a.why)}`}</dd></div>)}</dl>
+                {b.maybe && <p className="muted small">{upper(local(b.maybe))}</p>}
               </div>
             ))}
           </section>

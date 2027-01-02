@@ -212,6 +212,17 @@ def make_app(session: Session, pages: dict[str, bytes], port: int = PORT) -> Gua
         now = session.reading(again)
         return {**about_reading(now), **session.decisions(now)}
 
+    # ---- descriptions of Power BI items (descriptions.py)
+
+    @app.get("/api/descriptions")
+    def descriptions(model: str = Query("", max_length=40), show: str = Query("needs", max_length=40), kind: str = Query("all", max_length=40),
+                     text: str = Query("", max_length=200), start: int = Query(0, ge=0)):
+        return session.descriptions.listing(model, show, kind, text, start)
+
+    @app.get("/api/descriptions/items/{which}")
+    def description(which: str = PathValue(max_length=40)):
+        return session.descriptions.item(which)
+
     # ---- signing and withdrawing. A form checked writes nothing, and neither does going to prove who you are; only the last two calls do
 
     @app.post("/api/lineage/reviews")
