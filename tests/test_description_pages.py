@@ -150,6 +150,7 @@ class OnTheRealProject(Pages):
         self.accessible(page)
         self.shot(page, "10-the-real-project-list")
         page.get_by_role("table").get_by_role("link", name="purpose", exact=True).click()
+        page.get_by_role("heading", level=1, name="purpose", exact=True).wait_for()
         expect(page.get_by_text("Signed and in the model")).to_be_visible()
         buttons = page.locator(".blocked").get_by_role("button")
         for button in buttons.all():
