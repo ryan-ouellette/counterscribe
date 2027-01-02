@@ -33,16 +33,19 @@ An owner's decision about a lineage gap (lineagegap:... and lineageexception:...
 plan_decision and goes through the same commit and revoke, never through a batch. An exception goes in the ledger's waivers section.
 
 Many items at once (R-093): plan_batch and commit_batch, further down, with the same item checks.
+
+plan_descriptions is for a screen (description_review.py): exactly the Power BI descriptions a person picked, in their order, alone or together. It goes through commit.
+Together they are a batch whose entries share one proof, and all of them are signed or none: unlike commit_batch, nothing that changed is dropped.
 """
 
 from __future__ import annotations
 
 import datetime as dt
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 
 from . import (anchors, audit_trail, catalog_entries, catalog_entry, catalog_shells, ledger, lineage_decision, lineage_signing, metric_link, pbi_items, pbi_links,
-               proofs, rules, snapshots)
+               practice, practice_model, proofs, rules, snapshots)
 from .ledger_store import LedgerStore, ledger_store, problems_of_place
 from .dbt_state import DbtAccess, dbt_access, tests_result
 from .identity import Acting, GitIdentity, Identity, IdentityError, IdentitySource, Signer, acting, signer_for  # noqa: F401
@@ -130,12 +133,14 @@ class SignPlan:
     signer_role: str | None = None       # from the identity source; recorded in every entry
     acting: Acting | None = None         # who is signing, worked out once; every entry copies entry_fields()
     ledger_head: str | None = None       # the ledger's head when planned: commit appends only onto that head
-    confirmed_best_guess: bool = False   # Power BI items: the person confirmed signing a best guess
+    confirmed_best_guess: bool | Collection[str] = False   # Power BI items: the person confirmed signing a best guess, for all of them or for these
     from_model: bool = False             # Power BI items: the text signed is the model's own, not a draft
     wish: pbi_links.Wish | None = None   # plan_link: what the person asked to link
     now: dt.datetime | None = None       # plan_catalog and plan_decision, tests only: the time a read's age is told by
     decided: lineage_signing.Wish | None = None   # plan_decision: what the person asked to sign
     ready: lineage_signing.ToSign | None = None   # plan_decision: how that was judged, also when it is refused
+    together: bool = False               # plan_descriptions: one batch, all of it or nothing
+    confirmed: frozenset[str] = frozenset()       # plan_descriptions: the items that need a closer look, each ticked by name
 
     @property
     def identity_shown(self) -> str:
@@ -231,12 +236,13 @@ def _context(project: Project, signer: str | None, identity: Identity | None, ro
 
 
 def _pbi_checks(project: Project, keys: list[str], signer: str, signed_on: str,
-                confirm_best_guess: bool, from_model: bool = False) -> tuple[list[ItemCheck], list[str], list[str]]:
-    """(checks, problems, skipped) for Power BI items."""
+                confirm_best_guess: bool | Collection[str], from_model: bool = False) -> tuple[list[ItemCheck], list[str], list[str]]:
+    """(checks, problems, skipped) for Power BI items. confirm_best_guess: for all of them, or the keys of those it was confirmed for."""
     checks, problems, skipped = [], [], []
     models = pbi_items.load(project)
     for key in dict.fromkeys(keys):
-        ready = pbi_items.to_sign(project, models, key, confirm_best_guess=confirm_best_guess, from_model=from_model)
+        confirmed = confirm_best_guess if isinstance(confirm_best_guess, bool) else key in confirm_best_guess
+        ready = pbi_items.to_sign(project, models, key, confirm_best_guess=confirmed, from_model=from_model)
         if ready.already:
             skipped.append(f"{key}: already signed")
             continue
@@ -426,6 +432,30 @@ def plan_sign(project: Project | None, refs: list[str], signer: str, *, identity
                     who.signer.role if who.signer is not None else None, who, head, confirm_best_guess, from_model)
 
 
+def plan_descriptions(project: Project, keys: list[str], confirmed: Collection[str] = (), *, together: bool) -> SignPlan:
+    """The drafts of exactly these Power BI items, in this order, by whoever the identity source says is asking. confirmed: the ones with a best guess, a warning or a
+    conflict that the person ticked by name. together: one batch, with signing.bulk's rules. Nothing is ever left out of it here: whatever can't be signed is a problem
+    of the whole plan. Checks everything, writes nothing."""
+    head = ledger_store(project).head()
+    who, problems, ctx = _context(project, None, None, None, {})
+    signer, confirmed = who.signer.id if who.signer is not None else "", frozenset(confirmed)
+    if not keys or len(set(keys)) != len(keys) or not all(pbi_items.is_pbi(k) for k in keys) or not together and len(keys) != 1:
+        problems.append("that isn't a list of descriptions, each once")
+    checks, wrong, skipped = _pbi_checks(project, keys, signer, dt.date.today().isoformat(), confirmed)
+    problems += wrong + skipped
+    if together:
+        bulk, largest = _bulk_problems(project, who)
+        problems += bulk
+        if len(keys) > largest:
+            problems.append(f"{len(keys)} items is more than can be signed together, {largest} (signing.bulk.max_items)")
+        for check in checks:
+            check.exception = bool(check.pbi.attention) and check.item.id in confirmed
+            if check.pbi.attention and not check.exception:
+                check.problems.append(f"it needs a closer look, and wasn't ticked by name ({'; '.join(check.pbi.attention)})")
+    return SignPlan(project, signer, who.identity, "sign", checks, problems, skipped, rubric_version(ctx.rubric), rubric_hash(ctx.rubric), [],
+                    who.signer.role if who.signer is not None else None, who, head, confirmed, together=together, confirmed=confirmed)
+
+
 # ---------------------------------------------------------------- writing
 
 def _now() -> str:
@@ -437,6 +467,8 @@ def _record(project: Project, new: list[dict], head: str, items: list = (), proo
     """The one place that writes to the ledger. What an entry points at comes first, all while no other program can write, and each on disk before the
     next: the proof, the signed definitions, the audit trail's line, the entries. So a stop at any point never leaves an entry without one of them.
     again: ledger.append says when it is asked. What it gives needs the same proof."""
+    if practice.outside_the_limit(project, [e["item"] for e in new]):
+        raise ledger.LedgerError(f"Nothing was written: in a practice copy only lineage decisions and the descriptions of {practice_model.NAME} are signed")
     _proof_holds(project, new, proof)
 
     def once_more() -> list[dict]:
@@ -446,7 +478,7 @@ def _record(project: Project, new: list[dict], head: str, items: list = (), proo
 
     def first(raws: list[str]) -> None:
         if proof is not None:
-            _later_than_the_last(project, new[0], proof)               # asked again: only now can no other signature of theirs come in between
+            _later_than_the_last(project, new[0], proof)               # one person signs all of them. Asked again: only now can no other signature of theirs come in between
             proofs.save(project, proof)
         for item in items:
             snapshots.write_snapshot(project, item)
@@ -461,8 +493,8 @@ def _proof_holds(project: Project, new: list[dict], proof: proofs.Proof | None) 
         if load_setting(project, "signing.require_sign_in"):           # whatever way led here
             raise ledger.LedgerError("Nothing was written: signing.require_sign_in is true, and there is no proof")
         return
-    if len(new) != 1 or (why := proofs.problems(project, new[0], proof) or [w for w in [lineage_signing.why_not_this_proof(project, proof)] if w]):
-        raise ledger.LedgerError("Nothing was written: the proof isn't one for this decision" + (f" ({why[0]})" if len(new) == 1 else ""))
+    if why := proofs.problems(project, new, proof) or [w for w in [lineage_signing.why_not_this_proof(project, proof)] if w]:
+        raise ledger.LedgerError(f"Nothing was written: the proof isn't one for {'this decision' if len(new) == 1 else 'exactly this list'} ({why[0]})")
     _later_than_the_last(project, new[0], proof)
 
 
@@ -522,7 +554,14 @@ def _new_entries(plan: SignPlan, proof: proofs.Proof | None, by_decision: bool) 
             raise ledger.LedgerConflict("Not signed: an entry's file, its source, the model or the catalog's metric changed since it "
                                         "was shown. Look at it again. Nothing was written.")
     signed_at = _now()
-    return [_sign_entry(plan, check, who, signed_at) for check in plan.checks]
+    new = [_sign_entry(plan, check, who, signed_at) for check in plan.checks]
+    return _as_batch(plan, new) if plan.together else new
+
+
+def _as_batch(plan: SignPlan, new: list[dict]) -> list[dict]:
+    """The same entries as one batch, behind the ledger's head that the plan was made on."""
+    number = ledger.batch_id(plan.ledger_head, new)
+    return [{**entry, "batch_id": number, "batch_size": len(new), **({"batch_exception": True} if check.exception else {})} for entry, check in zip(new, plan.checks)]
 
 
 def _fields(who: Acting, proof: proofs.Proof | None = None) -> dict:
@@ -1046,8 +1085,8 @@ def _needs_sign_in(project: Project, who: Acting) -> list[str]:
     """signing.require_sign_in: a signature by command is refused, with what that leaves. Nothing about reading or checking the ledger changes."""
     if who.source_name == ledger.SIGN_IN or not load_setting(project, "signing.require_sign_in"):
         return []
-    return ["signing.require_sign_in is true, so only somebody who signed in to the web app signs or withdraws. It has screens for lineage decisions only: "
-            "for anything else, that setting has to be false"]
+    return ["signing.require_sign_in is true, so only somebody who signed in to the web app signs or withdraws. It has screens for lineage decisions, and in a practice copy for "
+            "descriptions: for anything else, that setting has to be false"]
 
 
 def _revoke_entry(project: Project, ref: str, signer: str, reason: str, who: Acting, proof: proofs.Proof | None) -> dict:

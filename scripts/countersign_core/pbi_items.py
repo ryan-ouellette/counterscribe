@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import ledger, metric_link, model_drafting as md, snapshots
+from . import ledger, metric_link, model_drafting as md, proofs, snapshots
 from .fingerprint import canonical
 from .items import Item
 from .ledger_store import ledger_store
@@ -334,7 +334,8 @@ def latest_entries(project: Project) -> dict[str, dict]:
     return {k: e for k, e in ledger.latest_by_item(ledger.entries(ledger_store(project))).items() if is_pbi(k)}
 
 
-def status_of(project: Project, models: Models, key: str, entry: dict | None, version: int) -> PbiStatus:
+def status_of(project: Project, models: Models, key: str, entry: dict | None, version: int, batches: dict[str, str] | None = None) -> PbiStatus:
+    """batches: what was found of the proofs behind whole batches so far, for whoever asks about many items (proofs.why_not)."""
     run, target, why = models.find(key)
     if entry is None:
         return PbiStatus(key, NOT_CHECKED if target is None else ledger.UNSIGNED, reason=why or "")
@@ -346,6 +347,8 @@ def status_of(project: Project, models: Models, key: str, entry: dict | None, ve
         return PbiStatus(key, NOT_CHECKED, entry, reason=str(e))
     if signed is None:
         return PbiStatus(key, NOT_CHECKED, entry, reason="its signed definition isn't in governance/signed/")
+    if no := proofs.why_not(project, entry, batches):        # by somebody who signed in: without what proves it, it counts for nothing
+        return PbiStatus(key, NOT_CHECKED, entry, signed, no)
     if target is None:
         return PbiStatus(key, NOT_CHECKED, entry, signed, why)
     held, approved = text_sha(target.item.description), text_sha(signed["description"])
@@ -368,9 +371,9 @@ def status_of(project: Project, models: Models, key: str, entry: dict | None, ve
 def statuses(project: Project, models: Models) -> dict[str, PbiStatus]:
     """Every item in the models, and every item the ledger has an entry for that isn't in them."""
     version = rubric_version(load_rubric(project))
-    latest = latest_entries(project)
+    latest, batches = latest_entries(project), {}
     keys = list(models.items) + [k for k in latest if k not in models.items]
-    return {k: status_of(project, models, k, latest.get(k), version) for k in keys}
+    return {k: status_of(project, models, k, latest.get(k), version, batches) for k in keys}
 
 
 def listed(models: Models, s: PbiStatus) -> bool:

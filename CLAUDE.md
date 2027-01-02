@@ -38,7 +38,10 @@ only signed metadata counts. This repo is the reference implementation on public
   enforce all three.
 - **A practice copy is the one place outside tests where made-up decisions are signed** (R-099): `scripts/practice_copy.py` makes a throwaway
   project outside the repo and signs its planted examples as the made-up `contoso-owner`. The permission is held in that process's memory only
-  (`countersign_core/practice.py`): no setting, environment variable or file can give it, and it covers lineage decisions only.
+  (`countersign_core/practice.py`): no setting, environment variable or file can give it. It covers lineage decisions, and this limit, word for word:
+  "In a practice copy that this process made, a made-up person may also sign Power BI descriptions of `fec-practice`, and the description of the practice metrics MET-9001 to
+  MET-9003. They may write signed descriptions into the model files inside that copy. The permission never covers dbt items, metric links, filing reviews, new metrics, stand-in
+  build results, the made-up catalog, or anything outside the copy." Only the first sentence's `fec-practice` part is built; `signing._record` itself refuses everything else.
 - **AI only drafts. The AI never signs.** Only a person signs. The MCP server (`scripts/mcp_server.py`)
   has no tool to apply, certify, sign, revoke or change a signing policy, and must stay that way. Every
   MCP tool is registered through `governed_tool`. `governance/signers.yml` lists people only.
@@ -278,7 +281,9 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/countersign_core/lineage_screens.py`, `web_rules.py` | What each screen shows, as plain data made from `lineage_view`; and what the web app must keep to, which the safety checks and tests ask |
 | `scripts/countersign_core/lineage_review.py` | From a form to a signature (web app, commit 4): `check` (problems by field, now and after), `sign` and `withdraw` (everything again; `Changed`, with what changed in words, when anything differs) and `was_written`. The one place on the screens' side that writes. A person's side: no AI or lineage module may load it |
 | `tests/web_server.py`, `test_web_app.py`, `test_web_screens.py`, `test_web_signing.py`, `test_web_sign_screens.py`, `test_web_withdraw.py`, `test_web_withdraw_screens.py` | The service on a free port, its calls and refusals, and the screens in the installed Edge or Chrome with axe-core. No browser, or no built pages, is a failure, never a skip |
-| `scripts/practice_copy.py` + `scripts/countersign_core/practice.py` | The practice copy (web app, commit 1): a throwaway project with the Contoso data of the last commit, an empty ledger, the made-up signers, its own git identity and no remote; `--with-examples` signs the planted decisions. It refuses to open when a file names a real signer. Only `lineage_signing.py` asks `made_here` |
+| `scripts/practice_copy.py` + `scripts/countersign_core/practice.py` | The practice copy (web app, commit 1): a throwaway project with the Contoso data of the last commit, an empty ledger, the made-up signers, its own git identity and no remote; `--with-examples` signs the planted decisions. It refuses to open when a file names a real signer. `lineage_signing.py` and `description_review.py` ask `made_here`, and `outside_the_limit` is asked where the ledger is written |
+| `scripts/countersign_core/practice_model.py` + `fixtures/practice/` | FEC Practice (`docs/plans/demo_screens.md`, commit 1): the committed FEC model with ten descriptions, every metric ending and every link taken out, and the drafts of December, each marked as made earlier, when, by which AI and for which model |
+| `scripts/countersign_core/description_screens.py`, `description_review.py` + `scripts/web_app/descriptions.py` | Descriptions on screens. The first is what is shown, after `access.py` cut it down. The second is a person's side: edit, reject, and sign one or several (`signing.plan_descriptions`), in FEC Practice of a practice copy only. The third is the service's one place for them |
 | `scripts/countersign_core/lineage_service.py`, `lineage_usage.py`, `report_files.py` | Commit 3: the scanned models' tables through the same reader, and the reports, dashboards, apps and activity counts a scan and its captures hold; what is built on, declared for and seen using each model (never added together), what is at risk, and what the lists can't include; and report files on disk, field names only, never a filter's value (allow-list in `model_files.py`) |
 | `scripts/countersign_core/lineage_view.py`, `lineage_layout.py`, `lineage_scene.py`, `lineage_draw.py` | Commit 4, the view: what each picture shows (every bad branch gets a gap box), where boxes and lines go (same input, same numbers), the picture as plain data (`lineage_scene.py`, which the web map draws too), and the drawing: the HTML page (left to right, zoom and pan) and the committed picture (`story`, top to bottom, at most 980 px wide). Nothing in `DOWNSTREAM` is ever placed in a source column. Every color is in `lineage_draw.PALETTE`, once. Every name goes through `esc()` and none enters the script; the content policy names the script and style by hash. The layout and view data hold no HTML, so a web front end can use them |
 | `fixtures/lineage/contoso/`, `fixtures/lineage/second_org/` | Made-up lineage records, the models Contoso Supply and Contoso Stores (read by lineage only) and the report Supply Overview, and a second organization, Contoso Coffee, that works from its settings alone |
@@ -293,7 +298,15 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
 
-## Current work: a hostable app with real sign-in (N-001, N-004)
+## Current work: the demo screens
+
+`docs/plans/demo_screens.md` (approved 2027-01-01 with the owner's five changes; six commits and an optional seventh; 1 and 2, 3 and 4, 5 and 6 share one review and one full run).
+**Commit 1 is built:** FEC Practice (47 items, 10 without a description, 8 drafts made in December), and the Models and item screens, read only on the real project (`docs/web_app.md`, "Descriptions"). 251 safety checks.
+
+**Commit 2 is built:** change or reject a draft, and sign one or several. One sign-in covers exactly the list that was read, in that order (`proofs.stands_for`): each entry has the same proof, and when one
+of them is missing, extra, changed or moved, none of them counts. All or nothing, in both kinds of ledger. A best guess has to be ticked by name. The ledger's format didn't change. 253 safety checks.
+
+## Before it: a hostable app with real sign-in (N-001, N-004)
 
 `docs/plans/platform.md` (approved 2026-12-29 with the owner's changes; seven commits). **Commit 1 is built:** signing in to a practice copy through Keycloak
 (`run_web.ps1 -Practice -People`), sessions, signing out, the way back from the sign-in page, and the settings `adapters.web_identity` (`none`; `sso` is refused

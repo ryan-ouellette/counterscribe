@@ -11,6 +11,9 @@ export function Icon({ path }: { path: string }) {
   )
 }
 
+/** Two arrows: something became something else. */
+export const CHANGED_ICON = 'M1.5 4H10M7.5 1.5 10 4 7.5 6.5M10.5 8.5H2M4.5 6 2 8.5 4.5 11'
+
 /** A status: always its icon and its words, never color alone. */
 export function Status({ status, count }: { status: string; count?: number }) {
   const { look, icon } = LOOKS[status]!

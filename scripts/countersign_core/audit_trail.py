@@ -43,6 +43,7 @@ PROVED, NOT_PROVED = "proof_accepted", "proof_refused"
 SIGNING, WITHDRAWING, NOT_SIGNED, NOT_WITHDRAWN = "signing", "withdrawing", "sign_refused", "withdraw_refused"
 NOT_SEEN, LINKED, ANCHORED, BACKED_UP, RESTORED, EXPORTED, REMOVED, SETTINGS = (
     "not_theirs", "person_linked", "anchor_written", "backed_up", "restored", "exported", "old_lines_removed", "settings_changed")
+LOADED, REWORDED, PUT_ASIDE = "earlier_drafts_loaded", "draft_changed", "draft_rejected"
 _NOT_WRITTEN = {"changed": "the facts had changed", "busy": "another program was writing", "down": "the database didn't answer", "refused": "the ledger refused it",
                 "used": "the check was used or unknown", "expired": "the check was too old", "not_confirmed": "it wasn't confirmed", "not_proved": "there was no proof",
                 "late": "the proof was too old", "no_trail": "this trail couldn't be written"}
@@ -60,10 +61,11 @@ WORDS: dict[str, tuple[str, dict[str, str]]] = {
     NOT_SEEN: ("Asked for something they may not see", {}),
     LINKED: ("Gave a person a signer ID", {}), ANCHORED: ("Wrote an anchor", {}), BACKED_UP: ("Made a backup", {}), RESTORED: ("Restored a backup", {}),
     EXPORTED: ("Exported the ledger", {}), REMOVED: ("Removed old lines of this trail", {}), SETTINGS: ("Started with other settings than the last time", {}),
+    LOADED: ("Loaded drafts that were made earlier", {}), REWORDED: ("Changed a draft", {}), PUT_ASIDE: ("Rejected a draft", {}),
 }
 STARTED = {SIGNING: "Started to sign a decision, and never finished", WITHDRAWING: "Started to withdraw a decision, and never finished"}
 KINDS = {"in": ("Signing in and out", (SIGNED_IN, NOT_IN, SIGNED_OUT)), "proofs": ("Proofs", (PROVED, NOT_PROVED)),
-         "decisions": ("Decisions", (SIGNING, WITHDRAWING, NOT_SIGNED, NOT_WITHDRAWN)), "hidden": ("Asked for something hidden", (NOT_SEEN,)),
+         "decisions": ("Decisions", (SIGNING, WITHDRAWING, NOT_SIGNED, NOT_WITHDRAWN)), "drafts": ("Drafts of descriptions", (LOADED, REWORDED, PUT_ASIDE)), "hidden": ("Asked for something hidden", (NOT_SEEN,)),
          "care": ("Settings, people, backups and anchors", (SETTINGS, LINKED, ANCHORED, BACKED_UP, RESTORED, EXPORTED, REMOVED))}
 
 WHO = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")

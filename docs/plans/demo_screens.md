@@ -1,6 +1,6 @@
 # Plan: draft, review, sign and publish on screens, with a first Admin section
 
-Written 2027-01-01. **Approved 2027-01-01 with your five changes,** which are worked in below. It follows `docs/plans/platform.md` (finished).
+Written 2027-01-01. **Approved 2027-01-01 with your five changes,** which are worked in below. **Commits 1 and 2 are built.** It follows `docs/plans/platform.md` (finished).
 
 **Your changes:** changing access is the last thing to cut, and not without asking you. People in Auth0 are a commit of their own, the last one, and optional. They need a second free Auth0 account. Renewing the two OpenMetadata tokens is one of your steps. And two commits share one
 review and one full pipeline run.

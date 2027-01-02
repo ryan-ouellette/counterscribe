@@ -2,7 +2,7 @@
 
     import_problems(scripts)         only scripts/web_app/ loads a web framework, and it loads nothing from the AI side
     listen_problems(scripts)         one fixed address, 127.0.0.1, with no option or setting for it
-    write_problems(scripts)          only the calls guard.py names may be sent; one place in the service signs and one withdraws, each through one place in the core
+    write_problems(scripts)          only the calls guard.py names may be sent; each thing that writes (WRITES) has one place in the service and one in the core
     sign_in_problems(scripts)        one file reaches the sign-in service, one place says who a request is from, and every cookie is out of a script's reach
     access_problems(scripts)         whatever a screen shows was first cut down to what this person may see (access.py), in one place
     page_problems(built files)       the built pages load nothing from another address, and run no text as code
@@ -83,11 +83,14 @@ def listen_problems(scripts: Path) -> list[str]:
     return problems
 
 
-PERSONS = {"pbi_items", "pbi_review", "signing", "ledger", "ledger_store", "snapshots", "kept", "identity", "postgres_store", "postgres_tables"}      # what the service must reach only through lineage_review, lineage_signing and description_screens
+PERSONS = {"pbi_items", "pbi_review", "signing", "ledger", "ledger_store", "snapshots", "kept", "identity", "postgres_store", "postgres_tables"}      # what the service must reach only through lineage_review, lineage_signing, description_screens and description_review
+# what writes: the core's function -> the one file of the service that calls it, and what it may call itself, once. Nothing else of the two modules writes
+WRITES = {"lineage_review": ("session.py", {"sign": "signing.commit", "withdraw": "signing.revoke"}),
+          "description_review": ("descriptions.py", {"sign": "signing.commit", "edit": "pbi_review.edit", "reject": "pbi_review.reject_powerbi_draft"})}
 
 
 def write_problems(scripts: Path) -> list[str]:
-    problems, routes, asked = [], [], {"sign": [], "withdraw": []}
+    problems, routes, asked = [], [], {f"{module}.{does}": [] for module, (_, does_) in WRITES.items() for does in does_}
     guard = ast.parse((scripts / APP_DIR / "guard.py").read_text(encoding="utf-8"))
     fixed = {t.id: n.value for n in guard.body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)}
 
@@ -105,19 +108,20 @@ def write_problems(scripts: Path) -> list[str]:
                     routes.append(text(node.args[0]))
                 elif called.startswith("app.") and called not in ("app.get", "app.exception_handler"):
                     problems.append(f"{path.name}:{node.lineno} adds something to the service with {called}")
-                elif called.startswith("lineage_review.") and node.func.attr in asked:
-                    asked[node.func.attr].append(path.name)
+                elif called in asked:
+                    asked[called].append(path.name)
             if isinstance(node, (ast.Import, ast.ImportFrom)):
                 named = [a.name for a in node.names] + ([node.module] if isinstance(node, ast.ImportFrom) and node.module else [])
                 problems += [f"{path.name}:{node.lineno} imports {n}" for n in named if n.split(".")[-1] in PERSONS]
     if sorted(routes) != sorted(allowed):
         problems.append(f"the service takes {sorted(routes)}, and guard.py lets {sorted(allowed)} through")
-    problems += [f"lineage_review.{does} is called in {places}, not once in session.py" for does, places in asked.items() if places != ["session.py"]]
-    review = ast.parse((scripts / "countersign_core" / "lineage_review.py").read_text(encoding="utf-8"))
-    for writes, place in (("commit", "sign"), ("revoke", "withdraw")):
-        found = [f.name for f in review.body if isinstance(f, ast.FunctionDef) for n in ast.walk(f) if isinstance(n, ast.Call) and writes in ast.unparse(n.func)]
-        if found != [place]:
-            problems.append(f"lineage_review.py calls {writes} in {found}, not once in {place}")
+    problems += [f"{does} is called in {places}, not once in {WRITES[does.split('.')[0]][0]}" for does, places in asked.items() if places != [WRITES[does.split(".")[0]][0]]]
+    for module, (_, does) in WRITES.items():
+        review = ast.parse((scripts / "countersign_core" / f"{module}.py").read_text(encoding="utf-8"))
+        found = sorted((f.name, ast.unparse(n.func)) for f in review.body if isinstance(f, ast.FunctionDef) for n in ast.walk(f)
+                       if isinstance(n, ast.Call) and ast.unparse(n.func) != "_write" and re.search(r"commit|revoke|pbi_review\.(?!mark$)|signing\._|\.append_|write", ast.unparse(n.func)))
+        if found != sorted((f, call) for f, call in does.items()):
+            problems.append(f"{module}.py writes in {found}, not once each in {sorted(does.items())}")
     return problems
 
 
@@ -125,7 +129,7 @@ NETWORK = {"urllib.request", "http.client", "socket", "ssl", "requests", "httpx"
 COOKIES = {"names.session": ("'strict'", "'/'"), "names.trip": ("'lax'", "BACK")}      # by its name in sign_in.Cookies: SameSite, and where it is sent
 
 
-CHOOSES = {"countersign_core/lineage_review.py", "countersign_core/lineage_signing.py"}           # where the role a person picked is used
+CHOOSES = {"countersign_core/description_review.py", "countersign_core/lineage_review.py", "countersign_core/lineage_signing.py"}           # where the role a person picked is used
 
 
 SETTINGS = "governance/organization.yml"
@@ -218,7 +222,7 @@ def access_problems(scripts: Path) -> list[str]:
         for route in [f for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) and any(_shows_a_model(d) for d in f.decorator_list)]:
             for node in ast.walk(route):
                 if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "session" and node.attr.startswith("_") \
-                        or isinstance(node, ast.Name) and node.id in ("lineage_signing", "lineage_seen", "lineage_review", "description_screens"):
+                        or isinstance(node, ast.Name) and node.id in ("lineage_signing", "lineage_seen", "lineage_review", "description_screens", "description_review"):
                     problems.append(f"{path.name}:{node.lineno} asks the core past session.py")
     problems += [f"{name} is used in {sorted(places)}, not only in {EVERYTHING[name]}" for name, places in used.items() if sorted(places) != EVERYTHING[name]]
     for name, asks in (("lineage_signing", {"access.asking", "seen_by"}), ("description_screens", {"access.asking", "_may_see"})):
@@ -257,7 +261,7 @@ def page_problems(files: dict[str, bytes]) -> list[str]:
 
 
 AS_CODE = re.compile(r"dangerouslySetInnerHTML|\b(?:innerHTML|outerHTML|insertAdjacentHTML|srcDoc|srcdoc|DOMParser|createContextualFragment|eval)\b|document\.write|new Function")
-OWN_LINKS = re.compile(r'\{(?:to|COVERAGE|DECISIONS|DESCRIPTIONS|TRAIL|toMap\([\w.]*\)|toTable\([\w.]+\)|toDescription\([\w.]+\))\}|"#content"')
+OWN_LINKS = re.compile(r'\{(?:to|COVERAGE|DECISIONS|DESCRIPTIONS|TRAIL|toMap\([\w.]*\)|toTable\([\w.]+\)|to(?:Description|Together)\([\w.]+\))\}|"#content"')
 
 
 def source_problems(web: Path) -> list[str]:

@@ -149,6 +149,18 @@ section.card ul.checks { list-style: none; padding: 0; display: grid; gap: 0.25r
 .checks li.ok .icon { color: var(--traced); }
 .checks li.not .icon { color: var(--broken); }
 
+dl.change > div { display: grid; gap: 0.1rem; }
+ol.signing { margin: 0; padding-left: 1.5rem; display: grid; gap: 1rem; }
+ol.signing > li { border-top: 1px solid var(--border); padding-top: 0.75rem; }
+ol.signing .guess { margin: 0.4rem 0; }
+.changed, .texts-to-pick li.changed, ol.signing > li.changed { border: 2px solid var(--broken); border-left-width: 6px; border-radius: 8px; padding: 0.6rem 0.9rem; }
+.change .before { color: var(--muted); }
+.notice > p, .notice > ul { margin: 0.2rem 0; }
+.head { margin-bottom: 0.3rem; }
+section.card ul.texts-to-pick { list-style: none; padding: 0; display: grid; gap: 0.75rem; }
+.texts-to-pick li { border: 1px solid var(--border); border-radius: 8px; padding: 0.6rem 0.9rem; display: grid; gap: 0.25rem; }
+.texts-to-pick li > p, .texts-to-pick li > dl { padding-left: 1.6rem; margin-block: 0; }
+
 /* A narrow window, or 400% zoom: no motto, and each row is a card with its headings beside the values */
 @media (max-width: 48rem) {
   .motto { display: none; }

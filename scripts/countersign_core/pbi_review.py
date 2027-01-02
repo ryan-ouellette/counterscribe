@@ -2,6 +2,8 @@
 
     review(project, key)                     the item, its draft, each cited source and whether that source is signed. Reads only
     recheck(project, key)                    every check again; only the draft file's comment block and its check: value change
+    edit(project, key, text, was)            the same draft with a person's own words in it, for a screen. The AI's text stays in the draft log
+    mark(saved)                              what to compare to see whether a draft is still the one somebody read
     reject_powerbi_draft(project, key, why)  move the draft to rejected/, and log who (from the identity source) and why
 
 No AI here: this module and scripts/review_model.py never load the gateway, and no AI-side script loads them. Nothing here
@@ -11,16 +13,21 @@ signs; that is scripts/sign.py. Formulas are never shown.
 from __future__ import annotations
 
 import datetime as dt
+import json
+import os
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 from . import catalog_evidence, ledger, model_drafting as md, pbi_items as pi, pbi_links
 from .drafts import DraftError
-from .identity import Identity, IdentitySource, acting
+from .fingerprint import sha256_text
+from .identity import WEB_SOURCE, Identity, IdentitySource, acting
 from .pbip_model import Table
 from .product import NAME as PRODUCT
 from .project import Project
 
+MOST_CHARACTERS = 1000                       # of a person's own text. The rubric says how long a good one is
 NOT_SHOWN = "(not shown: a person is inside it)"
 
 
@@ -156,10 +163,57 @@ def recheck(project: Project, key: str) -> pi.DraftCheck:
     return check
 
 
+class DraftChanged(DraftError):
+    """The draft isn't the one the person read any more, so nothing was saved."""
+
+
+def mark(saved: dict | None) -> str:
+    """Everything of a draft that a person reads or signs. The comment block and the saved result aren't in it: they are worked out again each time."""
+    return "" if saved is None else sha256_text(json.dumps({k: v for k, v in saved.items() if k != "check"}, sort_keys=True, ensure_ascii=False, default=str))
+
+
+def _unseen(text: str) -> bool:
+    """Whether it has a character that isn't shown, such as one that turns the text around it: what somebody reads and what is signed would differ."""
+    return pi.has_control_character(text) or any(unicodedata.category(c) in ("Cc", "Cf", "Cs", "Co", "Cn") for c in text)
+
+
+def _as_read(path, key: str, was: str | None) -> dict:
+    """The saved draft. was: the mark of the one the person read."""
+    saved = md.load_saved(path) if path.exists() else None
+    if was is not None and mark(saved) != was:
+        raise DraftChanged("it changed since it was read")
+    if saved is None or saved["item"] != key:
+        raise DraftError("its draft can't be read")
+    return saved
+
+
+def edit(project: Project, key: str, text: str, was: str) -> pi.DraftCheck:
+    """Put the person's own words in a draft. Saved also when a check fails, as an edit by hand is: it can't be signed then. What it cites stays."""
+    _, run, target = _find(project, key)
+    ctx, words = run.context, md._one_line(text or "")
+    if not words:
+        raise DraftError("Write a description first")
+    if len(words) > MOST_CHARACTERS:
+        raise DraftError(f"That is longer than {MOST_CHARACTERS} characters")
+    if _unseen(words):
+        raise DraftError("That has a character that can't be seen. Type it again")
+    if ctx.patterns.found_in(words):
+        raise DraftError("That seems to name a person, or to have an email address or a user folder in it. Say it without")
+    path = md.draft_path(project, run.key, key)
+    saved = {**_as_read(path, key, was), "description": words}
+    problems, warnings = md.check_text(ctx, target, words, [e["excerpt"] for e in pi._evidence_list(saved) or []])
+    head = md.draft_header(saved, [p.text for p in problems], [w.text for w in warnings], target.item.description)
+    new = path.with_suffix(".new")
+    new.write_bytes((head + md.as_yaml(saved)).encode("utf-8"))
+    os.replace(new, path)                                # in one step: nobody ever reads half a draft
+    return recheck(project, key)
+
+
 def reject_powerbi_draft(project: Project, key: str, reason: str, *, identity: Identity | None = None,
-                         source: IdentitySource | None = None, now: dt.datetime | None = None) -> str:
+                         source: IdentitySource | None = None, now: dt.datetime | None = None, was: str | None = None) -> str:
     """Move a draft to rejected/ and log it. Who comes from the identity source, never from typed text (R-021).
-    Works for a stale or unreadable draft too. Returns the new path. identity, source and now: tests only."""
+    Works for a stale or unreadable draft too. Returns the new path. was: for a screen, the mark
+    of the draft the person read. Of somebody who signed in, the log holds the signer ID only. identity, source and now: tests only."""
     reason = md._one_line(reason or "")
     if not reason:
         raise DraftError("Give a reason for rejecting the draft")
@@ -178,7 +232,9 @@ def reject_powerbi_draft(project: Project, key: str, reason: str, *, identity: I
     who = acting(project, identity=identity, source=source)
     if not who.ok:
         raise DraftError("Not rejected: " + "; ".join(who.problems))
-    fields = who.entry_fields()
+    fields = {"signer": who.signer.id} if who.source_name == WEB_SOURCE else who.entry_fields()
+    if was is not None:
+        _as_read(path, key, was)
     now = now or dt.datetime.now()
     folder = path.parent / "rejected"
     folder.mkdir(exist_ok=True)
@@ -209,4 +265,4 @@ def _rests_on_public(ctx: md.Context, path, key: str) -> bool:
         md.source_level(ctx, i) == pi.SIGNABLE_LEVEL for i in [e["id"] for e in evidence] + logged.get("evidence_cited", []))
 
 
-__all__ = ["DraftError", "ItemReview", "Source", "ledger", "recheck", "reject_powerbi_draft", "review"]
+__all__ = ["DraftError", "ItemReview", "Source", "edit", "ledger", "mark", "recheck", "reject_powerbi_draft", "review"]

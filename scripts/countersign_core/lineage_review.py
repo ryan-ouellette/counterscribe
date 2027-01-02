@@ -155,7 +155,7 @@ def verified(project: Project) -> list[str]:
     lines = [f"Ledger: {ledger_store(project).location()}, {found.entry_count} entries"]
     if wrong:
         return [*lines, "  SOMETHING IS WRONG:", *(f"    - {w}" for w in wrong), *around]
-    return [*lines, "  Chain: intact", f"  Definitions: {found.snapshots.count}, and each matches its name", f"  Proofs: {found.proofs.checked}, each checked against the key that was saved with it",
+    return [*lines, "  Chain: intact", f"  Definitions: {found.snapshots.count}, and each matches its name", f"  Proofs: {found.proofs.checked}, each checked against the key that was saved with it{proofs.together(found.proofs)}",
             *(f"    {n} from {service}, key {key}" for (service, key), n in sorted(found.proofs.keys.items())),
             *(["    not checked: whether this key really belongs to the sign-in service. Compare with what it publishes"] if found.proofs.keys else []), *around]
 

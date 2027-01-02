@@ -34,7 +34,7 @@ export interface Way { path: string; done: 'signed' | 'withdrawn'; verb: string;
 export const SIGNING: Way = { path: '/api/lineage/sign', done: 'signed', verb: 'sign', button: 'Sign', proves: "Prove it's me and sign", doing: 'Signing', tick: 'I have checked this, and I am signing it.' }
 export const WITHDRAWING: Way = { path: '/api/lineage/withdraw', done: 'withdrawn', verb: 'withdraw', button: 'Withdraw', proves: "Prove it's me and withdraw", doing: 'Withdrawing', tick: 'I have checked this, and I am withdrawing it.' }
 
-const stopped = (way: Way): Record<string, string> => ({
+export const stopped = (way: Way): Record<string, string> => ({
   used: `This check was already used. Nothing more was ${way.done}.`,
   'not confirmed': `Nothing was ${way.done}. The box wasn't ticked, or the name wasn't the right one.`,
   busy: `Couldn't save. Nothing was ${way.done}. Another program was writing to the ledger. Try again in a moment.`,

@@ -67,7 +67,7 @@ from pathlib import Path
 
 import yaml
 
-from countersign_core import anchors, audit_trail, catalog_entries, catalog_shells, ledger, lineage_decision, lineage_signing, metric_link, pbi_items, pbi_links, rules, snapshots
+from countersign_core import anchors, audit_trail, catalog_entries, catalog_shells, ledger, lineage_decision, lineage_signing, metric_link, pbi_items, pbi_links, proofs, rules, snapshots
 from countersign_core.items import load_items
 from countersign_core.ledger_store import append_only_problems, ledger_store
 from countersign_core.project import Project
@@ -614,7 +614,7 @@ def cmd_verify(args) -> int:
 def _print_proofs(found) -> None:
     """The saved proofs of signatures by somebody who signed in to the web app (proofs.py). Nothing when there are none."""
     if found.needed or found.unused:
-        print(f"  Proofs: {found.checked} checked, each against the key that was saved with it")
+        print(f"  Proofs: {found.checked} checked, each against the key that was saved with it{proofs.together(found)}")
     for (service, key), n in sorted(found.keys.items()):
         shown = "".join(c if c.isprintable() else "?" for c in service)
         print(f"    {n} from {shown}, key {key.removeprefix('sha256:')[:16]}")

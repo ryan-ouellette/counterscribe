@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ask, asProblem, isStopped, type Described, type DescriptionsAnswer, type Problem } from './api'
 import { LOOKS, RISK_ICON } from './generated/core'
-import { toDescription } from './go'
+import { toDescription, toTogether } from './go'
 import { Failed, Icon, plural, Title, upper, Working, Yours } from './parts'
 
 /** What the list was asked to show. In memory only, as on Coverage: a search text can be a name. */
@@ -77,6 +77,7 @@ export function Descriptions({ wanted, setWanted }: { wanted: Listed; setWanted:
               <ul className="counts">{this_one.counts.map((c) => <li key={c.group}><Stands as={c.group}>{`${c.items} · ${c.said}`}</Stands></li>)}</ul>
             </section>
           )}
+          {answer?.together && <p className="buttons"><a className="button" href={toTogether(answer.together)}>Sign several at once</a></p>}
           <p role="status" className="muted small shown">{answer ? (answer.total ? `${plural(answer.total, 'item')} shown` : '') : 'Listing the items…'}</p>
           {answer && !answer.total && !this_one.unread && (
             <p className="card empty" role="status">

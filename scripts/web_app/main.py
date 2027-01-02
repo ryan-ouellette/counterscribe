@@ -12,8 +12,9 @@ both at the end (countersign_core/practice_people.py and practice_database.py). 
 With adapters.web_identity: sso, people sign in to this project itself, through the service that the settings name. It may not run on this computer, and each signature
 needs a new sign-in there. While something is missing in the settings, one page says what, and nothing else is served.
 
-Two calls write: POST /api/lineage/sign, which signs one decision, and POST /api/lineage/withdraw, which takes one back: in a practice copy that this same
+Two calls write about lineage: POST /api/lineage/sign, which signs one decision, and POST /api/lineage/withdraw, which takes one back: in a practice copy that this same
 process made, or on the real project as above. guard.py refuses them anywhere else before anything here sees them, and session.py and the core ask again.
+For the descriptions of FEC Practice, in such a practice copy only, POST /api/descriptions/sign signs one or a whole list, and edit and reject change a draft (descriptions.py).
 
 This folder is the only place that imports FastAPI, and it imports nothing from the AI side. scripts/check_ai_safety.py checks both.
 Exit code 1 when there are no matching pages, the practice copy can't be made, or the address is taken.
@@ -49,7 +50,7 @@ from countersign_core.project import DEFAULT_ROOT, Project  # noqa: E402
 from countersign_core.settings import MissingSettings, SettingsError, UnreadableSettings, load_setting, load_settings  # noqa: E402
 from countersign_core import practice_database  # noqa: E402
 from countersign_core.practice_people import NotStarted, PracticePeople  # noqa: E402
-from guard import BACK, HOST, PORT, PROVE, REAL_PORT, SIGN, SIGN_IN, SIGN_OUT, WITHDRAW, Guard  # noqa: E402
+from guard import BACK, EDIT, HOST, PORT, PROVE, PROVE_TEXTS, REAL_PORT, REJECT, SIGN, SIGN_IN, SIGN_OUT, SIGN_TEXTS, WITHDRAW, Guard  # noqa: E402
 from oidc_client import Client, NotReachable, port_taken  # noqa: E402
 from session import CantRead, Form, OnlyRead, Reading, Session  # noqa: E402
 from set_up import lacks, provider, secret_of  # noqa: E402
@@ -222,6 +223,42 @@ def make_app(session: Session, pages: dict[str, bytes], port: int = PORT) -> Gua
     @app.get("/api/descriptions/items/{which}")
     def description(which: str = PathValue(max_length=40)):
         return session.descriptions.item(which)
+
+    @app.get("/api/descriptions/together")
+    def together(model: str = Query(max_length=40)):
+        return session.descriptions.together(model)
+
+    @app.get("/api/descriptions/waiting")
+    def waiting_texts(which: str = Query(max_length=40)):
+        return session.descriptions.waiting(which)
+
+    # a draft changed or put aside is nothing signed. Of the calls after these two, only the last one signs
+
+    @app.post(EDIT)
+    def edit(which: str = Body(max_length=40), text: str = Body(max_length=2000), was: str = Body(max_length=100)):
+        return session.descriptions.edit(which, text, was)
+
+    @app.post(REJECT)
+    def reject(which: str = Body(max_length=40), reason: str = Body(max_length=2000), was: str = Body(max_length=100)):
+        return session.descriptions.reject(which, reason, was)
+
+    @app.post("/api/descriptions/reviews")
+    def review_texts(items: list[str] = Body(max_length=200), was: list[str] = Body(max_length=200), ticked: list[str] = Body([], max_length=200),
+                     together: bool = Body(strict=True), role: str = Body("", max_length=40)):
+        return session.descriptions.review(items, was, ticked, together, role)
+
+    @app.post("/api/descriptions/reviews/look")
+    def look_texts(token: str = Body(max_length=100, embed=True)):
+        return session.descriptions.look(token)
+
+    @app.post(PROVE_TEXTS)
+    def prove_texts(token: str = Body(max_length=100), checked: bool = Body(strict=True)):
+        found, trip = session.descriptions.prove(token, checked)
+        return with_trip(JSONResponse(found), trip) if trip else found
+
+    @app.post(SIGN_TEXTS)
+    def sign_texts(token: str = Body(max_length=100), checked: bool = Body(strict=True)):
+        return session.descriptions.sign(token, checked)
 
     # ---- signing and withdrawing. A form checked writes nothing, and neither does going to prove who you are; only the last two calls do
 

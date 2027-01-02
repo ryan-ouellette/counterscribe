@@ -788,6 +788,10 @@ def draft_header(saved: dict, problems: list[str], warnings: list[str], in_model
     return _header(head)
 
 
+def as_yaml(body: dict[str, Any]) -> str:
+    return yaml.dump(body, Dumper=FoldedDumper, sort_keys=False, width=100, allow_unicode=True)
+
+
 def save_draft(ctx: Context, target: Target, outcome: Outcome, evidence: list[dict], drafted_by: str, drafted_model: str,
                policy_sha: str, now: dt.datetime, more: dict[str, Any] | None = None) -> str:
     """Write one draft. An earlier draft of the item is moved to replaced/, never overwritten. more: fields to add (practice_model.py)."""
@@ -813,7 +817,7 @@ def save_draft(ctx: Context, target: Target, outcome: Outcome, evidence: list[di
     }
     head = draft_header(body, [p.text for p in outcome.problems], [w.text for w in outcome.warnings],
                         target.item.description)
-    text = head + yaml.dump(body, Dumper=FoldedDumper, sort_keys=False, width=100, allow_unicode=True)
+    text = head + as_yaml(body)
     path.write_bytes(text.encode("utf-8"))
     return ctx.project.rel(path)
 

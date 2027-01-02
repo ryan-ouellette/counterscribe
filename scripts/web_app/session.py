@@ -12,13 +12,14 @@ people who sign in at a service elsewhere. The one goes with the banner and the 
     review(form)               a filled-in form checked: the problems beside their fields, or the confirm step with a one-time token
     sign(token, tick, name)    signs what that token stands for, when everything is still as it was shown
     withdraw(token, tick, name)
-                               the same, for taking a decision back. These two are the only things here that write
+                               the same, for taking a decision back. These two are the only things in this file that write
     prove(token, tick, name, opened)
                                where people sign in: the same checks, and then the sign-in page's address, to sign in again for this decision. Writes nothing
     waiting(which)             what was typed and how the proof went, for the page they come back to
     look(token)                whether that was written, for a page that never heard the answer
     again(table, decision)     a signed decision as a filled-in form, to sign again or change
     trail(asked)               a page of the audit trail, for an Admin. None for anybody else, who is then answered as if there were no such address
+    descriptions               the same for descriptions of Power BI items (descriptions.py)
     looked_for(ids)            somebody asked for something that isn't there for them: recorded, when it is there for others
 """
 
@@ -40,7 +41,7 @@ from countersign_core.lineage_decision import EXCEPTION, KINDS, LINK, LOAD, WITH
 from countersign_core.model_files import staged_or_tracked_data_files
 from countersign_core.project import Project
 from countersign_core.settings import ADMIN, SettingsError, UnreadableSettings, load_setting
-from descriptions import Descriptions
+from descriptions import IDS, Descriptions
 from reviews import MINUTES, NotUsable, Review, Reviews
 from sign_in import LATE, PROVED, SignIn, Waiting, cookie, cookies
 
@@ -378,6 +379,10 @@ class Session:
         except SettingsError as e:
             raise CantRead(e.words if isinstance(e, UnreadableSettings) else str(e), getattr(e, "details", "")) from None
 
+    def sid(self) -> str:
+        """The session this request came with."""
+        return _SID.get()
+
     def _whose(self) -> tuple[str, ...]:
         person = web_identity.current() if self.sign_in else None
         return (person.issuer, person.subject) if person else ()
@@ -417,7 +422,7 @@ class Session:
     def waiting(self, which: str) -> dict:
         """The page asks this when somebody comes back from the sign-in page. Once it was signed, or for anybody else's session, there is nothing."""
         found = self.sign_in.waiting(_SID.get(), which) if self.sign_in else None
-        if found is None or not found.kept:
+        if found is None or not found.kept or IDS in found.kept:             # the last: descriptions wait on a page of their own
             raise lineage_screens.Gone("Nothing is waiting here.")
         with contextlib.suppress(NotUsable):
             review = self._reviews.peek(found.token, self._whose())

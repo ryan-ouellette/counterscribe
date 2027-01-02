@@ -90,6 +90,19 @@ class OneCopy(unittest.TestCase):
         self.assertFalse(dbt_state.stand_ins_accepted())
         self.assertFalse(pbi_links.stand_in_accepted(self.project))
 
+    def test_the_one_place_that_writes_takes_nothing_else(self):
+        """Whatever was planned, and however: a supporting measure needs nothing made up, so only this stops it."""
+        item = "pbi:fec-practice:measure:Independent Expenditures:Share of Spending Opposing"
+        before = (self.copy.project.root / "governance/signoffs.jsonl").read_bytes()
+        plan = signing.plan_link(self.copy.project, pbi_links.Wish(item, supporting=True), practice.SIGNER)
+        self.assertTrue(plan.ok, plan.problems)
+        with self.assertRaisesRegex(ledger.LedgerError, "in a practice copy only lineage decisions and the descriptions of FEC Practice"):
+            signing.commit(plan)
+        self.assertEqual((self.copy.project.root / "governance/signoffs.jsonl").read_bytes(), before)
+        for others, outside in ((["pbi:contoso-sales:table:Customers"], True), ([item, "metric:x"], True), (["pbi:fec-practice-2:table:x"], True), ([item, "lineagegap:x"], False)):
+            self.assertEqual(practice.outside_the_limit(self.copy.project, others), outside, others)
+        self.assertFalse(practice.outside_the_limit(Project(ROOT), ["metric:x"]))          # a limit for practice copies only
+
     def test_a_certified_model_says_why_it_is_refused(self):
         entry = next(e for e in PLANNED["refused"] if e["because"] == "certified")
         plan = signing.plan_decision(self.project, practice.wish(entry, ls.this_day()), OWNER)

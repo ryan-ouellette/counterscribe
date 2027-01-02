@@ -155,7 +155,8 @@ class OnTheRealProject(Pages):
         for button in buttons.all():
             expect(button).to_have_attribute("aria-disabled", "true")
         expect(page.locator(".blocked")).to_contain_text("only read")
-        expect(page.get_by_role("button", name=re.compile("Save|Reject|Prove"))).to_have_count(0)
+        does = re.compile("Save|Reject|Prove|Sign|Change")
+        expect(page.get_by_role("button", name=does)).to_have_count(buttons.filter(has_text=does).count())           # none but the ones that say why they can't be used
         buttons.last.focus()
         sent = len(self.asked)
         page.keyboard.press("Enter")

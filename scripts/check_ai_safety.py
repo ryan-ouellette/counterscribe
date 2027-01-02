@@ -541,7 +541,7 @@ def _():
 PERSON_MODULES = {"signing", "lineage_signing", "snapshots", "kept", "inbox", "review", "ledger_store", "pbi_items", "pbi_links",
                   "pbi_review", "model_writeback", "catalog_entries", "catalog_writes", "catalog_shells",
                   "catalog_approvals", "practice", "practice_model", "practice_people", "lineage_review", "postgres_store", "postgres_tables", "practice_database",
-                  "audit_trail", "anchors", "backups", "ledger_move", "description_screens"}
+                  "audit_trail", "anchors", "backups", "ledger_move", "description_screens", "description_review"}
 AI_SCRIPTS = ("ai_gateway", "draft_catalog", "draft_metric", "draft_model", "mcp_server")
 
 
@@ -5121,19 +5121,22 @@ def _batch_contoso(level: str = "public", reference: str | None = None):
     return project, who
 
 
-@check("bulk sign-off", "only signing.commit_batch writes a batch, only sign.py calls it, and no AI-side script or the review app "
-                        "can reach it")
+@check("bulk sign-off", "a batch is written in two named places only, one for sign.py and one for the screens, and no AI-side script or "
+                        "the review app can reach either")
 def _():
     from countersign_core import ledger
     from countersign_core.app_settings import WRITE_NAMES
     entry_points = {"plan_batch", "commit_batch"}
+    screens = {"plan_descriptions"}                        # the only way to a plan with together=True, and so to _as_batch
+    # who names a batch's fields without writing an entry: what the person was shown, and what a proof has to stand for
+    readers = {("countersign_core/description_review.py", "Checked"), *(("countersign_core/proofs.py", n) for n in ("module level", "problems", "stands_for", "why_not"))}
 
     def sets_a_field(node) -> bool:
         return isinstance(node, ast.Constant) and node.value in ledger.BATCH_FIELDS \
             or isinstance(node, ast.keyword) and node.arg in ledger.BATCH_FIELDS \
             or getattr(node, "id", getattr(node, "attr", None)) == "BATCH_FIELDS"
 
-    writers, callers = set(), set()
+    writers, callers, from_screens, together = set(), set(), set(), set()
     for path in sorted(SCRIPTS.rglob("*.py")):
         rel = path.relative_to(SCRIPTS).as_posix()
         if rel in ("countersign_core/ledger.py", "check_ai_safety.py"):        # the rules themselves, and this test of them
@@ -5147,13 +5150,22 @@ def _():
                 names |= {node.value} if isinstance(node, ast.Constant) and isinstance(node.value, str) else set()
                 if names & entry_points:
                     callers.add(rel)
-    assert writers == {("countersign_core/signing.py", "commit_batch")}, f"batch fields are set in {sorted(writers)}"
+                if names & screens:
+                    from_screens.add(rel)
+                if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "SignPlan" and any(k.arg == "together" for k in node.keywords) \
+                        or getattr(node, "id", getattr(node, "attr", None)) == "_as_batch":
+                    together.add((rel, getattr(top, "name", "module level")))
+    assert writers - readers == {("countersign_core/signing.py", "commit_batch"), ("countersign_core/signing.py", "_as_batch")} and readers <= writers, \
+        f"batch fields are set in {sorted(writers)}"
+    assert from_screens == {"countersign_core/description_review.py"} and together == {("countersign_core/signing.py", "plan_descriptions"), ("countersign_core/signing.py", "_new_entries")}, \
+        f"a batch from a screen is planned in {sorted(from_screens)} and made in {sorted(together)}"
     # app_settings.py names commit_batch only to bar the review app from it.
     assert callers == {"sign.py", "countersign_core/app_settings.py"}, \
         f"bulk sign-off is named in {sorted(callers)}"
     assert "commit_batch" in WRITE_NAMES, "the review app may use commit_batch"
     assert "signing" in PERSON_MODULES, "AI-side scripts may load signing.py"
-    return "set in one function, called by sign.py only; signing.py is barred from AI-side scripts, commit_batch from the app"
+    assert "description_review" in PERSON_MODULES, "AI-side scripts may load description_review.py"
+    return "set in two functions: one called by sign.py only, one reached from description_review.py only; both are barred from AI-side scripts, commit_batch from the app"
 
 
 @check("bulk sign-off", "a batch never signs a draft single sign-off would refuse, and a best guess only when it is added back by "
@@ -8500,7 +8512,7 @@ def _():
     else:
         raise AssertionError("a message can be a reason")
     with _signed_for("scorecard") as (project, sign):
-        line, = map(json.loads, at.everything(project))
+        line, = (x for x in map(json.loads, at.everything(project)) if x["what"] != at.LOADED)         # a practice copy begins with the line about its earlier drafts
         head = ledger_store(project).head()
         assert (line["what"], line["entry"]) == (at.SIGNING, head) and head != ledger.GENESIS, "the entry isn't in it"
         path = project.root / at.FILE
@@ -8856,8 +8868,9 @@ def _():
     assert not elsewhere and not any(ast.unparse(n) in ("os.environ", "os.getenv") for n in ast.walk(tree) if isinstance(n, ast.Attribute)), \
         f"the permission can be reached from {elsewhere or 'the environment'}"
     asks = sorted(p.name for p in SCRIPTS.rglob("*.py") if p.name not in ("practice.py", "check_ai_safety.py") and "made_here" in p.read_text(encoding="utf-8"))
-    # lineage_signing: who may sign. The other two only refuse with it: a ledger in a database, to any project that isn't a practice copy (platform plan, commit 3)
-    assert asks == ["lineage_signing.py", "postgres_store.py", "settings.py"], f"the permission is asked by {asks}"
+    # lineage_signing and description_review: what a screen may sign. The other two only refuse with it: a ledger in a database, to any project that isn't a practice
+    # copy (platform plan, commit 3)
+    assert asks == ["description_review.py", "lineage_signing.py", "postgres_store.py", "settings.py"], f"the permission is asked by {asks}"
     listed = (yaml.safe_load((PROJECT_ROOT / "governance" / "signers.yml").read_text(encoding="utf-8")) or {})["signers"]
     with _test_run(False), practice.make(real) as copy:              # as a person runs it: this isn't a test run
         root = copy.project.root
@@ -9117,9 +9130,16 @@ def _():
                             call()
                         except OnlyRead:
                             refused += 1
-        assert refused == 18 and ledger_file.read_bytes() == before, "the service itself doesn't refuse, or something was written"
+                    texts = one.descriptions
+                    for call in (lambda: texts.edit("x", "x", ""), lambda: texts.reject("x", "x", ""), lambda: texts.review([], [], [], True, ""), lambda: texts.prove(token, True),
+                                 lambda: texts.sign(token, True), lambda: texts.look(token)):
+                        try:
+                            call()
+                        except OnlyRead:
+                            refused += 1
+        assert refused == 36 and ledger_file.read_bytes() == before, "the service itself doesn't refuse, or something was written"
         assert all(guard.Guard(None, signs=lambda: not session.only_read()).refusal("POST", path, headers) is None for path in guard.POSTS), "the practice copy is refused too, so this proves nothing"
-    return f"{len(guard.POSTS)} calls can be sent and two of them write, each through one place in the core; without this process's own practice copy the guard and the service each refuse all of them"
+    return f"{len(guard.POSTS)} calls can be sent; three of them sign or withdraw and two change a draft, each through one place in the core; without this process's own practice copy the guard and the service each refuse all of them"
 
 
 def _needs_all_four(project, session, confirm, press, done: str, name: str) -> str:
@@ -9361,7 +9381,10 @@ def _proving():
             given = urllib.parse.urlencode(there.visit(found["to"], who))
             app.ask(f"/auth/callback?{given}", headers={**away, "Cookie": headers["set-cookie"].split(";")[0]})
             return ask(cookie, f"/api/lineage/waiting?which={found['which']}")[1]["state"]
-        yield SimpleNamespace(project=project, there=there, enter=lambda who: enter(who)[0], ready=ready, go=go, press=lambda c, body: ask(c, SIGN, body)[1].get("result"),
+        def back(to, headers, who="owner") -> None:
+            given = urllib.parse.urlencode(there.visit(to, who))
+            app.ask(f"/auth/callback?{given}", headers={**away, "Cookie": headers["set-cookie"].split(";")[0]})
+        yield SimpleNamespace(project=project, there=there, ask=ask, back=back, enter=lambda who: enter(who)[0], ready=ready, go=go, press=lambda c, body: ask(c, SIGN, body)[1].get("result"),
                               entries=lambda: [json.loads(line) for line in ledger_file.read_bytes().splitlines()],
                               saved=lambda: [p for p in (project.root / "governance/private/proofs").rglob("*") if p.is_file()])
 
@@ -9386,6 +9409,131 @@ def _():
         p.saved()[0].unlink()
         assert not signing.verify(p.project).ledger_ok, "an entry without its proof passes"
     return "4 ways to sign without one write nothing; with it, one entry and its proof are written, and without that file the entry no longer passes"
+
+
+def _description_model() -> str:
+    from countersign_core import description_screens, practice_model
+    return description_screens.model_id(practice_model.KEY)
+
+
+@check("web app", "one sign-in for a list holds for exactly that list, and a refused list leaves nothing behind")
+def _():
+    from countersign_core import description_screens as ds, practice_model as pm, signing
+    with _proving() as p:
+        before, cookie = p.entries(), p.enter("owner")
+        ids = {g[2]: ds.item_id(pm.key_of(g)) for g in pm.GAPS}
+
+        def item(name):
+            return p.ask(cookie, f"/api/descriptions/items/{ids[name]}")[1]
+
+        def ready(*names, ticked=(), together=True):
+            return p.ask(cookie, "/api/descriptions/reviews", {"items": [ids[n] for n in names], "was": [item(n)["was"] for n in names], "ticked": [ids[n] for n in ticked], "together": together})[1]
+
+        def go(token) -> str:
+            _, found, headers = p.ask(cookie, "/api/descriptions/prove", {"token": token, "checked": True})
+            p.back(found["to"], headers)
+            return p.ask(cookie, f"/api/descriptions/waiting?which={found['which']}")[1]["state"]
+
+        def press(token) -> str:
+            return p.ask(cookie, "/api/descriptions/sign", {"token": token, "checked": True})[1].get("result")
+        three = ("interest_group", "support_oppose", "amount")
+        token = ready(*three)["confirm"]["token"]
+        others = {"one missing": ready(*three[:2]), "one more": ready(*three, "Share of Spending Opposing"), "another order": ready(*reversed(three)), "a single one": ready("amount", together=False),
+                  "one added by hand": ready(*three, "purpose", ticked=["purpose"])}
+        for why, other in others.items():
+            assert press(token) == "not proved" and go(other["confirm"]["token"]) == "proved" and press(token) == "not proved", f"a proof for a list with {why} signs this one"
+        assert ready(*three, "purpose")["confirm"] is None, "a best guess that nobody ticked can be signed"
+        assert go(token) == "proved", "the right way isn't proved, so this proves nothing"
+        assert p.ask(cookie, "/api/descriptions/edit", {"which": ids["amount"], "text": "What one reported expenditure cost, in US dollars.", "was": item("amount")["was"]})[1]["result"] == "saved"
+        assert press(token) == "changed", "a list is signed although one of it changed"
+        kept = [f for f in (p.project.root / "governance" / "signed").glob("*")] if (p.project.root / "governance" / "signed").is_dir() else []
+        known = {e["fingerprint"].removeprefix("sha256:") for e in before}
+        assert p.entries() == before and not p.saved() and {f.stem for f in kept} <= known, "a refused list leaves something behind"
+        token = ready(*three)["confirm"]["token"]
+        assert go(token) == "proved" and press(token) == "signed" and press(token) in ("not proved", "used"), "the right way doesn't write once, so this proves nothing"
+        new = p.entries()[len(before):]
+        assert len(new) == 3 and len({e["proof"] for e in new}) == len({e["batch_id"] for e in new}) == len(p.saved()) == 1, "not one proof for the three"
+        found = signing.verify(p.project)
+        assert found.ledger_ok and (found.proofs.checked, found.proofs.sign_ins) == (3, 1), "its proof doesn't hold"
+        file = p.project.root / "governance" / "signoffs.jsonl"
+        text = file.read_bytes()
+        lines = text.splitlines(keepends=True)
+        for why, changed in (("one away", lines[:-1]), ("one changed", [*lines[:-1], lines[-1].replace(b'"Business Owner"', b'"Product Owner"')])):
+            file.write_bytes(b"".join(changed))
+            assert len(signing.verify(p.project).proofs.wrong) == len(changed) - len(before), f"with {why}, the others still pass"
+        file.write_bytes(text)
+    return f"{len(others)} proofs for another list and 1 for a list that changed sign none of the 3; with the right one all 3 are written, and each fails once one of them is taken away or changed"
+
+
+@check("web app", "descriptions are signed on a screen only in FEC Practice of a practice copy, and its permission opens nothing else")
+def _():
+    import shutil
+    from unittest import mock
+    from countersign_core import (dbt_state, description_review as dr, description_screens as ds, ledger, pbi_links, practice, practice_model as pm,
+                                  settings_edit, signing)
+    # one door: only description_review asks for these plans, and only the service's one file asks it to sign, edit or reject (web_rules.WRITES)
+    callers = sorted(p.name for p in SCRIPTS.rglob("*.py") if p.name not in ("check_ai_safety.py", "signing.py") and "plan_descriptions" in p.read_text(encoding="utf-8"))
+    assert callers == ["description_review.py"], f"a list of descriptions is also signed from {callers}"
+    real = _Project(PROJECT_ROOT)
+    before = (PROJECT_ROOT / "governance" / "signoffs.jsonl").read_bytes()
+    refused = []
+
+    def no(what, call) -> None:
+        try:
+            plan = call()
+        except (dr.NotHere, dr.NotSeen, dr.DraftError):
+            refused.append(what)
+            return
+        if plan.ok:                                  # it needs nothing made up, so its own rules let it through: then the one place that writes refuses it
+            try:
+                signing.commit(plan)
+            except ledger.LedgerError as e:
+                assert "practice copy" in str(e), f"{what} is refused for another reason: {e}"
+            else:
+                raise AssertionError(f"{what} can be signed in a practice copy")
+        refused.append(what)
+    with _test_run(False), practice.make(real) as copy:
+        project, state = copy.project, ds.load(copy.project)
+        ours = ds.item_id(pm.key_of(next(g for g in pm.GAPS if g[2] == "amount")))
+        ok = dr.check(project, [ours], together=False)
+        assert not ok.problems, f"the right way is refused, so this proves nothing: {ok.problems}"
+        for run in state.runs:
+            if run.key != pm.KEY:
+                other = ds.item_id(next(k for k, (r, _) in state.models.items.items() if r is run))
+                for what, call in (("check", lambda: dr.check(project, [other], together=False)), ("list", lambda: dr.check(project, [ours, other], together=True)),
+                                   ("edit", lambda: dr.edit(project, other, "Made up, for the safety checks", "")), ("reject", lambda: dr.reject(project, other, "Made up", ""))):
+                    no(f"{run.key} ({what})", call)
+        assert len(refused) >= 8, "no other model was tried"
+        # everything else a person can sign, with the parts of this repo that it needs, as the made-up signer of the copy
+        shutil.copytree(PROJECT_ROOT / "fec_semantic", project.root / "fec_semantic", dirs_exist_ok=True, ignore=shutil.ignore_patterns("target", "dbt_packages", "logs", ".user.yml"))
+        shutil.copytree(PROJECT_ROOT / "fixtures" / "catalog", project.root / "fixtures" / "catalog", dirs_exist_ok=True)
+        settings_edit.set_value(project.settings, "adapters.governance_catalog", "fixture")
+        measure = pm.key_of(next(g for g in pm.GAPS if g[2] == "Share of Spending Opposing"))
+        items = signing.load_items(project)
+        kinds = {i.kind: ref for ref, i in items.items()}
+        assert len(kinds) >= 4 and any("review" in k for k in kinds), f"only {sorted(kinds)} were found"
+        for kind, ref in kinds.items():
+            no(f"a dbt {kind}", lambda: signing.plan_sign(project, [ref], practice.SIGNER))
+        code, _, err = _scan_catalog(project, "--read")
+        assert code == 0, f"the made-up catalog couldn't be read, so this proves less: {err}"
+        no("a metric link", lambda: signing.plan_link(project, pbi_links.Wish(measure, "MET-0101"), practice.SIGNER))
+        no("a supporting measure", lambda: signing.plan_link(project, pbi_links.Wish(measure, supporting=True), practice.SIGNER))
+        no("a catalog entry", lambda: signing.plan_catalog(project, ["MET-0101"], practice.SIGNER))
+        no("a new metric", lambda: signing.plan_catalog(project, [measure], practice.SIGNER))
+        assert not pbi_links.stand_in_accepted(project) and not dbt_state.stand_ins_accepted(), "the made-up catalog or stand-in build results count in a practice copy"
+        ledger_file = project.root / "governance" / "signoffs.jsonl"
+        assert not ledger_file.exists() or not ledger_file.read_bytes(), "something was written"
+        with mock.patch.object(practice, "made_here", return_value=False):       # the same folder, without the permission
+            for what, call in (("check", lambda: dr.check(project, [ours], together=False)), ("sign", lambda: dr.sign(project, ok)), ("edit", lambda: dr.edit(project, ours, "x", "")),
+                               ("reject", lambda: dr.reject(project, ours, "x", ""))):
+                no(f"a copy that another program made ({what})", call)
+        assert not ledger_file.exists() or not ledger_file.read_bytes(), "something was written"
+        mine = next(iter(ds.load(real).models.items))
+        for what, call in (("check", lambda: dr.check(real, [ds.item_id(mine)], together=False)), ("sign", lambda: dr.sign(real, ok)), ("edit", lambda: dr.edit(real, ds.item_id(mine), "x", "")),
+                           ("reject", lambda: dr.reject(real, ds.item_id(mine), "x", ""))):
+            no(f"this project ({what})", call)
+    assert (PROJECT_ROOT / "governance" / "signoffs.jsonl").read_bytes() == before, "the real ledger changed"
+    return f"{len(refused)} other things refused: other models, dbt items, filing reviews, metric links, catalog entries, new metrics, another program's copy and this project"
 
 
 @check("web app", "the real project signs only through a service elsewhere, with a proof, and no single setting opens it")
@@ -9505,7 +9653,8 @@ def _():
         asked = {"/api/lineage/models": ("", 200), "/api/lineage/map": ("", 200), "/api/lineage/decisions": ("", 200), "/api/lineage/tables": (f"?model={model}", 404),
                  "/api/lineage/tables/{which}": ("", 404), "/api/lineage/tables/{which}/sources": ("?place=x", 404), "/api/lineage/tables/{which}/again": ("?decision=x", 404),
                  "/api/lineage/waiting": ("?which=x", 404)}
-        asked |= {"/api/descriptions": ("", 200), "/api/descriptions/items/{which}": ("", 404)}
+        asked |= {"/api/descriptions": ("", 200), "/api/descriptions/items/{which}": ("", 404), "/api/descriptions/together": (f"?model={_description_model()}", 404),
+                  "/api/descriptions/waiting": ("?which=x", 404)}
         routes = {r.path for r in app.app.app.routes if r.path.startswith(("/api/lineage", "/api/descriptions")) and "GET" in (r.methods or ())}
         assert routes == set(asked), f"addresses that this check doesn't know: {sorted(routes ^ set(asked))}"
         names = {m.name for m in now.view.models} | {t.row.table for m in now.view.models for t in m.tables if re.search(r"[a-z][ _][A-Za-z]", t.row.table)}

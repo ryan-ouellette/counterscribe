@@ -680,7 +680,10 @@ class Requests(Asks):
                  ("POST", "/api/lineage/prove"): "/api/lineage/prove", ("GET", "/api/lineage/waiting"): "/api/lineage/waiting?which=x",
                  ("POST", "/api/lineage/reviews/look"): "/api/lineage/reviews/look", ("POST", "/api/lineage/sign"): "/api/lineage/sign",
                  ("POST", "/api/lineage/withdraw"): "/api/lineage/withdraw", ("GET", "/{path:path}"): "/",
-                 ("GET", "/api/descriptions"): "/api/descriptions?model=TEXTS", ("GET", "/api/descriptions/items/{which}"): "/api/descriptions/items/ITEM"}
+                 ("GET", "/api/descriptions"): "/api/descriptions?model=TEXTS", ("GET", "/api/descriptions/items/{which}"): "/api/descriptions/items/ITEM",
+                 ("GET", "/api/descriptions/together"): "/api/descriptions/together?model=TEXTS", ("GET", "/api/descriptions/waiting"): "/api/descriptions/waiting?which=x",
+                 **{("POST", p): p for p in guard.POSTS if p.startswith("/api/descriptions/")}}
+    REVIEW, DRAFT = {"items": ["x"], "was": ["x"], "ticked": [], "together": False}, {"which": "x", "text": "x", "reason": "x", "was": "x"}       # about descriptions
     OPEN = {"/auth/callback", "/auth/back.js", "/auth/out", "/"}         # the page itself, the way back to it, and signing out
 
     def everywhere(self, cookie: str) -> dict[str, tuple[int, str]]:
@@ -749,7 +752,8 @@ class Requests(Asks):
             self.assertEqual(self.get("/api/lineage/models", cookie)[0], 200)
             body = json.dumps({"token": "x", "checked": True, "name": "x", "table": "x", "kind": "withdraw"})
             for path in guard.POSTS:
-                sent = body if path.endswith(("sign", "withdraw", "prove")) else json.dumps({"token": "x"}) if path.endswith("look") else body
+                fits = json.dumps(self.REVIEW) if path == "/api/descriptions/reviews" else json.dumps(self.DRAFT) if path in (guard.EDIT, guard.REJECT) else body
+                sent = fits if path.endswith(("sign", "withdraw", "prove")) else json.dumps({"token": "x"}) if path.endswith("look") else fits
                 self.assertEqual(self.app.ask(path, "POST", self.own(Cookie=cookie), body=sent)[0], 403, path)
 
     def test_without_a_role_that_signs_nothing_works_whatever_the_browser_sends(self):
@@ -757,7 +761,7 @@ class Requests(Asks):
         for who in ("", "viewer", "admin", "mixed", "visitor", "stranger"):
             cookie = self.enter(who)[0] if who else ""
             for path in guard.POSTS:
-                for body in ({"token": "x", "checked": True, "name": "x"}, {"table": "x", "kind": "withdraw"}, {"token": "x"}):
+                for body in ({"token": "x", "checked": True, "name": "x"}, {"table": "x", "kind": "withdraw"}, {"token": "x"}, self.REVIEW, self.DRAFT):
                     status, _, _ = self.app.ask(path, "POST", self.own(Cookie=cookie), body=json.dumps(body))
                     self.assertIn(status, (401,) if not who else (400, 403), path)
         self.assertEqual((self.project.root / "governance/signoffs.jsonl").read_bytes(), ledger)

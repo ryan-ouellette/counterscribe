@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Why } from './signingIn'
 
 // Where you are is in the address after #, as a word and a short hash, so no table's name lands in the browser's history.
-export interface Place { screen: 'coverage' | 'map' | 'table' | 'decisions' | 'descriptions' | 'trail'; id: string }
+export interface Place { screen: 'coverage' | 'map' | 'table' | 'decisions' | 'descriptions' | 'together' | 'trail'; id: string }
 
 export const toMap = (id = '') => (id ? `#/map/${id}` : '#/map')
 export const toTable = (id: string) => `#/table/${id}`
@@ -10,6 +10,7 @@ export const COVERAGE = '#/'
 export const DECISIONS = '#/decisions'
 export const TRAIL = '#/trail'
 export const DESCRIPTIONS = '#/descriptions'
+export const toTogether = (model: string) => `#/together/${model}`
 export const toDescription = (id: string) => `#/descriptions/${id}`
 
 // The way back from the sign-in page, when nobody was signed in: why, and then the place that was wanted
@@ -36,7 +37,7 @@ export function takeProving(): string {
 
 function read(): Place {
   const [, screen, id = ''] = wantedPlace().split('/')
-  return screen === 'map' || screen === 'descriptions' || (screen === 'table' && id) ? { screen, id } : { screen: screen === 'decisions' || screen === 'trail' ? screen : 'coverage', id: '' }
+  return screen === 'map' || screen === 'descriptions' || ((screen === 'table' || screen === 'together') && id) ? { screen, id } : { screen: screen === 'decisions' || screen === 'trail' ? screen : 'coverage', id: '' }
 }
 
 // A decision to sign again on its table's page. Never in the address, so neither Back nor a kept link opens a form again

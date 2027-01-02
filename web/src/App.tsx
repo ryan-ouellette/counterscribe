@@ -12,6 +12,7 @@ import { Failed, Icon, People } from './parts'
 import { NoAccess, NotSetUp, SignIn, Who } from './SignIn'
 import { NO_ACCESS } from './signingIn'
 import { TablePage } from './TablePage'
+import { Together } from './Together'
 import { Trail } from './Trail'
 
 export function App() {
@@ -85,7 +86,7 @@ export function App() {
             <Tab to={toMap()} on={place.screen === 'map'}>Map</Tab>
             <Tab to={DECISIONS} on={place.screen === 'decisions'}>{decisions === null ? 'Decisions' : `Decisions (${decisions})`}</Tab>
             <span className="group" aria-hidden="true">Descriptions</span>
-            <Tab to={DESCRIPTIONS} on={place.screen === 'descriptions'}>Models</Tab>
+            <Tab to={DESCRIPTIONS} on={place.screen === 'descriptions' || place.screen === 'together'}>Models</Tab>
             {sign_in?.trail && <span className="group" aria-hidden="true">Admin</span>}
             {sign_in?.trail && <Tab to={TRAIL} on={place.screen === 'trail'}>Audit trail</Tab>}
           </nav>
@@ -99,7 +100,7 @@ export function App() {
         {sign_in && (signer.problem || sign_in.off) && <p className="reads-only">{signer.problem ? <>You can look, but you can't sign: {signer.problem}.</> : sign_in.off}</p>}
       </header>
       <main id="content" tabIndex={-1}>
-        <Screen place={place} coverage={<Coverage wanted={wanted} setWanted={setWanted} />} descriptions={<Descriptions wanted={listed} setWanted={setListed} />} />
+        <Screen place={place} list={(model, show) => setListed({ ...NEEDS, model, show })} coverage={<Coverage wanted={wanted} setWanted={setWanted} />} descriptions={<Descriptions wanted={listed} setWanted={setListed} />} />
       </main>
     </People>
   )
@@ -119,12 +120,13 @@ function Brand() {
   )
 }
 
-function Screen({ place, coverage, descriptions }: { place: Place; coverage: ReactNode; descriptions: ReactNode }) {
+function Screen({ place, list, coverage, descriptions }: { place: Place; list: (model: string, show: string) => void; coverage: ReactNode; descriptions: ReactNode }) {
   switch (place.screen) {
     case 'map': return <Map id={place.id} />
     case 'table': return <TablePage key={place.id} id={place.id} />
     case 'decisions': return <Decisions />
     case 'descriptions': return place.id ? <Description key={place.id} id={place.id} /> : descriptions
+    case 'together': return <Together key={place.id} id={place.id} list={(show) => list(place.id, show)} />
     case 'trail': return <Trail />
     default: return coverage
   }

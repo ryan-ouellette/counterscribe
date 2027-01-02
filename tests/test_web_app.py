@@ -548,7 +548,7 @@ class Rules(unittest.TestCase):
         shutil.copytree(ROOT / "scripts" / "web_app", self.root / "scripts" / "web_app", ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copy2(ROOT / "scripts" / "build_web.py", self.root / "scripts")
         (self.root / "scripts" / "countersign_core").mkdir()
-        for name in ("lineage_review.py", "lineage_signing.py", "description_screens.py"):
+        for name in ("lineage_review.py", "lineage_signing.py", "description_screens.py", "description_review.py"):
             shutil.copy2(ROOT / "scripts" / "countersign_core" / name, self.root / "scripts" / "countersign_core")
         (self.root / ".github" / "workflows").mkdir(parents=True)
         shutil.copy2(ROOT / ".github" / "workflows" / "checks.yml", self.root / ".github" / "workflows")
@@ -588,12 +588,18 @@ class Rules(unittest.TestCase):
         self.finds(rule, main, '@app.post("/api/lineage/reviews")', '@app.post("/api/lineage/other")', "lets .* through")
         self.finds(rule, main, '@app.get("/api/session")', '@app.put("/api/session")', "app.put")
         self.finds(rule, main, '@app.get("/api/session")', '@app.api_route("/api/session", methods=["POST"])', "app.api_route")
-        self.finds(rule, "scripts/web_app/guard.py", 'reviews/look", PROVE, SIGN, WITHDRAW)', 'reviews/look", PROVE, SIGN, WITHDRAW, "/api/other")', "lets .* through")
+        self.finds(rule, "scripts/web_app/guard.py", 'PROVE_TEXTS, SIGN_TEXTS, EDIT, REJECT)', 'PROVE_TEXTS, SIGN_TEXTS, EDIT, REJECT, "/api/other")', "lets .* through")
         self.finds(rule, session, "import threading", "import threading\nfrom countersign_core import signing", "imports signing")
-        for does, core, place in (("sign", "signing.commit(seen.plan)", "sign"), ("withdraw", "signing.revoke(project, '', '', '')", "withdraw")):
+        for does, core in (("sign", "signing.commit(seen.plan)"), ("withdraw", "signing.revoke(project, '', '', '')")):
             self.finds(rule, session, "        self._practice_only()\n", f"        self._practice_only()\n        lineage_review.{does}(self.project, None)\n", "not once in session.py")
             self.finds(rule, "scripts/countersign_core/lineage_review.py", "def was_written(project: Project, seen: Checked) -> bool:",
-                       f"def was_written(project: Project, seen: Checked) -> bool:\n    {core}", f"not once in {place}")
+                       f"def was_written(project: Project, seen: Checked) -> bool:\n    {core}", "not once each in")
+        texts = "scripts/web_app/descriptions.py"                        # the same for descriptions: each of the three has its one place
+        for does in ("sign", "edit", "reject"):
+            self.finds(rule, texts, "    def item(self, which: str)", f"    def other(self):\n        description_review.{does}(None)\n\n    def item(self, which: str)", "not once in descriptions.py")
+            self.finds(rule, session, "        self._practice_only()\n", f"        self._practice_only()\n        description_review.{does}(self.project, None)\n", "not once in descriptions.py")
+        for core in ("signing.commit(None)", "pbi_review.edit(None)", "pbi_review.reject_powerbi_draft(None)"):
+            self.finds(rule, "scripts/countersign_core/description_review.py", "def was_written(project: Project, ", f"def other():\n    {core}\n\n\ndef was_written(project: Project, ", "not once each")
 
     def test_another_way_to_sign_in_is_found(self):
         rule, main, session, client = web_rules.sign_in_problems, "scripts/web_app/main.py", "scripts/web_app/session.py", "scripts/web_app/oidc_client.py"

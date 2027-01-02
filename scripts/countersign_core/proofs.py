@@ -1,17 +1,22 @@
 """The proof behind a signed-in signature: that this person signed in again for this very decision (N-001; docs/plans/platform.md, 2.2 and 3.4).
 
     said(entry)                what is being signed: the fields of the ledger entry that a proof covers (SAID)
-    nonce(said, part)          what the sign-in service is asked to put in the ID token: the hash of that, with a random part
+    stands_for(entries)        the same for everything that is signed at once: one entry's fields, or a whole batch's as a list, in its order
+    nonce(what, part)          what the sign-in service is asked to put in the ID token: the hash of that, with a random part
     names(token)               the names of all its claims, nested ones too, for a person to look through. Never a value
     personal(token)            the names of the claims that hold, or may hold, a name, an address or the like. Never a value
     Proof                      the ID token, the service's public key and the random part. fields(): what the ledger entry records of it
-    problems(project, entry, proof)
-                               why this proof isn't one for this entry. Empty: it is
+    problems(project, entries, proof)
+                               why this proof isn't one for this entry, or for exactly this batch. Empty: it is
     save(project, proof)       keep it (kept.py) beside the ledger. Refused before anything is written when personal() finds something
     why_not(project, entry)    the same check from what was kept: MISSING, or why it doesn't match, or nothing
     verify(project)            the same for every entry, how many saved proofs no entry uses, and which services and keys the proofs are from
     last(project, signer)      when this signer last proved who they are
     made_too_early(...)        whether a token says that the person signed in after it was made, past what is allowed. The one place that compares the two
+
+A batch (signing.py) has one proof for all its entries. What is hashed is then the whole list, in order, how many there are, and which ones the person added back
+by hand. So the proof holds for exactly that list: with one entry missing, extra, changed or moved, it holds for none of them. The hash of a batch is of another form
+than that of one entry, so neither can stand in for the other, also when a batch has only one.
 
 The allowance: some sign-in services date their tokens a few minutes early (sign_in.fresh.early_token_seconds). The number that was used is saved in the proof, so
 the check later doesn't depend on what the setting says by then, or on which service is used. It is never more than MOST_EARLY, whatever a file says, and a proof
@@ -48,6 +53,8 @@ FOLDER = FOLDERS[PROOFS]                             # where the files are, when
 ALGORITHMS = {"RS256": "RSA", "PS256": "RSA", "ES256": "EC"}         # each with the kind of key it needs. Never "none", and never a shared secret
 PUBLIC = {"RSA": ("kty", "n", "e"), "EC": ("kty", "crv", "x", "y")}   # all that is kept of a key: a certificate could hold a name
 SAID = ("action", "item", "fingerprint", "reason", "signer", "signer_role", "expires_on")
+ADDED = "batch_exception"                            # a batch's entry that the person added back by hand
+Said = dict[str, str] | list[dict[str, str]]         # one entry's fields, or a batch's
 KEPT_BEFORE = {"token", "key", "part", "subject_claim"}          # proofs saved before there was an allowance: it counts as 0
 KEPT = KEPT_BEFORE | {"early"}
 MOST_EARLY = 600                                     # seconds. The most that sign_in.fresh.early_token_seconds may be, and the most that is ever accepted later
@@ -72,8 +79,25 @@ def said(entry: dict) -> dict[str, str]:
     return {k: str(entry.get(k) or "") for k in SAID}
 
 
-def nonce(what: dict[str, str], part: str) -> str:
-    return sha256_text(canonical({"part": part, "said": {k: what[k] for k in SAID}})).removeprefix("sha256:")
+def stands_for(entries: list[dict]) -> Said:
+    """Whether they are a batch is what the entries themselves say, never how many there are."""
+    if len(entries) == 1 and "batch_id" not in entries[0]:
+        return said(entries[0])
+    return [{**said(e), ADDED: "true" if e.get(ADDED) else ""} for e in entries]
+
+
+def nonce(what: Said, part: str) -> str:
+    if isinstance(what, dict):
+        value: dict = {"part": part, "said": {k: what[k] for k in SAID}}
+    else:
+        value = {"batch": [{k: one[k] for k in (*SAID, ADDED)} for one in what], "part": part, "size": len(what)}
+    return sha256_text(canonical(value)).removeprefix("sha256:")
+
+
+def signer_of(what: Said) -> tuple[str, str]:
+    """(signer, role) of what is being signed. A batch has one of each (ledger.batch_problems)."""
+    first = what if isinstance(what, dict) else what[0]
+    return first["signer"], first["signer_role"]
 
 
 def made_too_early(signed_in: int, made: int, allowed: int) -> bool:
@@ -206,16 +230,23 @@ def moment(seconds: object) -> str:
         return ""
 
 
-# ---------------------------------------------------------------- one proof and one entry
+# ---------------------------------------------------------------- one proof, and one entry or one batch
 
-def problems(project: Project, entry: dict, proof: Proof) -> list[str]:
-    """The first thing that doesn't hold, in words that are safe to show."""
+def problems(project: Project, entries: dict | list[dict], proof: Proof) -> list[str]:
+    """entries: one, or every one of a batch in its order. The first thing that doesn't hold, in words that are safe to show."""
+    entries = [entries] if isinstance(entries, dict) else entries
+    if not entries:
+        return ["there is nothing it could be for"]
+    entry = entries[0]
     try:
-        if proof.hash != entry.get("proof"):
+        if any(proof.hash != e.get("proof") for e in entries):
             return ["it is another proof"]
-        claims = proof.claims()
-        if claims.get("nonce") != nonce(said(entry), proof.part):
+        if len({(e.get("batch_id"), e.get("proved_at"), e.get("signer"), e.get("signer_role")) for e in entries}) != 1 \
+                or any(e.get("batch_size", 1) != len(entries) for e in entries):
             return ["it was made for something else"]
+        claims = proof.claims()
+        if claims.get("nonce") != nonce(stands_for(entries), proof.part):
+            return ["it was made for another list" if "batch_id" in entry else "it was made for something else"]
         if not claims.get("auth_time") or moment(claims["auth_time"]) != entry.get("proved_at"):
             return ["it says another time"]
         allowed = proof.early or 0
@@ -258,17 +289,31 @@ def _read(data: bytes) -> Proof:
     return Proof(said["token"], said["key"], said["part"], said["subject_claim"], said.get("early"))
 
 
-def why_not(project: Project, entry: dict) -> str:
-    """Why this entry's proof doesn't stand behind it, or nothing. An entry signed with git has none, and needs none."""
+def why_not(project: Project, entry: dict, batches: dict[str, str] | None = None) -> str:
+    """Why this entry's proof doesn't stand behind it, or nothing. An entry signed with git has none, and needs none. One of a batch is looked at with all the
+    others: it holds for all of them or for none. batches: the answers so far, for whoever asks about many entries."""
     if entry.get("identity") != ledger.SIGN_IN:
         return ""
+    batch = entry.get("batch_id")
+    if batch is None:
+        return _why_not(project, [entry])
+    batches = {} if batches is None else batches
+    if batch not in batches:
+        batches[batch] = _why_not(project, [e for e in ledger.entries(ledger_store(project)) if e.get("batch_id") == batch])
+    return batches[batch]
+
+
+def _why_not(project: Project, entries: list[dict]) -> str:
+    if not entries:
+        return f"{WRONG}: it isn't in the ledger"
+    entry = entries[0]
     if not ledger.PROOF.fullmatch(str(entry.get("proof"))):
         return MISSING
     try:
         data = _kept(project, entry)
         if data is None:
             return MISSING
-        found = problems(project, entry, _read(data)) if _hash(data) == entry["proof"] else ["the file was changed"]
+        found = problems(project, entries, _read(data)) if _hash(data) == entry["proof"] else ["the file was changed"]
     except (OSError, ValueError, TypeError):
         found = ["the file can't be read"]
     return f"{WRONG}: {found[0]}" if found else ""
@@ -288,6 +333,7 @@ def last(project: Project, signer: str) -> str:
 @dataclass
 class ProofReport:
     checked: int = 0                                     # entries whose proof holds
+    sign_ins: int = 0                                    # the proofs behind those: a batch has one for all its entries
     missing: list[str] = field(default_factory=list)     # "line 5, the entry's item"
     wrong: list[str] = field(default_factory=list)       # the same, and why
     elsewhere: int = 0                                   # not checked: missing where proofs never are, a copy from git
@@ -304,24 +350,31 @@ class ProofReport:
         return self.checked + len(self.missing) + len(self.wrong) + self.elsewhere
 
 
+def together(found: ProofReport) -> str:
+    """What to add to the number of entries, when one sign-in stands behind several."""
+    return "" if found.sign_ins == found.checked else f" ({found.sign_ins} sign-in{'s' * (found.sign_ins != 1)}: a list signed together has one)"
+
+
 def verify(project: Project) -> ProofReport:
-    report, used, sign_ins = ProofReport(), set(), {}
+    report, used, sign_ins, batches = ProofReport(), set(), {}, {}
     for line in ledger_store(project).read_lines():
         if line.entry is None or line.entry.get("identity") != ledger.SIGN_IN:
             continue
         used.add(str(line.entry.get("proof")).removeprefix("sha256:"))
-        why, where = why_not(project, line.entry), f"line {line.number}, {line.entry.get('item')}"
+        why, where = why_not(project, line.entry, batches), f"line {line.number}, {line.entry.get('item')}"
         if not why:
             proof = _read(_kept(project, line.entry))
             claims = json.loads(_text(proof.token))
             # One key can be written in more than one way, so the ledger's own rule (no proof twice) isn't enough
+            new = (claims["iss"], claims["nonce"]) not in sign_ins
             first, one = sign_ins.setdefault((claims["iss"], claims["nonce"]), (line.number, proof.hash))
             if one != proof.hash:
                 report.wrong.append(f"{where}: the sign-in of line {first} again")
                 continue
             report.checked += 1
             key = (claims["iss"], proof.key_print)
-            report.keys[key] = report.keys.get(key, 0) + 1
+            report.sign_ins += new
+            report.keys[key] = report.keys.get(key, 0) + new
             report.by_line.append((line.number, proof.key_print))
         elif why == MISSING:
             report.missing.append(where)

@@ -1,4 +1,5 @@
-"""The practice copy (R-099): a throwaway project with made-up data, where a made-up person may sign decisions about lineage gaps.
+"""The practice copy (R-099): a throwaway project with made-up data, where a made-up person may sign decisions about lineage gaps and the descriptions of one
+Power BI model.
 
     with make(Project(...), examples=True) as copy:     a new folder outside the repo, deleted again at the end
         copy.project                                    the project in it
@@ -6,7 +7,11 @@
     people_sign_in(copy, issuer, ...)                   from now on people sign in to use it on a screen, at the service this process started. Each signature
                                                         on a screen then needs a new sign-in for that very decision (proofs.py)
     made_here(project)                                  whether this process made that folder: the only thing that lets made-up data be
-                                                        signed outside a test run (lineage_signing.py asks, and nothing else does)
+                                                        signed outside a test run (lineage_signing.py asks for decisions, description_review.py for descriptions)
+    outside_the_limit(project, items)                   the same limit at the one place that writes to the ledger: whatever else was planned is refused there
+
+THE LIMIT (docs/plans/demo_screens.md, question 2). In a practice copy that this process made, a made-up person signs lineage decisions and the Power BI descriptions of
+fec-practice. The permission never covers dbt items, metric links, filing reviews, new metrics, stand-in build results, the made-up catalog, or anything outside the copy.
 
 The permission is a set in this process's memory. No setting, environment variable, file or folder name is looked at, so none can turn it
 on: the real project refuses, and so does a copy that another process made, or one that is left behind.
@@ -33,11 +38,11 @@ import tarfile
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterator
+from typing import Iterable, Iterator
 
 import yaml
 
-from . import practice_model, scan_store, service_scan, settings_edit, web_identity
+from . import audit_trail, lineage_decision, practice_model, scan_store, service_scan, settings_edit, web_identity
 from .identity import _git_env
 from .metric_ending import rule_from
 from .project import Project
@@ -79,13 +84,18 @@ def made_here(project: Project) -> bool:
     return project.root.resolve() in _MADE
 
 
+def outside_the_limit(project: Project, items: Iterable[str]) -> bool:
+    """Whether a ledger entry about one of these is more than a practice copy may ever hold, whoever asks and however it was planned. signing.py asks this at the one place
+    that writes. Always False elsewhere: it only ever refuses."""
+    return made_here(project) and not all(i.startswith((lineage_decision.GAP_PREFIX, lineage_decision.EXCEPTION_PREFIX, f"pbi:{practice_model.KEY}:")) for i in items)
+
+
 def has_people(project: Project) -> bool:
     return project.root.resolve() in _PEOPLE
 
 
 def people_sign_in(copy: Copy, issuer: str, client_id: str, roles: dict[str, str], links: dict[str, str]) -> None:
     """links: the ID the service gives a made-up person -> the made-up signer they already are here."""
-    from . import audit_trail
     project = copy.project
     if not made_here(project):
         raise PracticeError("only a practice copy that this program made can have made-up people signing in")
@@ -104,7 +114,7 @@ def people_sign_in(copy: Copy, issuer: str, client_id: str, roles: dict[str, str
 
 def take_back(copy: Copy, backup: Path) -> None:
     """What a practice backup has beside its database: who is who, and the anchors. The database itself is restored already."""
-    from . import anchors, audit_trail, backups
+    from . import anchors, backups
     if not made_here(copy.project):
         raise PracticeError("only a practice copy that this program made can be filled from a practice backup")
     for name, place in (("people.jsonl", web_identity.PEOPLE), ("ledger_anchors.jsonl", anchors.FILE)):
@@ -136,7 +146,7 @@ def make(repo: Project, examples: bool = False, database: "Access | None" = None
         _settings(copy.project, planned)
         if wrong := practice_model.problems(copy.project):
             raise PracticeError(f"{practice_model.NAME} isn't as it has to be: {wrong[0]}")
-        practice_model.made_earlier(copy.project)
+        earlier = practice_model.made_earlier(copy.project)
         _git(root, planned["signers"][SIGNER])
         _scan(copy.project)
         _nobody_real(repo, root)
@@ -147,6 +157,7 @@ def make(repo: Project, examples: bool = False, database: "Access | None" = None
         if examples:
             copy.signed = _examples(copy.project, planned)
             _nobody_real(repo, root)
+        audit_trail.add(copy.project, [audit_trail.line(audit_trail.LOADED, count=earlier)])
         yield copy
     finally:
         if database is not None:

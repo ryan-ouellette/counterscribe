@@ -23,9 +23,12 @@ from contextlib import AbstractContextManager
 
 HOST = "127.0.0.1"
 PORT, REAL_PORT = 8510, 8511                             # a practice copy, and the real project: never at one address. Streamlit has 8501, OpenMetadata 8585
-SIGN, WITHDRAW = "/api/lineage/sign", "/api/lineage/withdraw"             # the only calls that write
+SIGN, WITHDRAW = "/api/lineage/sign", "/api/lineage/withdraw"             # the calls that write about lineage
 PROVE = "/api/lineage/prove"                             # where people sign in: to the sign-in page, for one decision. It writes nothing
-POSTS = ("/api/lineage/reviews", "/api/lineage/reviews/look", PROVE, SIGN, WITHDRAW)
+# the same for descriptions: SIGN_TEXTS is the only one that signs. EDIT and REJECT change a draft, which is nothing anybody signed
+SIGN_TEXTS, PROVE_TEXTS, EDIT, REJECT = "/api/descriptions/sign", "/api/descriptions/prove", "/api/descriptions/edit", "/api/descriptions/reject"
+POSTS = ("/api/lineage/reviews", "/api/lineage/reviews/look", PROVE, SIGN, WITHDRAW,
+         "/api/descriptions/reviews", "/api/descriptions/reviews/look", PROVE_TEXTS, SIGN_TEXTS, EDIT, REJECT)
 SIGN_IN, SIGN_OUT, BACK = "/auth/in", "/auth/out", "/auth/callback"       # only where people sign in
 SIGN_POSTS = (SIGN_IN, SIGN_OUT)
 MOST_BYTES = 20_000                                      # a filled-in form is far smaller

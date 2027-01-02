@@ -257,7 +257,7 @@ def _hold(project: Project, backup: Backup, against: Path | None, older: bool) -
     lines, kept, there = ledger_store(project).read_lines(), proofs.verify(project), snapshots.verify_snapshots(project)
     wrong = [*ledger.lines_problems(lines), *(f"definition altered: {x}" for x in there.altered), *(f"definition missing: {x}" for x in there.missing),
              *(f"proof missing: {x}" for x in kept.missing), *(f"proof wrong: {x}" for x in kept.wrong)]
-    now = {"entries": len(lines), "definitions": there.count, "proofs": kept.checked + kept.unused, "trail": _count(project.root / audit_trail.FILE), "people": _count(project.root / PEOPLE)}
+    now = {"entries": len(lines), "definitions": there.count, "proofs": kept.sign_ins + kept.unused, "trail": _count(project.root / audit_trail.FILE), "people": _count(project.root / PEOPLE)}
     wrong += [f"{now[c]} {c}, and {backup.counts[c]} when the backup was made" for c in COUNTS if now[c] != backup.counts[c]]
     if ledger.head_of(lines) != backup.head:
         wrong.append("its newest entry isn't the one it had when the backup was made")

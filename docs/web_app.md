@@ -107,7 +107,7 @@ database's password is only in that one's memory. For a ledger in a file, the co
 | Chain: intact | No line was changed, removed or put in between. Lines cut off at the end are only seen with an anchor, see below |
 | Audit trail: 6 lines | Every entry has its line there. "Started and never finished" is a signature that was stopped halfway: nothing was signed |
 | Anchor: none yet | Nothing would show that lines were cut off at the end. It says how many entries no anchor covers |
-| Proofs: 3 checked, each against the key that was saved with it | The number depends on what you signed. Under it is each sign-in service, a short fingerprint of its key, and how many proofs it is behind |
+| Proofs: 3 checked, each against the key that was saved with it | The number depends on what you signed. A list signed together says how many sign-ins stand behind it. Under it is each sign-in service, a short fingerprint of its key, and how many proofs it is behind |
 | not checked: whether this key really belongs to the sign-in service | This command uses no network, so it can't know. Compare the fingerprint with the keys that the service publishes |
 | Proof missing | The entry's proof isn't there. That decision stops counting, and the check fails |
 | Proof doesn't match | The file was changed in any part, belongs to something else, or uses the sign-in of another entry. The same |
@@ -386,6 +386,30 @@ Eight of the ten have a draft that was made earlier, in December, for the real m
 You see only the models you have access to. Anything else isn't listed or counted, and its address answers like one that doesn't exist. Names with a person in them aren't shown.
 The real project is only read here.
 
+### Change or reject a draft
+
+In a practice copy, for FEC Practice, by anybody with a role that signs and access to the model.
+
+- **Change the wording** opens the draft in a box. What you save stays beside AI's first words, and everybody sees that a person changed it. Nothing is signed yet. Text that seems to name a person isn't saved.
+  Text that fails a check is saved, and can't be signed until it passes.
+- **Reject** asks why. The reason is kept and shown with the item. The draft is gone from the list of what can be signed.
+- If somebody else changed the draft while you read it, nothing of yours is written over theirs. You see the new one, and what you typed stays in the box.
+
+### Sign one, or several at once
+
+Only the owner of the model signs its descriptions. A signature changes nothing in the model yet.
+
+- **One:** press **Sign it** on its page. A best guess first needs your tick that you checked it. Read it once more, now and after, tick, and press the button.
+- **Several:** press **Sign several at once** above the list. The ready ones are picked already. A best guess is never picked for you: tick it by name. What can't be signed is listed under "Left out", with why.
+  Then read every text in full, tick, and press the button. It takes at most 50 (`signing.bulk.max_items`), and the role has to be in `signing.bulk.roles`.
+
+With `-People` you sign in again. **One sign-in covers exactly the list you read,** in that order. Each description gets its own entry, and all of them share the one proof.
+
+**All or nothing.** If one of them changed, was signed by somebody else, or can't be signed any more, none is signed. The page names each one with its table and says why. The name leads to it in the list, where it has a border and the word "Changed",
+with the old and the new wording. You read it again and prove it again. The same happens when a draft changed while you were still picking.
+
+**Later,** `verify` checks the whole list against its proof. If one entry is taken away, added or changed, the others fail as well, because the proof no longer fits the list. Without the proof, none of them counts.
+
 ## Times
 
 Every time is kept in UTC, and every screen shows it in the time zone of the browser you look with. So two people in two countries read another clock time, and near midnight another day, for the same moment. Dates
@@ -400,8 +424,8 @@ they could repeat something from the file.
 
 - It listens on 127.0.0.1 only. The address is fixed in the code, with no option for it.
 - It refuses a request that names another address or comes from another site.
-- Where people sign in, Sign and Withdraw also need a proof: a new sign-in by the same person, for that very decision, used once.
-- Two calls write, one for Sign and one for Withdraw, and only in a practice copy that this same start of the app made. Anywhere else the app refuses them before looking at them, whatever the browser sends.
+- Where people sign in, Sign and Withdraw also need a proof: a new sign-in by the same person, for that very decision or exactly that list, used once.
+- Two calls write a decision, one for Sign and one for Withdraw. For descriptions, one signs, and two change or reject a draft. All of them work only in a practice copy that this same start of the app made. Anywhere else the app refuses them before looking at them, whatever the browser sends.
 - Each needs a check that works once, for 10 minutes, for that one decision. A check made for signing can't withdraw. Everything is worked out again at the last press, and any difference stops it.
 - Its pages load nothing from the internet, and nothing is kept in the browser's cache.
 - It doesn't log what you ask for, and an error never repeats what you typed.
@@ -419,7 +443,7 @@ Where people sign in:
 - No token, code, secret or name is in a log, an error, an address or the browser's storage. The list of people holds no names, and git ignores it.
 - **One gap:** a browser sends a cookie for 127.0.0.1 to every port on it, so another local server you open could read screens as you. It can't sign.
 
-Sixteen safety checks prove these on every run.
+Twenty safety checks prove these on every run.
 
 **It can't tell a person from a program.** Another program on this computer, or an AI that controls the browser, could tick, type and press Sign or Withdraw. A proof stops that,
 as long as only you can sign in: a password that the browser fills in by itself is no help. So the real project is only read here until people sign in to it at a service elsewhere.

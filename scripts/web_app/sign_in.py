@@ -54,7 +54,7 @@ TRIP_MINUTES = 10
 PROOF_SECONDS = 60
 MOST = 200                                               # sessions, and trips: the oldest go first, so memory never fills up
 TRAIL = "#/trail"
-PLACE = re.compile(r"#/(?:(?:map|table|descriptions)/[0-9a-f]{1,40}|map|decisions|descriptions|trail)?")                           # the app's own screens, and nothing else
+PLACE = re.compile(r"#/(?:(?:map|table|descriptions|together)/[0-9a-f]{1,40}|map|decisions|descriptions|trail)?")                           # the app's own screens, and nothing else
 
 
 class Cookies(NamedTuple):
@@ -78,7 +78,7 @@ class Open:
 class Waiting:
     """A decision on its way to being proved. All of it stays here: the browser gets it only by asking with its session."""
     token: str = field(repr=False)                       # the one-time check it belongs to (reviews.py)
-    stands_for: dict = field(repr=False)                 # exactly what is being signed (proofs.SAID)
+    stands_for: proofs.Said = field(repr=False)          # exactly what is being signed: one entry's fields, or a whole list's
     kept: dict = field(repr=False)                       # what was typed, for the page
     place: str                                           # the page it started from
     seconds: float                                       # how long the check is still good for
@@ -321,7 +321,7 @@ class SignIn:
             state, said = NOT_BELIEVED, str(e)
         except Exception as e:                           # never its words: they could repeat something
             state, said = NOT_BELIEVED, f"something went wrong inside the app ({e.__class__.__name__})"
-        who = w.stands_for["signer"]
+        who = proofs.signer_of(w.stands_for)[0]
         if state == PROVED:
             try:
                 self.trail.must(audit_trail.PROVED, who)
@@ -358,7 +358,7 @@ class SignIn:
         if found.at is None:
             return NO_TIME, "the sign-in service didn't say when the person signed in"
         if found.at < w.sent - self.client.provider.clock_difference or found.at <= before \
-                or proofs.moment(found.at) <= proofs.last(self.project, w.stands_for["signer"]):
+                or proofs.moment(found.at) <= proofs.last(self.project, proofs.signer_of(w.stands_for)[0]):
             return OLD, "the sign-in service used an earlier sign-in and didn't ask again"
         w.claims = proofs.personal(token)
         if w.claims:
@@ -368,7 +368,7 @@ class SignIn:
         roles = self._known_roles(found)
         with self._lock:
             opened.person = replace(opened.person, roles=roles, given=found.roles)       # what they may see and do here follows what the service says now
-        if w.stands_for["signer_role"] not in roles:
+        if proofs.signer_of(w.stands_for)[1] not in roles:
             return ROLE_GONE, "the person doesn't have that role any more"
         w.proof = proofs.Proof(token, key, w.part, self.client.provider.subject_claim, self.client.provider.early)
         return PROVED, ""

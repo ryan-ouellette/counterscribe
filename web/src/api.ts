@@ -182,6 +182,7 @@ export interface Described {
 export interface DescriptionsAnswer {
   models: { id: string; name: string; total: number; unread: string; counts: { group: string; said: string; items: number }[] }[]
   model: string
+  together: string             // the model's ID when several of its descriptions can be signed at once here, or ''
   items: Described[]
   total: number
   next: number | null
@@ -223,11 +224,31 @@ export interface DescriptionItem extends Described {
   rejected: { when: string; reason: string } | null
   place: string
   next: string
+  was: string                  // the mark of the draft, sent back with whatever is done with it
+  change: string               // why this person can't change or reject its draft, or ''
+  sign: string                 // why they can't sign it, or ''
+  roles: string[]              // the ones to choose from, when they could sign in several
+  proves: boolean
   off: string                  // why nothing can be done with it here
   cant: string[]
   only_yours: string
   no_models: string
 }
+
+/** One description as it is, and as it would be signed. look: what else needs a closer look. */
+export interface Text { id: string; name: string; table: string; kind: string; now: string; after: string; guess: boolean; edited: boolean; look: string[]; was: string }
+/** What could be signed with one sign-in. look: only when ticked by name. */
+export interface Texts { model: string; model_id: string; ready: Text[]; look: Text[]; left_out: { id: string; name: string; why: string }[]; cant: string; largest: number; roles: string[]; proves: boolean }
+export interface TextsConfirm { token: string; minutes: number; items: Text[]; signer: { name: string; role: string }; proves: boolean }
+/** What isn't as this person saw it. start, name, where and end make a sentence; short follows the name in a list. old: the wording they saw, called label. */
+export interface ChangedText { id: string; name: string; where: string; start: string; end: string; short: string; label: string; old: string }
+export interface TextsChanged { items: ChangedText[]; since: string; rest: string[]; last: string }
+export interface TextsReview { problems: { field: string; item: string; words: string }[]; changed: TextsChanged | null; confirm: TextsConfirm | null }
+export type TextsWritten = { result: 'signed'; count: number } | { result: 'changed'; review: TextsReview }
+  | { result: 'old' | 'used' | 'not confirmed' | 'busy' | 'down' | 'refused' | 'not proved' | 'proof too old' | 'no trail' }
+export type TextsProving = { result: 'prove'; to: string; which: string } | Exclude<TextsWritten, { result: 'signed' }>
+export interface TextsWaiting { state: State; claims: string[]; confirm: TextsConfirm | null; kept: { items: string[]; ticked: string[]; together: boolean; role: string } }
+export type DraftChanged = { result: 'saved' | 'rejected'; item: DescriptionItem } | { result: 'changed'; words: string; item: DescriptionItem } | { result: 'not saved'; words: string }
 
 /** A page of the audit trail. count and since: how many of the same were counted together, and since when. waiting: how many are still being counted. */
 export interface TrailAnswer {
